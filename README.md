@@ -12,8 +12,8 @@ Apple Music for Windows 的桌面歌词悬浮窗。
 - 分批扫描已提交的可读写私有内存，只寻找已验证的 Player 工厂类型；完成扫描且只有一个有效工厂后，沿 `Current → NowPlayingItem → ContentDescriptor` 取得 AdamId。不会从旧队列对象、时间邻近或缓存顺序推断当前歌曲。
 - 复制前后复核对象类型、Player、播放项、队列 ID、描述符、状态和歌词句柄；不一致样本不发布。这是有校验的外部快照，不是客户端内部的原子事务。
 - 原生歌词只有行级时，使用登录会话请求 Apple `/syllable-lyrics`；逐字资源缺失时请求普通歌词。选择完整的一份时间轴，不拼接不同资产；行级结果不会覆盖 Word 结果。
-- 缓存使用 `lyrics/v2/<storefront>/<songId>.json`，校验解析版本、地区、歌曲与文本时间范围。临时网络失败在同曲内退避重试，保留可显示的歌词；切歌、播放源消失和会话重载使旧请求失效。
-- TTML 保留混合文本、词间空格、嵌套 span、实体、翻译及独立背景人声数据。主歌词按真实音节时间填充，间隙保持；行级歌词整行高亮。当前布局仍以主唱行为主。
+- 缓存使用 `lyrics/v3/<storefront>/<songId>.json`，校验解析版本、地区、歌曲与文本时间范围，并保留人声 agent/role。临时网络失败在同曲内退避重试，保留可显示的歌词；切歌、播放源消失和会话重载使旧请求失效。旧 v2 缓存不再读取。
+- TTML 保留混合文本、词间空格、嵌套 span、实体、翻译、演唱者 agent 和独立伴唱。重叠主唱同时显示，伴唱按自身时间进入与结束。逐字歌词按真实音节时间填充，间隙保持；行级歌词整行高亮。
 - 时钟使用客户端缓存位置与本地单调时钟插值，允许暂停和 seek 重锚定；连续 3 秒没有进度更新时停止外推。**尚未接入引擎时间，不承诺毫秒级可听同步精度。**
 
 先前的注入实验发生过 `frida-agent.dll` 崩溃，具体触发点尚未查明。当前应用已移除对该注入路径的调用；这不等于旧注入方案已修复。实现、证据和限制见[进程外读取说明](docs/research/native-external-reader.md)。
@@ -38,12 +38,17 @@ Python 读取脚本已嵌入程序，无需安装 Python 依赖。解释器查�
 
 `probe` 不指定 ID 时只读取当前原生歌曲 ID，读取失败会明确报错。独立 SMTC 健康观察工具保留在 `examples/playback_health.rs`；历史注入与一次性研究代码已删除，可从提交 `3b44786` 取回。
 
-## 快捷键
+## 悬浮窗
 
-| 快捷键 | 作用 |
-|---|---|
-| `Ctrl+Alt+L` | 锁定 / 解锁，解锁后可以拖动 |
-| `Ctrl+Alt+Q` | 退出 |
+左侧只放封面，右侧显示当前歌词及已有翻译。没有歌名、歌手、专辑名或下一句预览。普通高度为 104 个逻辑像素；同时演唱的人声会使窗口增高，结束后延迟收回。
+
+长句完整排版，每个人声最多占两行可见窗口。逐字歌词跟随正在演唱的文字移动窗口；只有行时间的长句在整句期间缓慢移动，不据此生成逐字时间。对唱按 TTML agent 区分左右，伴唱使用较小字号并独立计时。没有 agent 的资源不猜测演唱者。
+
+封面按原生歌曲 ID 与当前 storefront 获取，缓存于 `%LOCALAPPDATA%/amlyric/artwork`。背景从封面提取四区颜色，平滑过渡为网格渐变；文字区域限制亮度并保留近乎不透明的暗底，外缘柔和淡出。背景流动强度读取 Windows 公开的 Apple Music / AMPLibraryAgent 会话峰值，不读取 PCM 或保存音频；暂时没有音量表时使用轻微的歌词活动反馈。暂停时背景停止运动。
+
+唯一交互是左键拖动封面或歌词区域，位置自动保存。没有锁定状态、全局快捷键、点击操作、滚轮或悬停菜单；窗口不主动获取焦点。可拖动区域会接收鼠标输入。退出可关闭启动它的终端或通过任务管理器结束 `amlyric`。
+
+旧配置中的 `size`、`locked`、`show_next` 会被忽略；当前配置只保存位置和宽度。
 
 字体使用内嵌 IBM Plex Sans / SC / TC，许可证为 SIL OFL 1.1，见 `assets/fonts/LICENSE-IBMPlex.txt`。
 
@@ -55,6 +60,6 @@ cargo clippy --locked --all-targets -- -D warnings
 python -m unittest discover -s tests
 ```
 
-31 项主程序测试、12 项 Python 测试通过。清理后重新构建并运行正式 `status`，初始化后持续返回 `native / ready`，当前歌曲解析出 22 行歌词，见[清理后读取记录](docs/validation/cleanup-status.jsonl)。悬浮窗已重建并启动。此前三轮正常退出验证见[实测记录](docs/validation/external-reader.json)。这些窗口内播放器均处于暂停状态，尚未验证播放推进、切歌、seek、可听同步或长时间稳定性。
+37 项主程序测试、12 项 Python 测试通过，严格 Clippy 通过。另有三个需要桌面/网络的手动测试，默认忽略，本轮已分别运行：合成窗口渲染、当前原生 ID 的封面获取、公开应用音量表。截图、实测记录与复现命令见[悬浮窗验证](docs/validation/mesh-overlay.md)。此前进程外读取及三轮正常退出证据见[external-reader.json](docs/validation/external-reader.json)；短时验证不代表长期稳定性或可听同步验收。
 
 历史研究见[歌词链路](docs/research/apple-music-lyrics.md)、[原生时钟与 COM](docs/research/native-playback-followup.md)、[注入崩溃记录](docs/research/native-time-current.md)和[首版实现验证](docs/validation/README.md)；当前默认实现以本文和[进程外读取说明](docs/research/native-external-reader.md)为准。

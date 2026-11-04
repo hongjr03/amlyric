@@ -1,18 +1,21 @@
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
 
-/// winit 只给了 WS_EX_LAYERED，没人设过 layered 属性。
-/// 不补这一句的话 DWM 把 swapchain 当不透明处理，整窗黑底。
+/// Enable layered alpha explicitly; the window no longer uses mouse passthrough.
 pub fn enable_per_pixel_alpha(hwnd: isize) {
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW,
+            GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_LAYERED,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         };
         let h = HWND(hwnd as *mut core::ffi::c_void);
         let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        // winit 没设 TOOLWINDOW/NOACTIVATE：不补的话会出现在 Alt-Tab，还可能被点一下抢走焦点
-        ex |= (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+        let required = (WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+        if ex & required == required && ex & WS_EX_APPWINDOW.0 as isize == 0 {
+            return;
+        }
+        // Winit can replace these styles while resizing or showing the window.
+        ex |= required;
         ex &= !(WS_EX_APPWINDOW.0 as isize);
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
         if let Err(e) = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA) {

@@ -157,6 +157,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "image",
  "quick-xml 0.42.0",
  "raw-window-handle",
  "serde",
@@ -2207,6 +2208,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

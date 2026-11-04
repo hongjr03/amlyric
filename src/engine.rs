@@ -19,6 +19,7 @@ pub struct ViewState {
     pub snap: Option<Snap>,
     pub phase: Phase,
     pub track_key: String,
+    pub storefront: String,
 }
 pub type Shared = Arc<Mutex<Arc<ViewState>>>;
 pub fn shared() -> Shared {
@@ -26,6 +27,7 @@ pub fn shared() -> Shared {
         snap: None,
         phase: Phase::NoPlayer,
         track_key: String::new(),
+        storefront: String::new(),
     })))
 }
 pub struct Worker {
@@ -102,11 +104,12 @@ impl Pipeline {
             Some(Instant::now() + Duration::from_secs((2u64.pow(self.attempts.min(6))).min(60)));
     }
 }
-fn publish(shared: &Shared, snap: Option<Snap>, resolver: &Resolver) {
+fn publish(shared: &Shared, snap: Option<Snap>, resolver: &Resolver, sf: &str) {
     *shared.lock().unwrap() = Arc::new(ViewState {
         snap,
         phase: resolver.phase().clone(),
         track_key: resolver.track_key().into(),
+        storefront: sf.into(),
     });
 }
 static NETWORK_JOBS: AtomicUsize = AtomicUsize::new(0);
@@ -314,7 +317,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
                     current = Some(snap);
                 }
             }
-            publish(&shared, current.clone(), &resolver);
+            publish(&shared, current.clone(), &resolver, &sf);
         }
         let wait = next_poll
             .saturating_duration_since(Instant::now())
@@ -342,7 +345,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
                             } else {
                                 pipeline.retry();
                                 resolver.set_phase(pipeline.phase(Phase::Error));
-                                publish(&shared, current.clone(), &resolver);
+                                publish(&shared, current.clone(), &resolver, &sf);
                                 continue;
                             }
                         }
@@ -357,7 +360,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
                     }
                     Err(error) => request_error(error, &mut resolver, &mut pipeline, &mut session),
                 }
-                publish(&shared, current.clone(), &resolver);
+                publish(&shared, current.clone(), &resolver, &sf);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

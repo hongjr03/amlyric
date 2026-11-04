@@ -20,10 +20,6 @@ struct NativeSample {
     #[serde(default)]
     title: String,
     #[serde(default)]
-    artist: String,
-    #[serde(default)]
-    album: String,
-    #[serde(default)]
     position_100ns: String,
     #[serde(default)]
     duration_100ns: String,
@@ -139,8 +135,6 @@ impl Bridge {
                 });
                 Observation::Snapshot(Snap {
                     title: s.title,
-                    artist: s.artist,
-                    album: s.album,
                     duration_ms: duration / 10000,
                     raw_ms: raw / 10000,
                     // Receipt is an upper bound, not a verified native field-update timestamp.

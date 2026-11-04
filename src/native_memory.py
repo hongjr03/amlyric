@@ -323,8 +323,6 @@ class Reader:
             "adam_id": self.adam_id(descriptor),
             "play_queue_item_id": str(queue),
             "title": self.hstring(struct.unpack_from("<Q", fields, 0x110)[0]),
-            "artist": self.hstring(struct.unpack_from("<Q", fields, 0xB8)[0]),
-            "album": self.hstring(struct.unpack_from("<Q", fields, 0xC0)[0]),
             "position_100ns": str(position),
             "duration_100ns": str(duration),
             "playing": playing,
@@ -354,7 +352,6 @@ class Reader:
             or self.read(item + 0x98, 16) != fields[0x98:0xA8]
             or self.u64(item + 0x1E8) != lyrics
             or self.read(state + 0x28, 3) != flags
-            or self.read(item + 0xB8, 16) != fields[0xB8:0xC8]
             or self.u64(item + 0x110) != struct.unpack_from("<Q", fields, 0x110)[0]
             or self.adam_id(descriptor) != result["adam_id"]
         ):

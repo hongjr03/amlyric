@@ -1,35 +1,34 @@
+use crate::store;
 use serde::{Deserialize, Serialize};
 
-use crate::store;
-
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
 pub struct Config {
     pub pos: Option<(f32, f32)>,
-    pub size: (f32, f32),
-    pub locked: bool,
-    pub show_next: bool,
+    pub width: f32,
 }
-
 impl Default for Config {
     fn default() -> Self {
         Self {
             pos: None,
-            size: (1080.0, 200.0),
-            locked: true,
-            show_next: true,
+            width: 960.0,
         }
     }
 }
-
 pub fn load() -> Config {
-    std::fs::read_to_string(store::data_dir().join("config.json"))
+    let mut config: Config = std::fs::read_to_string(store::data_dir().join("config.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !config.width.is_finite() {
+        config.width = 960.0;
+    }
+    config.width = config.width.clamp(480.0, 1600.0);
+    config.pos = config.pos.filter(|(x, y)| x.is_finite() && y.is_finite());
+    config
 }
-
-pub fn save(c: &Config) {
-    if let Ok(s) = serde_json::to_string_pretty(c) {
-        let _ = std::fs::write(store::data_dir().join("config.json"), s);
+pub fn save(config: &Config) {
+    if let Ok(json) = serde_json::to_string_pretty(config) {
+        let _ = std::fs::write(store::data_dir().join("config.json"), json);
     }
 }

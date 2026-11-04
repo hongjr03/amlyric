@@ -114,8 +114,6 @@ mod tests {
     fn snap() -> Snap {
         Snap {
             title: "same".into(),
-            artist: "A".into(),
-            album: "B".into(),
             duration_ms: 200_000,
             raw_ms: 0,
             sampled_at: Instant::now(),
@@ -146,7 +144,6 @@ mod tests {
         r.on_snapshot(&s);
         let generation = r.generation();
         s.title = "updated metadata".into();
-        s.album = "updated album".into();
         s.duration_ms += 1000;
         s.raw_ms = 5000;
         assert!(matches!(r.on_snapshot(&s), Change::None));

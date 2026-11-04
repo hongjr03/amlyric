@@ -79,8 +79,6 @@ mod tests {
     fn snap(ms: i64, playing: bool, at: Instant) -> Snap {
         Snap {
             title: "x".into(),
-            artist: "a".into(),
-            album: "b".into(),
             duration_ms: 200_000,
             raw_ms: ms,
             sampled_at: at,

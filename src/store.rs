@@ -30,7 +30,7 @@ fn valid_key(storefront: &str, id: &str) -> bool {
 fn lyric_path(sf: &str, id: &str) -> Option<PathBuf> {
     valid_key(sf, id).then(|| {
         data_dir()
-            .join("lyrics/v2")
+            .join("lyrics/v3")
             .join(sf)
             .join(format!("{id}.json"))
     })
@@ -48,7 +48,7 @@ pub struct CachedLyrics {
 pub const QUALITY_RECHECK_SECS: u64 = 24 * 3600;
 fn decode_lyrics(sf: &str, id: &str, raw: &str) -> Option<CachedLyrics> {
     let cached: CachedLyrics = serde_json::from_str(raw).ok()?;
-    (cached.schema == 2
+    (cached.schema == 3
         && cached.storefront == sf
         && cached.song_id == id
         && cached.lyrics.is_valid())
@@ -68,7 +68,7 @@ pub fn save_lyrics(sf: &str, id: &str, lyrics: &Lyrics, checked_at: u64) {
         .map(|c| &c.lyrics)
         .unwrap_or(lyrics);
     let cached = CachedLyrics {
-        schema: 2,
+        schema: 3,
         storefront: sf.into(),
         song_id: id.into(),
         checked_at: checked_at.max(existing.as_ref().map(|c| c.checked_at).unwrap_or(0)),
@@ -92,7 +92,7 @@ fn atomic_write(path: &std::path::Path, raw: &[u8]) {
 mod tests {
     use super::*;
     fn cached() -> CachedLyrics {
-        CachedLyrics{schema:2,storefront:"cn".into(),song_id:"123".into(),checked_at:0,lyrics:crate::ttml::parse(r#"<tt><body><p begin="1" end="3"><span begin="1" end="2">你</span></p></body></tt>"#).unwrap()}
+        CachedLyrics{schema:3,storefront:"cn".into(),song_id:"123".into(),checked_at:0,lyrics:crate::ttml::parse(r#"<tt><body><p begin="1" end="3"><span begin="1" end="2">你</span></p></body></tt>"#).unwrap()}
     }
     #[test]
     fn cache_schema_region_and_song_are_checked() {
@@ -102,7 +102,7 @@ mod tests {
         assert!(decode_lyrics("us", "123", &raw).is_none());
         assert!(decode_lyrics("cn", "456", &raw).is_none());
         let mut old = cache;
-        old.schema = 1;
+        old.schema = 2;
         assert!(decode_lyrics("cn", "123", &serde_json::to_string(&old).unwrap()).is_none());
     }
     #[test]

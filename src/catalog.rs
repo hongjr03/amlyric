@@ -227,6 +227,41 @@ pub fn account(dev_token: &str, media_token: &str) -> Result<Resp, String> {
     )
 }
 
+/// Artwork follows the authoritative native ID; no metadata search or user token.
+pub fn artwork_url(storefront: &str, song_id: &str) -> Result<Option<String>, Error> {
+    if song_id.is_empty()
+        || !song_id.bytes().all(|b| b.is_ascii_digit())
+        || storefront.len() != 2
+        || !storefront.bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        return Err(Error::Other("无效的歌曲 ID 或地区".into()));
+    }
+    let dev = dev_token_cached(storefront)?;
+    let resp = http(
+        &format!("{AMP}/catalog/{storefront}/songs/{song_id}"),
+        &[
+            ("Authorization", format!("Bearer {dev}")),
+            ("Origin", "https://music.apple.com".into()),
+        ],
+    )
+    .map_err(Error::Other)?;
+    if resp.status == 404 {
+        return Ok(None);
+    }
+    if resp.status != 200 {
+        return Err(Error::Http(resp.status, String::new()));
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(&resp.body).map_err(|_| Error::Parse("封面 JSON 无效".into()))?;
+    Ok(value["data"][0]["attributes"]["artwork"]["url"]
+        .as_str()
+        .map(|url| {
+            url.replace("{w}", "256")
+                .replace("{h}", "256")
+                .replace("{f}", "jpg")
+        }))
+}
+
 pub fn fetch_lyrics_cached(
     media_token: &str,
     storefront: &str,

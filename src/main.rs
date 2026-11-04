@@ -1,3 +1,5 @@
+mod artwork;
+mod audio;
 mod auth;
 mod catalog;
 mod clock;
@@ -12,7 +14,6 @@ mod ui;
 mod win;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -138,10 +139,6 @@ fn run_overlay() -> eframe::Result<()> {
     let shared = engine::shared();
     let _worker = engine::spawn(shared.clone());
 
-    let hotkey = Arc::new(AtomicU8::new(0));
-    spawn_hotkeys(hotkey.clone());
-
-    let (w, h) = cfg.size;
     let mut vp = egui::ViewportBuilder::default()
         .with_title("amlyric")
         .with_decorations(false)
@@ -150,8 +147,7 @@ fn run_overlay() -> eframe::Result<()> {
         .with_taskbar(false)
         .with_resizable(false)
         .with_active(false)
-        .with_inner_size([w, h])
-        .with_mouse_passthrough(cfg.locked);
+        .with_inner_size([cfg.width, 104.0]);
     if let Some((x, y)) = cfg.pos {
         vp = vp.with_position([x, y]);
     }
@@ -168,7 +164,7 @@ fn run_overlay() -> eframe::Result<()> {
         opts,
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(ui::App::new(shared, app_cfg, hotkey)))
+            Ok(Box::new(ui::App::new(shared, app_cfg)))
         }),
     )
 }
@@ -251,44 +247,6 @@ fn install_fonts(ctx: &egui::Context) {
     );
 
     ctx.set_fonts(fonts);
-}
-
-fn spawn_hotkeys(flag: Arc<AtomicU8>) {
-    std::thread::spawn(move || unsafe {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{
-            HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
-
-        let mods = HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_NOREPEAT.0);
-        if let Err(e) = RegisterHotKey(None, 1, mods, 'L' as u32) {
-            eprintln!("[amlyric] 注册 Ctrl+Alt+L 失败: {e}");
-            return;
-        }
-        if let Err(e) = RegisterHotKey(None, 2, mods, 'Q' as u32) {
-            eprintln!("[amlyric] 注册 Ctrl+Alt+Q 失败: {e}");
-        }
-
-        let mut msg = MSG::default();
-        loop {
-            let r = GetMessageW(&mut msg, None, 0, 0);
-            if r.0 == -1 || !r.as_bool() {
-                break;
-            }
-            if msg.message != WM_HOTKEY {
-                continue;
-            }
-            match msg.wParam.0 {
-                1 => {
-                    flag.fetch_or(ui::HK_LOCK, Ordering::Relaxed);
-                }
-                2 => {
-                    flag.fetch_or(ui::HK_QUIT, Ordering::Relaxed);
-                }
-                _ => {}
-            }
-        }
-    });
 }
 
 #[cfg(test)]

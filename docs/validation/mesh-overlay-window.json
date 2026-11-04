@@ -1,0 +1,26 @@
+[
+  {
+    "pid": 73576,
+    "size_physical": [
+      1920,
+      208
+    ],
+    "layered": true,
+    "no_activate": true,
+    "tool_window": true,
+    "owns_foreground": false,
+    "normal_close_exit": 0
+  },
+  {
+    "pid": 10384,
+    "size_physical": [
+      1920,
+      208
+    ],
+    "layered": true,
+    "no_activate": true,
+    "tool_window": true,
+    "owns_foreground": false,
+    "left_running": true
+  }
+]
