@@ -269,12 +269,7 @@ impl eframe::App for App {
         let vis = 0.3 + 0.7 * a;
 
         let heading = format!(
-            "♪  {}{}{}{}",
-            if snap.source == crate::smtc::Source::SmtcFallback {
-                "〔辅助识别〕 "
-            } else {
-                ""
-            },
+            "♪  {}{}{}",
             snap.title,
             if snap.artist.is_empty() {
                 String::new()
@@ -333,10 +328,8 @@ impl eframe::App for App {
 
         let status_line = match phase {
             Phase::Ready(_) => None,
-            Phase::Resolving => Some("识别当前曲目…"),
             Phase::Fetching => Some("获取歌词…"),
             Phase::NoLyrics => Some("本曲没有同步歌词"),
-            Phase::NoMatch => Some("无法唯一识别当前曲目"),
             Phase::SessionExpired => Some("登录已失效：运行 amlyric login"),
             Phase::Error => Some("请求失败，稍后重试"),
             Phase::SourceUnavailable => Some("无法读取播放信息"),

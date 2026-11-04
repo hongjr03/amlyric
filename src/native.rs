@@ -1,6 +1,6 @@
 //! Parent-owned external native model reader. The worker only reads remote memory;
 //! unknown layouts, read failures or timeouts report source unavailability.
-use crate::smtc::{Snap, Source};
+use crate::playback::Snap;
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -146,11 +146,8 @@ impl Bridge {
                     // Receipt is an upper bound, not a verified native field-update timestamp.
                     sampled_at: Instant::now(),
                     playing: s.playing,
-                    source: Source::Native,
                     song_id: id,
                     queue_id: s.play_queue_item_id,
-                    position_updated_at: None,
-                    timeline_revision: None,
                     native_lyrics: lyrics,
                 })
             }

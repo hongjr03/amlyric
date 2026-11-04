@@ -1,5 +1,7 @@
 # 新版本原生时钟与外部 COM 实验
 
+本文保留实验时的结论与命令。所述一次性研究工具已从工作树删除，可用 `git show 3b44786:<路径>` 查看；独立健康观察 `examples/playback_health.rs` 继续保留。当前实现见[README](../../README.md)。
+
 **后续状态：** 更多播放路径已取得十六进制 plist 时间事件，但发生故障模块为 `frida-agent.dll` 的宿主崩溃，自动注入现已暂停。最新证据见[原生时间获取与延迟调整移除](./native-time-current.md)。
 
 本轮实际采样跨至 2026-11-03 UTC。部分证据目录沿用 `2026-10-29` 前缀，日期应以记录中的时间为准。Apple Music 已升级为 `1.1792.39682.0 x64`；旧版本报告见[原生播放时钟](./native-playback-clock.md)。本文记录实验当时的状态；随后已接入客户端模型、TTML 与逐字渲染，见[当前实现](../../README.md)和[实现验证](../validation/README.md)。Agent 引擎时钟与外部 COM 尚未接入。
@@ -52,7 +54,7 @@ WinMD 枚举定义 State 0=`eUnknown`、1=`eSetup`、3=`eStarted`；State 1 只�
 
 RTTI 与反汇编定位到 `AMP.Services.dll+0x1ac768` 的现有 PlaybackEventDelegate Invoke，参数是事件编号和 HSTRING；官方代码随后把数据复制到 DispatcherQueue。证据：[Invoke ABI](./2026-11-03-client-event-invoke-abi.json)。
 
-先在[一次性辅助进程](../../examples/native_event_smoke.py)验证同 ABI 原生采集器：成功捕获一条合成事件，提取身份与时间，过滤其他值，detach 后可响应并正常退出。
+先在一次性辅助进程（`examples/native_event_smoke.py`，提交 `3b44786`）验证同 ABI 原生采集器：成功捕获一条合成事件，提取身份与时间，过滤其他值，detach 后可响应并正常退出。
 
 随后在 AppleMusic PID 580 安装短时被动观察，前后均独立检查状态；期间发起暂停状态下 seek `235s → 225s`。两次请求均返回接受，但客户端事件为 0，观测到的位置没有变化。结果只能判为 **暂停状态保留、无事件证据**，不能称 seek 生效或播放存活验证通过。工具为此将 paused verdict 与 advancing playback verdict 分开。
 
@@ -60,9 +62,9 @@ RTTI 与反汇编定位到 `AMP.Services.dll+0x1ac768` 的现有 PlaybackEventDe
 
 ## 工具与剩余验收
 
-- [native_com_observer.py](../../examples/native_com_observer.py)：新版本 hash 门禁的外部 COM 观察；`--setup-client` 是明确的连接初始化选项。
-- [native_passive_trial.py](../../examples/native_passive_trial.py)：独立 before/during/after 检查；默认观察 Agent CMTime，`--client-events` 切换为客户端已有事件入口，目标 PID 此时必须是 AppleMusic。`--allow-paused` 只验证暂停保留。
-- [native_clock_capture.js](../../examples/native_clock_capture.js) 与 [native_event_capture.js](../../examples/native_event_capture.js)：分别为 CMTime 和 HSTRING 的有界原生采集。
+- `examples/native_com_observer.py`（提交 `3b44786`）：新版本 hash 门禁的外部 COM 观察；`--setup-client` 是明确的连接初始化选项。
+- `examples/native_passive_trial.py`（提交 `3b44786`）：独立 before/during/after 检查；默认观察 Agent CMTime，`--client-events` 切换为客户端已有事件入口，目标 PID 此时必须是 AppleMusic。`--allow-paused` 只验证暂停保留。
+- `examples/native_clock_capture.js` 与 `examples/native_event_capture.js`（提交 `3b44786`）：分别为 CMTime 和 HSTRING 的有界原生采集。
 - [playback_health.rs](../../examples/playback_health.rs)：SMTC 独立健康观察；可选的公共暂停/恢复和 seek 往返确实发送控制。暂停状态下恢复 seek 不增加经过时间；播放中恢复增加经过时间。
 
 仍缺直接的当前 AdamId/队列项 ↔ active engine item 关联、无 AVFoundation getter 路径的覆盖、带引擎证据的 seek 锚点重建、设备变化/缓冲/下载媒体、长时间与 UI 关闭生命周期、以及可听输出参考测量。下一项有效实验应在用户实际播放且确认客户端回调被调用时，比较同一事件中是否携带身份与媒体时间；外部 COM 则继续静态查证客户端注册和事件路由语义。目前证据支持继续研究，尚不足以替换生产时钟。

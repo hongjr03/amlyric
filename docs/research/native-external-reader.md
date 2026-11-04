@@ -1,6 +1,6 @@
 # 进程外读取现有 Player 模型
 
-当前默认路径是 `native.rs → native_memory.py → ReadProcessMemory`，使用 Python 标准库。应用不再嵌入或加载 `native_bridge.py` / `native_player.js`，不导入 Frida，不调用目标进程中的函数，不创建远程线程，也不写入目标进程。
+当前默认路径是 `native.rs → native_memory.py → ReadProcessMemory`，使用 Python 标准库。旧 `native_bridge.py` / `native_player.js` 及一次性注入探针已删除，最后保留于提交 `3b44786`。应用不导入 Frida，不调用目标进程中的函数，不创建远程线程，也不写入目标进程。
 
 此改动恢复原生身份和现有歌词的读取，避开此前崩溃涉及的注入与卸载流程。旧 Frida 崩溃的具体原因仍未查明；当前方案没有修复旧注入机制，而是从运行应用的路径中移除了它。
 

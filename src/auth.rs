@@ -11,7 +11,7 @@ use windows::Win32::Security::Cryptography::{
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::catalog;
-use crate::smtc;
+use crate::native::{Bridge, Observation};
 use crate::store;
 use crate::ttml;
 
@@ -246,25 +246,31 @@ pub fn probe(storefront: Option<String>, song_id: Option<String>) -> Result<(), 
     let song_id = match song_id {
         Some(id) => id,
         None => {
-            let player = smtc::Player::new().map_err(|e| format!("SMTC 初始化失败: {e}"))?;
-            let snap = player.snapshot().ok_or_else(|| {
-                "没有正在播放的 Apple Music 曲目；可运行 `amlyric probe <songId>`".to_string()
-            })?;
-            println!(
-                "辅助识别曲目 (SMTC): {} / {} / {} / {}ms",
-                snap.title, snap.artist, snap.album, snap.duration_ms
-            );
-            let m = catalog::resolve(
-                &dev,
-                &sf,
-                &snap.title,
-                &snap.artist,
-                &snap.album,
-                snap.duration_ms,
-            )
-            .map_err(|e| e.to_string())?;
-            println!("catalog 匹配: songId={} synced={}", m.song_id, m.has_synced);
-            m.song_id
+            let mut bridge =
+                Bridge::start().map_err(|reason| format!("原生读取不可用: {reason}"))?;
+            let until = Instant::now() + Duration::from_secs(3);
+            loop {
+                match bridge.sample() {
+                    Observation::Snapshot(snap) => {
+                        break snap.song_id.ok_or(
+                            "当前原生播放项没有目录歌曲 ID；可运行 `amlyric probe <songId>`",
+                        )?;
+                    }
+                    Observation::Transition if Instant::now() < until => {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    Observation::Unavailable(reason) => {
+                        return Err(format!(
+                            "原生读取不可用: {reason}；可运行 `amlyric probe <songId>`"
+                        ));
+                    }
+                    _ => {
+                        return Err(
+                            "没有可读取的原生歌曲 ID；可运行 `amlyric probe <songId>`".into()
+                        );
+                    }
+                }
+            }
         }
     };
 

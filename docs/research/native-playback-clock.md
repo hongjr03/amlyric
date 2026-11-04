@@ -1,5 +1,7 @@
 # 播放期间重试：原生进度、WASAPI 与 AVFoundation
 
+本文保留实验时的结论与命令。所述一次性研究工具已从工作树删除，可用 `git show 3b44786:<路径>` 查看；当前运行方式见[README](../../README.md)。
+
 2026-10-29，Apple Music `1.1540.23042.0 x64`。用户开始播放后，在 AppleMusic PID 46196 与 AMPLibraryAgent PID 50744 上采样。PID 只描述这次运行。结论限于本版本、所观察的播放窗口。
 
 **后续更新：** 客户端升级至 `1.1792.39682.0` 后，原生 C 回调已捕获正常播放与暂停/恢复的媒体时间，原生 TTML 也出现 Word 样本；外部 COM 激活和连接成功但未收到播放事件。详见[新版本原生时钟与外部 COM 实验](./native-playback-followup.md)。下文保留旧版本的失败与证据，旧工具的版本限制仍适用。
@@ -83,7 +85,7 @@ AMPLibraryAgent.exe
 
 [结构化结果](./2026-10-29-playing-retry-results.json)包含样本数、时钟差值、文件 hash 和失败边界。
 
-[native_timing_probe.py](../../examples/native_timing_probe.py)同时采集原生身份、位置和所选时钟；[native_wasapi_probe.js](../../examples/native_wasapi_probe.js)查询已观察到的公开设备时钟；[native_avfoundation_probe.js](../../examples/native_avfoundation_probe.js)被动观察客户端自己的私有 getter 调用。后两者由 Python 在校验目标二进制后启用。
+实验时的 `examples/native_timing_probe.py` 同时采集原生身份、位置和所选时钟；`examples/native_wasapi_probe.js` 查询已观察到的公开设备时钟；`examples/native_avfoundation_probe.js` 被动观察客户端自己的私有 getter 调用。后两者由 Python 在校验目标二进制后启用。源码保留于提交 `3b44786`。
 
 ```bash
 # PID 按当前运行进程替换；输出文件必须不存在，防止覆盖旧实验

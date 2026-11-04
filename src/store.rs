@@ -1,8 +1,7 @@
-//! Versioned lyric assets and storefront-scoped metadata bindings.
+//! Versioned lyric assets scoped by storefront and native song ID.
 use crate::ttml::Lyrics;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     fs,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
@@ -86,25 +85,6 @@ fn atomic_write(path: &std::path::Path, raw: &[u8]) {
     let temp = path.with_extension("tmp");
     if fs::write(&temp, raw).is_ok() {
         let _ = fs::rename(temp, path);
-    }
-}
-fn index_path() -> PathBuf {
-    data_dir().join("index-v2.json")
-}
-pub fn load_index() -> HashMap<String, String> {
-    fs::read_to_string(index_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
-pub fn index_put(key: &str, song_id: &str) {
-    if song_id.is_empty() || !song_id.bytes().all(|b| b.is_ascii_digit()) {
-        return;
-    }
-    let mut index = load_index();
-    index.insert(key.into(), song_id.into());
-    if let Ok(raw) = serde_json::to_vec_pretty(&index) {
-        atomic_write(&index_path(), &raw);
     }
 }
 

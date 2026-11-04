@@ -4,8 +4,8 @@ mod clock;
 mod config;
 mod engine;
 mod native;
+mod playback;
 mod resolver;
-mod smtc;
 mod store;
 mod ttml;
 mod ui;
@@ -34,13 +34,7 @@ fn main() {
                 eprintln!("storefront 必须是两个字母，例如 cn / us / jp");
                 std::process::exit(2);
             }
-            let song = positional(&args).or_else(|| {
-                let mut bridge = native::Bridge::start().ok()?;
-                match bridge.sample() {
-                    native::Observation::Snapshot(snap) => snap.song_id,
-                    _ => None,
-                }
-            });
+            let song = positional(&args);
             match auth::probe(sf, song) {
                 Ok(()) => {}
                 Err(e) => {
@@ -121,10 +115,8 @@ fn status(seconds: u64) {
                 match other {
                     resolver::Phase::NoPlayer => "no_player",
                     resolver::Phase::SourceUnavailable => "source_unavailable",
-                    resolver::Phase::Resolving => "resolving",
                     resolver::Phase::Fetching => "fetching",
                     resolver::Phase::NoLyrics => "no_lyrics",
-                    resolver::Phase::NoMatch => "no_match",
                     resolver::Phase::SessionExpired => "session_expired",
                     _ => "error",
                 },
@@ -136,7 +128,7 @@ fn status(seconds: u64) {
         let snap = state.snap.as_ref();
         println!(
             "{}",
-            serde_json::json!({"phase":phase,"source":snap.map(|s|match s.source {smtc::Source::Native=>"native",smtc::Source::SmtcFallback=>"smtc_fallback"}),"song_id":snap.and_then(|s|s.song_id.as_deref()),"queue_id":snap.and_then(|s|s.queue_id.as_deref()),"playing":snap.map(|s|s.playing),"position_ms":snap.map(|s|s.raw_ms),"quality":quality,"lines":lines,"timed_units":units})
+            serde_json::json!({"phase":phase,"source":snap.map(|_|"native"),"song_id":snap.and_then(|s|s.song_id.as_deref()),"queue_id":snap.and_then(|s|s.queue_id.as_deref()),"playing":snap.map(|s|s.playing),"position_ms":snap.map(|s|s.raw_ms),"quality":quality,"lines":lines,"timed_units":units})
         );
     }
 }

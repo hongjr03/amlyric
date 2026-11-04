@@ -3,8 +3,8 @@ use crate::{
     auth::{self, Session},
     catalog,
     native::{Bridge, Observation},
+    playback::Snap,
     resolver::{Change, Phase, Resolver, Track},
-    smtc::{Snap, Source},
     store,
     ttml::{self, Lyrics, Quality},
 };
@@ -48,18 +48,11 @@ pub fn spawn(shared: Shared) -> Worker {
         thread: Some(std::thread::spawn(move || run(shared, flag))),
     }
 }
-enum Msg {
-    Resolved {
-        generation: u64,
-        track_key: String,
-        result: Result<catalog::SongMatch, catalog::Error>,
-    },
-    Fetched {
-        generation: u64,
-        storefront: String,
-        song_id: String,
-        result: Result<Option<String>, catalog::Error>,
-    },
+struct FetchResult {
+    generation: u64,
+    storefront: String,
+    song_id: String,
+    result: Result<Option<String>, catalog::Error>,
 }
 #[derive(Default)]
 struct Pipeline {
@@ -139,12 +132,17 @@ fn spawn_request(task: impl FnOnce() + Send + 'static) -> bool {
     });
     true
 }
-fn spawn_fetch(tx: &mpsc::Sender<Msg>, generation: u64, session: Session, song_id: String) -> bool {
+fn spawn_fetch(
+    tx: &mpsc::Sender<FetchResult>,
+    generation: u64,
+    session: Session,
+    song_id: String,
+) -> bool {
     let tx = tx.clone();
     spawn_request(move || {
         let result =
             catalog::fetch_lyrics_cached(&session.media_user_token, &session.storefront, &song_id);
-        let _ = tx.send(Msg::Fetched {
+        let _ = tx.send(FetchResult {
             generation,
             storefront: session.storefront,
             song_id,
@@ -153,18 +151,16 @@ fn spawn_fetch(tx: &mpsc::Sender<Msg>, generation: u64, session: Session, song_i
     })
 }
 fn begin_request(
-    tx: &mpsc::Sender<Msg>,
+    tx: &mpsc::Sender<FetchResult>,
     resolver: &mut Resolver,
     pipeline: &mut Pipeline,
-    track: &Track,
-    snap: &Snap,
     session: &Option<Session>,
 ) {
     pipeline.retry_at = None;
-    if snap.source == Source::Native && track.song_id.is_none() {
+    let Some(id) = pipeline.song_id.clone() else {
         resolver.set_phase(pipeline.phase(Phase::NoLyrics));
         return;
-    }
+    };
     if !pipeline.refresh_due() {
         resolver.set_phase(pipeline.phase(Phase::NoLyrics));
         return;
@@ -174,51 +170,21 @@ fn begin_request(
         return;
     };
     pipeline.pending = true;
-    if let Some(id) = pipeline.song_id.clone() {
-        resolver.set_phase(pipeline.phase(Phase::Fetching));
-        if !spawn_fetch(tx, resolver.generation(), session, id) {
-            pipeline.retry();
-        }
-    } else {
-        resolver.set_phase(pipeline.phase(Phase::Resolving));
-        let tx = tx.clone();
-        let track = track.clone();
-        let generation = resolver.generation();
-        if !spawn_request(move || {
-            let result = catalog::resolve_cached(
-                &session.storefront,
-                &track.title,
-                &track.artist,
-                &track.album,
-                track.duration_ms,
-            );
-            let _ = tx.send(Msg::Resolved {
-                generation,
-                track_key: track.cache_key(&session.storefront),
-                result,
-            });
-        }) {
-            pipeline.retry();
-        }
+    resolver.set_phase(pipeline.phase(Phase::Fetching));
+    if !spawn_fetch(tx, resolver.generation(), session, id) {
+        pipeline.retry();
     }
 }
 fn initialize(
-    tx: &mpsc::Sender<Msg>,
+    tx: &mpsc::Sender<FetchResult>,
     resolver: &mut Resolver,
     track: &Track,
     snap: &Snap,
-    index: &std::collections::HashMap<String, String>,
     sf: &str,
     session: &Option<Session>,
 ) -> Pipeline {
     let mut pipeline = Pipeline {
-        song_id: track.song_id.clone().or_else(|| {
-            if snap.source == Source::SmtcFallback {
-                index.get(&track.cache_key(sf)).cloned()
-            } else {
-                None
-            }
-        }),
+        song_id: track.song_id.clone(),
         ..Pipeline::default()
     };
     if let Some(id) = &pipeline.song_id
@@ -233,7 +199,7 @@ fn initialize(
     if let (Some(id), Some(lyrics)) = (&pipeline.song_id, &pipeline.ready) {
         store::save_lyrics(sf, id, lyrics, pipeline.checked_at);
     }
-    begin_request(tx, resolver, &mut pipeline, track, snap, session);
+    begin_request(tx, resolver, &mut pipeline, session);
     pipeline
 }
 fn request_error(
@@ -248,10 +214,6 @@ fn request_error(
             *session = None;
             pipeline.retry_at = None;
             Phase::SessionExpired
-        }
-        catalog::Error::Match(_) => {
-            pipeline.retry_at = Some(Instant::now() + Duration::from_secs(60));
-            Phase::NoMatch
         }
         _ => {
             pipeline.retry();
@@ -272,7 +234,6 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
     let mut bridge_reason = None::<String>;
     let mut resolver = Resolver::new();
     let mut pipeline = Pipeline::default();
-    let mut index = store::load_index();
     let mut session = auth::load().ok();
     let mut session_mtime: Option<SystemTime> = auth::session_mtime();
     let mut sf = session
@@ -330,14 +291,11 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
                     let change = resolver.on_snapshot(&snap);
                     let track = match change {
                         Change::Track { track, .. } => Some(track),
-                        Change::None if session_changed => {
-                            resolver.restart().map(|(_, track)| track)
-                        }
+                        Change::None if session_changed => resolver.restart(),
                         _ => None,
                     };
                     if let Some(track) = track {
-                        pipeline =
-                            initialize(&tx, &mut resolver, &track, &snap, &index, &sf, &session);
+                        pipeline = initialize(&tx, &mut resolver, &track, &snap, &sf, &session);
                     } else {
                         if let Some(lyrics) = snap.native_lyrics.clone()
                             && pipeline.accept_native(lyrics)
@@ -350,15 +308,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
                         if !pipeline.pending
                             && pipeline.retry_at.is_some_and(|at| Instant::now() >= at)
                         {
-                            let track = resolver.track().unwrap().clone();
-                            begin_request(
-                                &tx,
-                                &mut resolver,
-                                &mut pipeline,
-                                &track,
-                                &snap,
-                                &session,
-                            );
+                            begin_request(&tx, &mut resolver, &mut pipeline, &session);
                         }
                     }
                     current = Some(snap);
@@ -370,39 +320,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>) {
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(100));
         match rx.recv_timeout(wait) {
-            Ok(Msg::Resolved {
-                generation,
-                track_key,
-                result,
-            }) => {
-                if generation != resolver.generation() || current.is_none() {
-                    continue;
-                }
-                match result {
-                    Ok(song) => {
-                        pipeline.song_id = Some(song.song_id.clone());
-                        index.insert(track_key.clone(), song.song_id.clone());
-                        store::index_put(&track_key, &song.song_id);
-                        if let Some(cache) = store::load_lyrics(&sf, &song.song_id) {
-                            pipeline.checked_at = cache.checked_at;
-                            pipeline.accept(Arc::new(cache.lyrics));
-                        }
-                        pipeline.pending = false;
-                        let track = resolver.track().unwrap().clone();
-                        begin_request(
-                            &tx,
-                            &mut resolver,
-                            &mut pipeline,
-                            &track,
-                            current.as_ref().unwrap(),
-                            &session,
-                        );
-                    }
-                    Err(error) => request_error(error, &mut resolver, &mut pipeline, &mut session),
-                }
-                publish(&shared, current.clone(), &resolver);
-            }
-            Ok(Msg::Fetched {
+            Ok(FetchResult {
                 generation,
                 storefront,
                 song_id,
@@ -453,6 +371,19 @@ mod tests {
     use super::*;
     fn lyrics(word: bool) -> Arc<Lyrics> {
         Arc::new(ttml::parse(if word {r#"<tt><body><p begin="1" end="3"><span begin="1" end="2">text</span></p></body></tt>"#}else{r#"<tt><body><p begin="1" end="3">text</p></body></tt>"#}).unwrap())
+    }
+    #[test]
+    fn missing_catalog_id_keeps_native_lyrics_without_requesting_a_lookup() {
+        let (tx, rx) = mpsc::channel();
+        let mut pipeline = Pipeline::default();
+        let mut resolver = Resolver::new();
+        begin_request(&tx, &mut resolver, &mut pipeline, &None);
+        assert!(matches!(resolver.phase(), Phase::NoLyrics));
+        pipeline.accept_native(lyrics(true));
+        begin_request(&tx, &mut resolver, &mut pipeline, &None);
+        assert!(matches!(resolver.phase(), Phase::Ready(_)));
+        assert!(!pipeline.pending);
+        assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
     }
     #[test]
     fn fresh_native_word_asset_replaces_an_equal_quality_old_cache() {

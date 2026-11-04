@@ -1,7 +1,5 @@
-//! Apple Music 目录：dev token、严格匹配元数据 → songId、拉取 TTML。
-//! 这里只做“确定的事”：搜索结果不唯一就失败，不猜。
+//! Apple Music developer token, account validation and lyrics by native song ID.
 
-use serde::Deserialize;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -16,7 +14,6 @@ pub enum Error {
     Unauthorized,
     Http(u16, String),
     Parse(String),
-    Match(String),
     Other(String),
 }
 
@@ -26,7 +23,6 @@ impl std::fmt::Display for Error {
             Error::Unauthorized => write!(f, "Apple 返回 401/403，登录或目录 token 已失效"),
             Error::Http(s, b) => write!(f, "HTTP {s}: {b}"),
             Error::Parse(e) => write!(f, "响应解析失败: {e}"),
-            Error::Match(e) => write!(f, "{e}"),
             Error::Other(e) => write!(f, "{e}"),
         }
     }
@@ -115,19 +111,6 @@ fn http(url: &str, headers: &[(&str, String)]) -> Result<Resp, String> {
     })
 }
 
-fn enc(s: &str) -> String {
-    let mut o = String::new();
-    for b in s.as_bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                o.push(*b as char)
-            }
-            _ => o.push_str(&format!("%{b:02X}")),
-        }
-    }
-    o
-}
-
 fn find_js_asset(html: &str) -> Option<String> {
     let mut from = 0;
     while let Some(i) = html[from..].find("/assets/") {
@@ -171,150 +154,6 @@ pub fn dev_token(storefront: &str) -> Result<String, String> {
         return Err(format!("bundle 返回 HTTP {}", js.status));
     }
     find_token(&js.body, TOKEN_MARK).ok_or_else(|| "bundle 里找不到 WebPlayKid token".to_string())
-}
-
-#[derive(Deserialize)]
-struct SearchResp {
-    results: Results,
-}
-
-#[derive(Deserialize)]
-struct Results {
-    songs: Option<Songs>,
-}
-
-#[derive(Deserialize)]
-struct Songs {
-    #[serde(default)]
-    data: Vec<Song>,
-}
-
-#[derive(Deserialize)]
-struct Song {
-    id: String,
-    attributes: Attrs,
-}
-
-#[derive(Deserialize)]
-struct Attrs {
-    #[serde(rename = "artistName", default)]
-    artist_name: String,
-    #[serde(rename = "albumName", default)]
-    album_name: String,
-    #[serde(rename = "durationInMillis", default)]
-    duration_ms: i64,
-    #[serde(rename = "name", default)]
-    name: String,
-    #[serde(rename = "hasTimeSyncedLyrics", default)]
-    has_time_synced_lyrics: bool,
-}
-
-pub struct SongMatch {
-    pub song_id: String,
-    pub has_synced: bool,
-}
-
-fn norm(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_whitespace())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
-}
-
-fn artist_matches(a: &str, b: &str) -> bool {
-    !a.is_empty() && !b.is_empty() && (a == b || a.contains(b) || b.contains(a))
-}
-
-fn pick<'a>(cands: &[&'a Song], album: &str) -> Result<&'a Song, Error> {
-    let mut ids: std::collections::BTreeMap<&str, &Song> = std::collections::BTreeMap::new();
-    for s in cands {
-        ids.entry(s.id.as_str()).or_insert(s);
-    }
-    if ids.len() == 1 {
-        return Ok(*ids.values().next().unwrap());
-    }
-
-    // 候选仍不唯一时，只允许用“专辑名完全相等”再筛一次。
-    let want_album = norm(album);
-    if !want_album.is_empty() {
-        let exact: Vec<&&Song> = ids
-            .values()
-            .filter(|s| norm(&s.attributes.album_name) == want_album)
-            .collect();
-        if exact.len() == 1 {
-            return Ok(*exact[0]);
-        }
-    }
-
-    Err(Error::Match(format!(
-        "精确匹配到 {} 个不同 songId（专辑「{}」也无法唯一），拒绝选择",
-        ids.len(),
-        album
-    )))
-}
-
-fn candidates<'a>(songs: &'a [Song], title: &str, artist: &str, duration_ms: i64) -> Vec<&'a Song> {
-    let want_title = norm(title);
-    let want_artist = norm(artist);
-    let want_sec = (duration_ms + 500) / 1000;
-    songs
-        .iter()
-        .filter(|s| {
-            norm(&s.attributes.name) == want_title
-                && ((s.attributes.duration_ms + 500) / 1000 - want_sec).abs() <= 1
-                && (want_artist.is_empty()
-                    || artist_matches(&norm(&s.attributes.artist_name), &want_artist))
-        })
-        .collect()
-}
-
-/// 严格解析：标题归一后相等 + 时长 ±1s + 歌手归一后相等/包含；不唯一即失败。
-pub fn resolve(
-    dev_token: &str,
-    storefront: &str,
-    title: &str,
-    artist: &str,
-    album: &str,
-    duration_ms: i64,
-) -> Result<SongMatch, Error> {
-    let term = enc(&format!("{title} {artist}"));
-    let url = format!("{AMP}/catalog/{storefront}/search?term={term}&types=songs&limit=25");
-    let resp = http(
-        &url,
-        &[
-            ("Authorization", format!("Bearer {dev_token}")),
-            ("Origin", "https://music.apple.com".into()),
-            ("Referer", "https://music.apple.com/".into()),
-        ],
-    )
-    .map_err(Error::Other)?;
-    if resp.status == 401 {
-        return Err(Error::Unauthorized);
-    }
-    if resp.status != 200 {
-        return Err(Error::Http(resp.status, String::new()));
-    }
-    let r: SearchResp =
-        serde_json::from_str(&resp.body).map_err(|e| Error::Parse(e.to_string()))?;
-    let songs = r.results.songs.map(|s| s.data).unwrap_or_default();
-
-    let cands = candidates(&songs, title, artist, duration_ms);
-    let want_sec = (duration_ms + 500) / 1000;
-
-    if cands.is_empty() {
-        return Err(Error::Match(format!(
-            "catalog 无精确匹配（标题「{}」时长 {}s，原始候选 {} 个）",
-            title,
-            want_sec,
-            songs.len()
-        )));
-    }
-
-    let s = pick(&cands, album)?;
-    Ok(SongMatch {
-        song_id: s.id.clone(),
-        has_synced: s.attributes.has_time_synced_lyrics,
-    })
 }
 
 /// Select a valid TTML asset only from documented lyric attribute locations.
@@ -386,24 +225,6 @@ pub fn account(dev_token: &str, media_token: &str) -> Result<Resp, String> {
         &format!("{AMP}/me/account"),
         &auth_headers(dev_token, media_token),
     )
-}
-
-pub fn resolve_cached(
-    storefront: &str,
-    title: &str,
-    artist: &str,
-    album: &str,
-    duration_ms: i64,
-) -> Result<SongMatch, Error> {
-    for attempt in 0..2 {
-        let dev = dev_token_cached(storefront)?;
-        match resolve(&dev, storefront, title, artist, album, duration_ms) {
-            Ok(m) => return Ok(m),
-            Err(Error::Unauthorized) if attempt == 0 => invalidate_token(),
-            Err(e) => return Err(e),
-        }
-    }
-    unreachable!()
 }
 
 pub fn fetch_lyrics_cached(
@@ -500,68 +321,5 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-    }
-
-    fn song(id: &str, name: &str, artist: &str, album: &str, sec: i64) -> Song {
-        Song {
-            id: id.into(),
-            attributes: Attrs {
-                artist_name: artist.into(),
-                album_name: album.into(),
-                duration_ms: sec * 1000,
-                name: name.into(),
-                has_time_synced_lyrics: true,
-            },
-        }
-    }
-
-    #[test]
-    fn unique_exact_match() {
-        let songs = vec![song("1", "晴天", "周杰伦", "叶惠美", 269)];
-        let c = candidates(&songs, "晴天", "周杰伦", 269_400);
-        assert_eq!(c.len(), 1);
-        assert_eq!(pick(&c, "").unwrap().id, "1");
-    }
-
-    #[test]
-    fn duration_off_by_two_seconds_is_rejected() {
-        let songs = vec![song("1", "晴天", "周杰伦", "叶惠美", 269)];
-        assert!(candidates(&songs, "晴天", "周杰伦", 271_000).is_empty());
-    }
-
-    #[test]
-    fn artist_must_match() {
-        let songs = vec![song("1", "晴天", "周杰伦", "叶惠美", 269)];
-        assert!(candidates(&songs, "晴天", "别人", 269_000).is_empty());
-    }
-
-    #[test]
-    fn multiple_ids_are_rejected_even_with_same_title() {
-        let songs = vec![
-            song("1", "Song", "A", "X", 200),
-            song("2", "Song", "A", "Y", 200),
-        ];
-        let c = candidates(&songs, "Song", "A", 200_000);
-        assert!(matches!(pick(&c, ""), Err(Error::Match(_))));
-    }
-
-    #[test]
-    fn album_disambiguates_multiple_ids() {
-        let songs = vec![
-            song("1", "Song", "A", "X", 200),
-            song("2", "Song", "A", "Y", 200),
-        ];
-        let c = candidates(&songs, "Song", "A", 200_000);
-        assert_eq!(pick(&c, "Y").unwrap().id, "2");
-    }
-
-    #[test]
-    fn duplicate_rows_for_one_id_are_fine() {
-        let songs = vec![
-            song("1", "Song", "A", "X", 200),
-            song("1", "Song", "A", "X", 200),
-        ];
-        let c = candidates(&songs, "Song", "A", 200_000);
-        assert_eq!(pick(&c, "").unwrap().id, "1");
     }
 }

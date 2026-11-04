@@ -1,6 +1,5 @@
-//! Local interpolation of explicit playback observations. Native cached position
-//! is preferred; SMTC timestamps are used only for the marked fallback source.
-use crate::smtc::Snap;
+//! Local interpolation of the native client's cached playback position.
+use crate::playback::Snap;
 use std::time::Instant;
 
 pub struct PlaybackClock {
@@ -9,7 +8,6 @@ pub struct PlaybackClock {
     last_tick: Instant,
     last_progress_at: Instant,
     last_raw_ms: i64,
-    last_revision: Option<i64>,
     playing: bool,
     initialized: bool,
 }
@@ -21,7 +19,6 @@ impl PlaybackClock {
             last_tick: Instant::now(),
             last_progress_at: Instant::now(),
             last_raw_ms: 0,
-            last_revision: None,
             playing: false,
             initialized: false,
         }
@@ -31,22 +28,21 @@ impl PlaybackClock {
     }
     pub fn observe(&mut self, snap: &Snap, track_key: &str, now: Instant) {
         self.tick(now);
-        let at = snap.position_updated_at.unwrap_or(snap.sampled_at);
         let age = if snap.playing {
-            now.saturating_duration_since(at).as_secs_f64() * 1000.0
+            now.saturating_duration_since(snap.sampled_at).as_secs_f64() * 1000.0
         } else {
             0.0
         };
         let target = snap.raw_ms as f64 + age;
         let changed =
             !self.initialized || self.track_key != track_key || self.playing != snap.playing;
-        let fresh = snap.raw_ms != self.last_raw_ms || snap.timeline_revision != self.last_revision;
+        let fresh = snap.raw_ms != self.last_raw_ms;
         let err = target - self.pos_ms;
         if changed
             || !snap.playing
             || (fresh && (snap.raw_ms < self.last_raw_ms || err.abs() > 500.0))
         {
-            // Pause, seek and source/track changes may move back.
+            // Pause, seek and track changes may move back.
             self.pos_ms = target;
         } else if fresh {
             self.pos_ms += err.clamp(-100.0, 100.0) * 0.25;
@@ -56,7 +52,6 @@ impl PlaybackClock {
         }
         self.track_key = track_key.into();
         self.last_raw_ms = snap.raw_ms;
-        self.last_revision = snap.timeline_revision;
         self.playing = snap.playing;
         self.initialized = true;
         self.last_tick = now;
@@ -80,7 +75,6 @@ impl PlaybackClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::smtc::Source;
     use std::time::Duration;
     fn snap(ms: i64, playing: bool, at: Instant) -> Snap {
         Snap {
@@ -91,11 +85,8 @@ mod tests {
             raw_ms: ms,
             sampled_at: at,
             playing,
-            source: Source::Native,
             song_id: Some("123".into()),
             queue_id: None,
-            position_updated_at: None,
-            timeline_revision: None,
             native_lyrics: None,
         }
     }
@@ -109,20 +100,6 @@ mod tests {
             c.observe(&snap(1000, true, now), "k", now);
         }
         assert_eq!(c.tick(t + Duration::from_millis(2500)), 3500);
-    }
-    #[test]
-    fn mapped_instant_jitter_is_not_a_new_smtc_update() {
-        let t = Instant::now();
-        let mut c = PlaybackClock::new();
-        let mut s = snap(1000, true, t);
-        s.source = Source::SmtcFallback;
-        s.timeline_revision = Some(123);
-        s.position_updated_at = Some(t);
-        c.observe(&s, "k", t);
-        s.sampled_at = t + Duration::from_secs(10);
-        s.position_updated_at = Some(t + Duration::from_millis(1));
-        c.observe(&s, "k", s.sampled_at);
-        assert_eq!(c.tick(s.sampled_at), 4000);
     }
     #[test]
     fn a_stalled_position_cannot_extrapolate_forever() {
@@ -155,10 +132,9 @@ mod tests {
         assert_eq!(c.tick(t), 25000);
     }
     #[test]
-    fn smtc_timestamp_and_delivery_age_applied_only_while_playing() {
+    fn delivery_age_applies_only_while_playing() {
         let t = Instant::now();
-        let mut s = snap(1000, true, t + Duration::from_millis(500));
-        s.position_updated_at = Some(t);
+        let mut s = snap(1000, true, t);
         let mut c = PlaybackClock::new();
         c.observe(&s, "k", t + Duration::from_secs(1));
         assert_eq!(c.tick(t + Duration::from_secs(1)), 2000);

@@ -32,11 +32,11 @@ cargo run -- probe 1736268194       # 显式歌曲 ID 的在线逐字接口诊�
 cargo run -- logout
 ```
 
-Python 读取脚本已嵌入程序，无需安装 Python 依赖。解释器查找顺序为 `AMLYRIC_PYTHON`、可执行文件旁 `.venv/Scripts/python.exe`、当前目录 `.venv/Scripts/python.exe`、PATH 中的 `python`。`AMLYRIC_DISABLE_NATIVE` 可禁止原生读取；旧的 `AMLYRIC_ENABLE_EXPERIMENTAL_NATIVE` 开关不再参与应用启动。
+Python 读取脚本已嵌入程序，无需安装 Python 依赖。解释器查找顺序为 `AMLYRIC_PYTHON`、可执行文件旁 `.venv/Scripts/python.exe`、当前目录 `.venv/Scripts/python.exe`、PATH 中的 `python`。`AMLYRIC_DISABLE_NATIVE` 可禁止原生读取。
 
 原生 TTML 无需网页登录即可使用。服务器逐字歌词补充需要 `media-user-token`，由网页登录取得，并以 Windows DPAPI 加密保存在 `%LOCALAPPDATA%/amlyric/session.bin`。HTTP 凭据通过 stdin 传给 curl，不出现在命令行或诊断输出中。
 
-历史注入研究工具仍依赖 `requirements-native.txt` 中的 Frida；它不是运行应用的依赖。
+`probe` 不指定 ID 时只读取当前原生歌曲 ID，读取失败会明确报错。独立 SMTC 健康观察工具保留在 `examples/playback_health.rs`；历史注入与一次性研究代码已删除，可从提交 `3b44786` 取回。
 
 ## 快捷键
 
@@ -55,6 +55,6 @@ cargo clippy --locked --all-targets -- -D warnings
 python -m unittest discover -s tests
 ```
 
-43 项主程序测试、24 项示例引入模块测试、19 项 Python 测试通过。进程外读取实测取得当前 AdamId、队列 ID、缓存位置和 24 行歌词，正式 `status` 返回 `ready`，悬浮窗可启动并正常退出。该窗口内播放器处于暂停状态；没有把这次验证计作播放推进、切歌、seek、可听同步或长时间稳定性通过。详见[实测记录](docs/validation/external-reader.json)。
+31 项主程序测试、12 项 Python 测试通过。清理后重新构建并运行正式 `status`，初始化后持续返回 `native / ready`，当前歌曲解析出 22 行歌词，见[清理后读取记录](docs/validation/cleanup-status.jsonl)。悬浮窗已重建并启动。此前三轮正常退出验证见[实测记录](docs/validation/external-reader.json)。这些窗口内播放器均处于暂停状态，尚未验证播放推进、切歌、seek、可听同步或长时间稳定性。
 
 历史研究见[歌词链路](docs/research/apple-music-lyrics.md)、[原生时钟与 COM](docs/research/native-playback-followup.md)、[注入崩溃记录](docs/research/native-time-current.md)和[首版实现验证](docs/validation/README.md)；当前默认实现以本文和[进程外读取说明](docs/research/native-external-reader.md)为准。

@@ -1,5 +1,7 @@
 # Apple Music Windows 歌词链路调研
 
+本文保留实验时的结论与命令。所述一次性研究工具及旧注入代码已从工作树删除，可用 `git show 3b44786:<路径>` 查看；当前运行方式见[README](../../README.md)。
+
 初轮调研时间：2026-10-29（UTC），后续实验跨至 2026-11-03。环境：当前 Windows 机器、本地已登录会话、Apple Music 中国区。本文对应实验阶段尚未修改正式播放链路；随后已接入原生客户端模型与逐字歌词，当前实现见[README](../../README.md)。初轮只观察，后续独立实验使用过公共暂停/恢复和 seek 往返。最新版本与证据见[新版本原生时钟与外部 COM 实验](./native-playback-followup.md)。
 
 ## 结论
@@ -367,7 +369,7 @@ cargo run --locked --example research_probe -- --no-current --localized --timeli
 ## 参考资料
 
 - 本机私有接口证据：[原生 WinMD 接口、slot 与文件 hash](./2026-10-29-native-metadata.json)、[原生播放中快照](./2026-10-29-native-player.jsonl)、[原生暂停快照](./2026-10-29-native-player-fast.jsonl)、[另一曲目的原生位置与候选引擎观察](./2026-10-29-windows-engine-experiment.json)。这些来源限定于本报告记录的版本，不是 Apple 兼容性承诺。
-- Windows 引擎候选：[本地 IMFMediaEngine ABI](./2026-10-29-media-engine-abi.json)、[解析探针](../../examples/resolve_media_engine_abi.py)。另有 [AVFoundation 短时观察](./2026-10-29-native-engine-observer.jsonl) 和 [MF 引擎空观察](./2026-10-29-mf-engine.json)；零命中只表示该观测窗口没捕获候选函数，不能证明真实引擎类型。
+- Windows 引擎候选：[本地 IMFMediaEngine ABI](./2026-10-29-media-engine-abi.json)、历史解析探针 `examples/resolve_media_engine_abi.py`（提交 `3b44786`）。另有 [AVFoundation 短时观察](./2026-10-29-native-engine-observer.jsonl) 和 [MF 引擎空观察](./2026-10-29-mf-engine.json)；零命中只表示该观测窗口没捕获候选函数，不能证明真实引擎类型。
 
 - **S1** Microsoft：[SMTC media properties](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmediaproperties)。公开属性列表，无 catalog songId / ISRC / URL。
 - **S2** Microsoft：[SMTC timeline properties](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessiontimelineproperties)。Position 与 LastUpdatedTime 的对应关系。
