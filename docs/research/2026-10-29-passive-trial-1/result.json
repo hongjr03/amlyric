@@ -1,0 +1,44 @@
+{
+  "agent_pid": 80536,
+  "mode": "native-passive",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "降落练习存在孪生基因(苏打绿版)"
+    ],
+    "first_position_ms": 276000,
+    "last_position_ms": 280000
+  },
+  "worker_exit": 1,
+  "during": {
+    "samples": 40,
+    "present": 40,
+    "playing_samples": 40,
+    "progress_observed": true,
+    "titles": [
+      "降落练习存在孪生基因(苏打绿版)",
+      "白日梦绳索"
+    ],
+    "first_position_ms": 280000,
+    "last_position_ms": 4000
+  },
+  "after": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "白日梦绳索"
+    ],
+    "first_position_ms": 4000,
+    "last_position_ms": 8000
+  },
+  "clock_records": 0,
+  "observed_calls": 0,
+  "detach_confirmed": true,
+  "liveness_pass": false,
+  "verdict": "fail_or_inconclusive_liveness"
+}

@@ -1,0 +1,27 @@
+[
+  {
+    "rva": 10953704,
+    "methods": [
+      {
+        "offset": 1064,
+        "module": "AMPLibraryAgent.exe",
+        "rva": "0xa816e0"
+      },
+      {
+        "offset": 1352,
+        "module": "AMPLibraryAgent.exe",
+        "rva": "0xa82b08"
+      },
+      {
+        "offset": 896,
+        "module": "AMPLibraryAgent.exe",
+        "rva": "0xad9c78"
+      },
+      {
+        "offset": 448,
+        "module": "AMPLibraryAgent.exe",
+        "rva": "0xa80b20"
+      }
+    ]
+  }
+]

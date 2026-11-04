@@ -1,0 +1,262 @@
+[
+  {
+    "event": "native_snapshot",
+    "received_unix_ms": 1793272417776,
+    "item_present": true,
+    "playing": true,
+    "paused": false,
+    "target_rate": 0,
+    "title": "夜晚出生的孩子",
+    "artist": "",
+    "album": "",
+    "position_100ns": "931450000",
+    "duration_100ns": "2784660000",
+    "position_ms": 93145,
+    "duration_ms": 278466,
+    "play_queue_item_id": "21123",
+    "adam_id": "1446241539",
+    "canonical_id": "",
+    "has_catalog_identifiers": true,
+    "lyrics_present": true,
+    "lyrics_state": 3,
+    "lyrics_source": 2,
+    "have_lyrics": true,
+    "ttml": {
+      "utf16_length": 6055,
+      "timed_spans": 0,
+      "timing": "Line"
+    }
+  },
+  {
+    "threads": 179,
+    "failures": 0,
+    "getter": [
+      {
+        "address": "0x7ff9d8076860",
+        "instruction": "sub rsp, 0x28"
+      },
+      {
+        "address": "0x7ff9d8076864",
+        "instruction": "lea rax, [rcx + 0x158]"
+      },
+      {
+        "address": "0x7ff9d807686b",
+        "instruction": "mov r8d, 0x168"
+      },
+      {
+        "address": "0x7ff9d8076871",
+        "instruction": "test rcx, rcx"
+      },
+      {
+        "address": "0x7ff9d8076874",
+        "instruction": "cmove rax, r8"
+      },
+      {
+        "address": "0x7ff9d8076878",
+        "instruction": "mov rax, qword ptr [rax]"
+      },
+      {
+        "address": "0x7ff9d807687b",
+        "instruction": "mov qword ptr [rdx], rax"
+      },
+      {
+        "address": "0x7ff9d807687e",
+        "instruction": "xor eax, eax"
+      },
+      {
+        "address": "0x7ff9d8076880",
+        "instruction": "jmp 0x7ff9d8076886"
+      },
+      {
+        "address": "0x7ff9d8076882",
+        "instruction": "mov eax, dword ptr [rsp + 0x30]"
+      },
+      {
+        "address": "0x7ff9d8076886",
+        "instruction": "add rsp, 0x28"
+      },
+      {
+        "address": "0x7ff9d807688a",
+        "instruction": "ret"
+      }
+    ]
+  },
+  {
+    "event": "position_write",
+    "thread": 62812,
+    "field_value_100ns": "936850000",
+    "instruction_pointer": "0x7ff9d806674e",
+    "instructions": [
+      {
+        "address": "0x7ff9d806674e",
+        "instruction": "lea rdx, [rbp - 0x29]"
+      },
+      {
+        "address": "0x7ff9d8066752",
+        "instruction": "lea rcx, [rip + 0x77f1df]"
+      },
+      {
+        "address": "0x7ff9d8066759",
+        "instruction": "call 0x7ff9d7ecf524"
+      },
+      {
+        "address": "0x7ff9d806675e",
+        "instruction": "nop"
+      },
+      {
+        "address": "0x7ff9d806675f",
+        "instruction": "lea rdx, [rbp - 0x29]"
+      },
+      {
+        "address": "0x7ff9d8066763",
+        "instruction": "mov rcx, r14"
+      },
+      {
+        "address": "0x7ff9d8066766",
+        "instruction": "call 0x7ff9d7ed0914"
+      },
+      {
+        "address": "0x7ff9d806676b",
+        "instruction": "mov bl, al"
+      },
+      {
+        "address": "0x7ff9d806676d",
+        "instruction": "lea rcx, [rbp - 0x29]"
+      },
+      {
+        "address": "0x7ff9d8066771",
+        "instruction": "call 0x7ff9d7ecf198"
+      },
+      {
+        "address": "0x7ff9d8066776",
+        "instruction": "test bl, bl"
+      },
+      {
+        "address": "0x7ff9d8066778",
+        "instruction": "je 0x7ff9d806681d"
+      },
+      {
+        "address": "0x7ff9d806677e",
+        "instruction": "lea rdx, [rbp - 0x29]"
+      },
+      {
+        "address": "0x7ff9d8066782",
+        "instruction": "lea rcx, [rip + 0x77f1af]"
+      },
+      {
+        "address": "0x7ff9d8066789",
+        "instruction": "call 0x7ff9d7ecf524"
+      },
+      {
+        "address": "0x7ff9d806678e",
+        "instruction": "nop"
+      },
+      {
+        "address": "0x7ff9d806678f",
+        "instruction": "xorps xmm2, xmm2"
+      },
+      {
+        "address": "0x7ff9d8066792",
+        "instruction": "lea rdx, [rbp - 0x29]"
+      }
+    ],
+    "stack": [
+      {
+        "address": "0x7ff9d8066cd5",
+        "module": "AMP.Services.dll",
+        "rva": "0x2b6cd5",
+        "symbol": "0x7ff9d8066cd5 AppleMusic.exe!DllGetActivationFactory"
+      },
+      {
+        "address": "0x7ff9d7f4fa6f",
+        "module": "AMP.Services.dll",
+        "rva": "0x19fa6f",
+        "symbol": "0x7ff9d7f4fa6f AppleMusic.exe!DllGetActivationFactory"
+      },
+      {
+        "address": "0x7ffb03713a98",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x93a98",
+        "symbol": "0x7ffb03713a98 AppleMusic.exe!WinUICreateDispatcherQueueController"
+      },
+      {
+        "address": "0x7ffb036c0a3d",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x40a3d",
+        "symbol": "0x7ffb036c0a3d AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036c4a96",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x44a96",
+        "symbol": "0x7ffb036c4a96 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036cb0d0",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x4b0d0",
+        "symbol": "0x7ffb036cb0d0 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb0369b90f",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x1b90f",
+        "symbol": "0x7ffb0369b90f AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036d9082",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x59082",
+        "symbol": "0x7ffb036d9082 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb0369c8c0",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x1c8c0",
+        "symbol": "0x7ffb0369c8c0 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb0369c62d",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x1c62d",
+        "symbol": "0x7ffb0369c62d AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb0368fd7c",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0xfd7c",
+        "symbol": "0x7ffb0368fd7c AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb03692ca6",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x12ca6",
+        "symbol": "0x7ffb03692ca6 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb0369301c",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x1301c",
+        "symbol": "0x7ffb0369301c AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036d36e3",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x536e3",
+        "symbol": "0x7ffb036d36e3 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036d3876",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x53876",
+        "symbol": "0x7ffb036d3876 AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      },
+      {
+        "address": "0x7ffb036d3dee",
+        "module": "CoreMessagingXP.dll",
+        "rva": "0x53dee",
+        "symbol": "0x7ffb036d3dee AppleMusic.exe!CoreUIRouteToTestRegistrar"
+      }
+    ]
+  }
+]

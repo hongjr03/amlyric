@@ -1,0 +1,59 @@
+{
+  "agent_pid": 80536,
+  "mode": "native-passive",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "费洛蒙小姐"
+    ],
+    "first_position_ms": 38000,
+    "last_position_ms": 43000
+  },
+  "worker_exit": 0,
+  "during": {
+    "samples": 57,
+    "present": 55,
+    "playing_samples": 55,
+    "progress_observed": true,
+    "titles": [
+      "费洛蒙小姐"
+    ],
+    "first_position_ms": 43000,
+    "last_position_ms": 54000
+  },
+  "controls": [
+    {
+      "accepted": true,
+      "action": "seek_forward",
+      "elapsed_ms": 3081,
+      "event": "public_control",
+      "requested_ms": 56000
+    },
+    {
+      "accepted": true,
+      "action": "seek_restore",
+      "elapsed_ms": 5139,
+      "event": "public_control",
+      "requested_ms": 48052
+    }
+  ],
+  "after": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "费洛蒙小姐"
+    ],
+    "first_position_ms": 54000,
+    "last_position_ms": 59000
+  },
+  "clock_records": 0,
+  "observed_calls": 0,
+  "detach_confirmed": true,
+  "liveness_pass": true,
+  "verdict": "pass_liveness_no_clock_calls"
+}

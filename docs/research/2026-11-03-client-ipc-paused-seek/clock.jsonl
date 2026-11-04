@@ -1,0 +1,49 @@
+{"event": "binary_check", "description": {"architecture": "x64", "module_path": "C:\\Program Files\\WindowsApps\\AppleInc.AppleMusicWin_1.1792.39682.0_x64__nzyj5cx40ttqa\\AMP.Services.dll"}, "sha256": "88bd4325f9b9878d8fd83f14cc3a0ba393ec5e46260dd859768b5807644f5ce4", "accepted": true}
+{"event": "native_passive_attached", "mode": "client-ipc", "pid": 580, "qpc_frequency": "10000000"}
+{"host_ns": 1100063178149700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100063379312300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100063580476300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100063781586000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100063982735200, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100064183722000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100064384883900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100064585673900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100064786553700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100064987611700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100065188855000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100065389641200, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100065590636300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100065791848300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100065993123400, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100066194408300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100066395464100, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100066596556300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100066797549100, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100066998491400, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100067199705500, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100067400835700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100067601905500, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100067802867000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100068003962900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100068205215900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100068406496400, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100068607529800, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100068808696600, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100069009517700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100069210777600, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100069412042300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100069613229100, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100069814359700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100070015317100, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100070216267300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100070417230900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100070618207000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100070819400700, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100071020676300, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100071221886900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100071422766500, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100071623842000, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100071824876900, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"host_ns": 1100072025764800, "event": "playback_ipc_events", "observed_calls": 0, "records": [], "dropped_records": 0}
+{"event": "native_passive_stopped"}
+{"event": "worker_detached", "cleanup_errors": []}

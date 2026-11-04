@@ -1,0 +1,43 @@
+{
+  "agent_pid": 80536,
+  "mode": "native-passive",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "stay"
+    ],
+    "first_position_ms": 110000,
+    "last_position_ms": 114000
+  },
+  "worker_exit": 0,
+  "during": {
+    "samples": 55,
+    "present": 55,
+    "playing_samples": 55,
+    "progress_observed": true,
+    "titles": [
+      "stay"
+    ],
+    "first_position_ms": 115000,
+    "last_position_ms": 125000
+  },
+  "after": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "stay"
+    ],
+    "first_position_ms": 126000,
+    "last_position_ms": 130000
+  },
+  "clock_records": 41,
+  "observed_calls": 41,
+  "detach_confirmed": true,
+  "liveness_pass": true,
+  "verdict": "pass_liveness_and_capture"
+}

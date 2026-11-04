@@ -1,0 +1,104 @@
+{
+  "started_utc": "2026-11-03T05:47:52.820025+00:00",
+  "completed_utc": "2026-11-03T05:48:15.342534+00:00",
+  "implementation": "external_read_only_native_model",
+  "host_before": [
+    {
+      "Id": 84752,
+      "ProcessName": "AMPLibraryAgent",
+      "Responding": true
+    },
+    {
+      "Id": 56300,
+      "ProcessName": "AppleMusic",
+      "Responding": true
+    }
+  ],
+  "host_after": [
+    {
+      "Id": 84752,
+      "ProcessName": "AMPLibraryAgent",
+      "Responding": true
+    },
+    {
+      "Id": 56300,
+      "ProcessName": "AppleMusic",
+      "Responding": true
+    }
+  ],
+  "frida_modules_in_client_after": [],
+  "disable_native_env_present": false,
+  "experimental_env_present": false,
+  "status": {
+    "command": "cargo run --locked -- status --seconds 10",
+    "exit_code": 0,
+    "samples": 20,
+    "ready_samples": 18,
+    "last": {
+      "lines": 24,
+      "phase": "ready",
+      "playing": false,
+      "position_ms": 67983,
+      "quality": "Line",
+      "queue_id": "21164",
+      "song_id": "1795425000",
+      "source": "native",
+      "timed_units": 0
+    },
+    "stderr": "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.38s\n     Running `target\\debug\\amlyric.exe status --seconds 10`\n"
+  },
+  "overlay_cycles": [
+    {
+      "overlay_pid": 14676,
+      "visible_window": true,
+      "wm_close_posted": true,
+      "exit_code": 0,
+      "owned_pids": [
+        14676,
+        23680
+      ],
+      "owned_processes_after_exit": null
+    },
+    {
+      "overlay_pid": 81816,
+      "visible_window": true,
+      "wm_close_posted": true,
+      "exit_code": 0,
+      "owned_pids": [
+        51240,
+        81816
+      ],
+      "owned_processes_after_exit": null
+    },
+    {
+      "overlay_pid": 11268,
+      "visible_window": true,
+      "wm_close_posted": true,
+      "exit_code": 0,
+      "owned_pids": [
+        11268,
+        25812
+      ],
+      "owned_processes_after_exit": null
+    }
+  ],
+  "playback_controls_sent": false,
+  "limits": [
+    "Playback was paused throughout this live window.",
+    "No live transitions, seeks, client UI closure, long run or audible synchronization verification.",
+    "Position is the existing client cache, not engine CMTime."
+  ],
+  "client_module_check": {
+    "pid": 56300,
+    "module_count": 226,
+    "frida_modules": []
+  },
+  "native_model_sample": {
+    "adam_id": "1795425000",
+    "play_queue_item_id": "21164",
+    "position_100ns": "679830000",
+    "duration_100ns": "2758930000",
+    "playing": false,
+    "ttml_characters": 5126
+  }
+}

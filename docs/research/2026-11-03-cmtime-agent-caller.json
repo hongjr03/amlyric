@@ -1,0 +1,28 @@
+{
+  "function_rva": 12072284,
+  "instructions": [
+    "0xb8355c sub rsp, 0x78",
+    "0xb83560 xor edx, edx",
+    "0xb83562 call 0xb83a30",
+    "0xb83567 test rax, rax",
+    "0xb8356a je 0xb835b5",
+    "0xb8356c mov rdx, rax",
+    "0xb8356f lea rcx, [rsp + 0x40]",
+    "0xb83574 call qword ptr [rip + 0x1785ce]",
+    "0xb8357a mov r9d, 1",
+    "0xb83580 lea rdx, [rsp + 0x20]",
+    "0xb83585 mov r8d, 0x3e8",
+    "0xb8358b lea rcx, [rsp + 0x58]",
+    "0xb83590 movups xmm0, xmmword ptr [rax]",
+    "0xb83593 movsd xmm1, qword ptr [rax + 0x10]",
+    "0xb83598 movaps xmmword ptr [rsp + 0x20], xmm0",
+    "0xb8359d movsd qword ptr [rsp + 0x30], xmm1",
+    "0xb835a3 call qword ptr [rip + 0x179a7f]",
+    "0xb835a9 mov rcx, qword ptr [rax]",
+    "0xb835ac xor eax, eax",
+    "0xb835ae test rcx, rcx",
+    "0xb835b1 cmovns rax, rcx",
+    "0xb835b5 add rsp, 0x78",
+    "0xb835b9 ret "
+  ]
+}

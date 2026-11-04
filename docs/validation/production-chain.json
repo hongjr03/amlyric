@@ -1,0 +1,80 @@
+{
+  "at_utc": "2026-11-03T03:53:57.210727+00:00",
+  "playback_controls_sent": false,
+  "before": {
+    "samples": 8,
+    "first": {
+      "duration_ms": 186000,
+      "elapsed_ms": 4,
+      "event": "external_playback_health",
+      "last_updated_100ns": 134381498089977326,
+      "position_ms": 177000,
+      "status": 5,
+      "title": "Please Please Please",
+      "unix_ms": 1793678037250
+    },
+    "last": {
+      "duration_ms": 186000,
+      "elapsed_ms": 1438,
+      "event": "external_playback_health",
+      "last_updated_100ns": 134381498089977326,
+      "position_ms": 177000,
+      "status": 5,
+      "title": "Please Please Please",
+      "unix_ms": 1793678038684
+    }
+  },
+  "native": {
+    "samples": 16,
+    "last": {
+      "lines": 39,
+      "phase": "ready",
+      "playing": false,
+      "position_ms": 177283,
+      "quality": "Word",
+      "queue_id": "21570",
+      "song_id": "1750307080",
+      "source": "native",
+      "timed_units": 243
+    },
+    "exit_code": 0
+  },
+  "fallback": {
+    "samples": 8,
+    "last": {
+      "lines": 0,
+      "phase": "resolving",
+      "playing": false,
+      "position_ms": 177000,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": "smtc_fallback",
+      "timed_units": 0
+    },
+    "exit_code": 0
+  },
+  "after": {
+    "samples": 8,
+    "first": {
+      "duration_ms": 186000,
+      "elapsed_ms": 4,
+      "event": "external_playback_health",
+      "last_updated_100ns": 134381498089977326,
+      "position_ms": 177000,
+      "status": 5,
+      "title": "Please Please Please",
+      "unix_ms": 1793678051496
+    },
+    "last": {
+      "duration_ms": 186000,
+      "elapsed_ms": 1439,
+      "event": "external_playback_health",
+      "last_updated_100ns": 134381498089977326,
+      "position_ms": 177000,
+      "status": 5,
+      "title": "Please Please Please",
+      "unix_ms": 1793678052930
+    }
+  }
+}

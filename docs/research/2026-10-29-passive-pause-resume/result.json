@@ -1,0 +1,57 @@
+{
+  "agent_pid": 80536,
+  "mode": "native-passive",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "怪天气"
+    ],
+    "first_position_ms": 78000,
+    "last_position_ms": 83000
+  },
+  "worker_exit": 0,
+  "during": {
+    "samples": 52,
+    "present": 50,
+    "playing_samples": 40,
+    "progress_observed": true,
+    "titles": [
+      "怪天气"
+    ],
+    "first_position_ms": 83000,
+    "last_position_ms": 91000
+  },
+  "controls": [
+    {
+      "accepted": true,
+      "action": "pause",
+      "elapsed_ms": 3077,
+      "event": "public_control"
+    },
+    {
+      "accepted": true,
+      "action": "resume",
+      "elapsed_ms": 5130,
+      "event": "public_control"
+    }
+  ],
+  "after": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "怪天气"
+    ],
+    "first_position_ms": 92000,
+    "last_position_ms": 96000
+  },
+  "clock_records": 47,
+  "observed_calls": 47,
+  "detach_confirmed": true,
+  "liveness_pass": true,
+  "verdict": "pass_liveness_and_capture"
+}

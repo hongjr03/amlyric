@@ -1,0 +1,1061 @@
+{
+  "files": {
+    "AMP.Core.winmd": {
+      "size": 11776,
+      "sha256": "42c8140c1acb2cf845cf0f74055cef02a14122698d5621de4e46041a3390b0ee"
+    },
+    "AMP.Services.winmd": {
+      "size": 708096,
+      "sha256": "0c5310e631cf9fca8e07dd21aefb14697baf9fbe800eb4f6a7bdbc10a4f37846"
+    },
+    "AMP.Services.dll": {
+      "size": 29421424,
+      "sha256": "88bd4325f9b9878d8fd83f14cc3a0ba393ec5e46260dd859768b5807644f5ce4"
+    },
+    "AVFoundationCF.dll": {
+      "size": 749008,
+      "sha256": "808509507b6d72d594d9b43e3fd35988116a5aeb3c89423104673b265fb57daa"
+    }
+  },
+  "interfaces": [
+    {
+      "name": "AMP.Core.IAMPLibrary",
+      "iid": "f707a913-e0ce-4fd4-bce3-425dd153285b",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_Version",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_ServerInfo",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "get_State",
+          "signature_blob": "20001111"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "Setup",
+          "signature_blob": "200208091009"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "Cleanup",
+          "signature_blob": "20010809"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "MediaAppStarting",
+          "signature_blob": "20010e1109"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "MediaAppQuitting",
+          "signature_blob": "200008"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "MediaAppGetLibraryInfoAsync",
+          "signature_blob": "2000151261010e"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "MediaAppOpenLibraryAsync",
+          "signature_blob": "2000151261010e"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "MediaAppSetLibraryLocationAsync",
+          "signature_blob": "2001151261010e0e"
+        },
+        {
+          "iinspectable_slot": 16,
+          "name": "MediaAppExecFetchRequestAsync",
+          "signature_blob": "2001151261010e0e"
+        },
+        {
+          "iinspectable_slot": 17,
+          "name": "MediaAppReleaseFetchRequestWriteStream",
+          "signature_blob": "2002080b0b"
+        },
+        {
+          "iinspectable_slot": 18,
+          "name": "MediaAppCloseFetchRequest",
+          "signature_blob": "2002080b0b"
+        },
+        {
+          "iinspectable_slot": 19,
+          "name": "MediaAppExecAgentCommandAsync",
+          "signature_blob": "2001151261010e0e"
+        },
+        {
+          "iinspectable_slot": 20,
+          "name": "get_ClientID",
+          "signature_blob": "200009"
+        },
+        {
+          "iinspectable_slot": 21,
+          "name": "get_MediaDomainsOpened",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 22,
+          "name": "get_ServerProtocolVersion",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 23,
+          "name": "RegisterLibraryClient",
+          "signature_blob": "200211590e09"
+        },
+        {
+          "iinspectable_slot": 24,
+          "name": "GetDomainInfoAsync",
+          "signature_blob": "2003151261010e110d090e"
+        },
+        {
+          "iinspectable_slot": 25,
+          "name": "OpenDomainsAsync",
+          "signature_blob": "2003151261010e110d090e"
+        },
+        {
+          "iinspectable_slot": 26,
+          "name": "CloseDomainsForClientID",
+          "signature_blob": "20010809"
+        },
+        {
+          "iinspectable_slot": 27,
+          "name": "SendDBChangesToLibraryAsync",
+          "signature_blob": "2002151261010e090e"
+        },
+        {
+          "iinspectable_slot": 28,
+          "name": "FetchLibraryFromRevsionAsync",
+          "signature_blob": "2003151261010e09110d02"
+        },
+        {
+          "iinspectable_slot": 29,
+          "name": "SaveAgentLogToFileAsync",
+          "signature_blob": "2002151261010e0e0e"
+        },
+        {
+          "iinspectable_slot": 30,
+          "name": "add_PlaybackEventHandler",
+          "signature_blob": "20011165124d"
+        },
+        {
+          "iinspectable_slot": 31,
+          "name": "remove_PlaybackEventHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 32,
+          "name": "add_PlaybackEventWithCallbackHandler",
+          "signature_blob": "200111651251"
+        },
+        {
+          "iinspectable_slot": 33,
+          "name": "remove_PlaybackEventWithCallbackHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 34,
+          "name": "PlaybackEventResponse",
+          "signature_blob": "200201090e"
+        },
+        {
+          "iinspectable_slot": 35,
+          "name": "add_FetchInvalidationHandler",
+          "signature_blob": "200111651235"
+        },
+        {
+          "iinspectable_slot": 36,
+          "name": "remove_FetchInvalidationHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 37,
+          "name": "add_ActivityStateHandler",
+          "signature_blob": "200111651225"
+        },
+        {
+          "iinspectable_slot": 38,
+          "name": "remove_ActivityStateHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 39,
+          "name": "add_CloudLibraryEventHandler",
+          "signature_blob": "20011165122d"
+        },
+        {
+          "iinspectable_slot": 40,
+          "name": "remove_CloudLibraryEventHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 41,
+          "name": "add_LibraryEventHandler",
+          "signature_blob": "200111651245"
+        },
+        {
+          "iinspectable_slot": 42,
+          "name": "remove_LibraryEventHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 43,
+          "name": "add_StoreServicesUIEventHandler",
+          "signature_blob": "20011165125d"
+        },
+        {
+          "iinspectable_slot": 44,
+          "name": "remove_StoreServicesUIEventHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 45,
+          "name": "StoreServicesUIEventResponse",
+          "signature_blob": "200201090e"
+        },
+        {
+          "iinspectable_slot": 46,
+          "name": "add_BusyChangedHandler",
+          "signature_blob": "200111651229"
+        },
+        {
+          "iinspectable_slot": 47,
+          "name": "remove_BusyChangedHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 48,
+          "name": "add_LibraryRevisionChangedHandler",
+          "signature_blob": "200111651249"
+        },
+        {
+          "iinspectable_slot": 49,
+          "name": "remove_LibraryRevisionChangedHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 50,
+          "name": "add_DeviceEventHandler",
+          "signature_blob": "200111651231"
+        },
+        {
+          "iinspectable_slot": 51,
+          "name": "remove_DeviceEventHandler",
+          "signature_blob": "2001011165"
+        },
+        {
+          "iinspectable_slot": 52,
+          "name": "Kill",
+          "signature_blob": "200001"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Core.IAMPMusicLibrary",
+      "iid": "68e7097c-f969-4006-aac3-95115f0ed1c4",
+      "declared_methods": []
+    },
+    {
+      "name": "AMP.Services.CommonModels.IContentDescriptor",
+      "iid": "659506eb-e228-5a4a-b8a4-0af7125fb4e5",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_HasCloudCatalogIdentifiers",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_HasCloudIdentifiers",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "get_HasCloudLibraryIdentifiers",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "get_HasLocalLibraryIdentifiers",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "HasMatchingIdentifiers",
+          "signature_blob": "200102128231"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "get_IsAlbum",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "get_IsArtist",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "get_IsComposer",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "get_IsGenre",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "get_IsPlaylist",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 16,
+          "name": "get_IsRadioStation",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 17,
+          "name": "MakeIdentifier",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 18,
+          "name": "get_IsContainer",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 19,
+          "name": "get_IsVideo",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 20,
+          "name": "get_IsConcert",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 21,
+          "name": "get_AdamId",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 22,
+          "name": "get_CanonicalId",
+          "signature_blob": "20000e"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.CommonModels.IContentDescriptorDriven",
+      "iid": "0db3eb30-b156-5201-ac4a-1326648c307b",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_ContentDescriptor",
+          "signature_blob": "2000128231"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_ContainerContentDescriptor",
+          "signature_blob": "2000128231"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.CommonModels.ILyricsInfo",
+      "iid": "8dc3ca60-b650-5649-b901-d152b6c110f4",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_LyricsState",
+          "signature_blob": "2000118c75"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_LyricsSource",
+          "signature_blob": "2000118c71"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "get_ContentDescriptor",
+          "signature_blob": "2000128231"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "get_IsEditable",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "get_RequiresReporting",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "get_MetricsJSON",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "HaveLyrics",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "GetStaticLyrics",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "GetTTML",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "GetLanguage",
+          "signature_blob": "20000e"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.CommonModels.INowPlayingItem",
+      "iid": "2dc5f65c-28f6-58aa-87cf-e4a7df9b9a4b",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_Subtitle",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_Artist",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "get_Album",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "get_TrackNumber",
+          "signature_blob": "200008"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "get_TrackCount",
+          "signature_blob": "200008"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "get_Artwork",
+          "signature_blob": "20001280e9"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "get_PlaybackMediaType",
+          "signature_blob": "2000118d1d"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "get_ExplicitState",
+          "signature_blob": "2000118301"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "get_VideoRatingString",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "get_RottonTomatoRating",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 16,
+          "name": "get_RottonTomatoScore",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 17,
+          "name": "get_CommonSenseRating",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 18,
+          "name": "get_ISOReleaseDate",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 19,
+          "name": "get_Name",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 20,
+          "name": "get_TVShowName",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 21,
+          "name": "get_Genre",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 22,
+          "name": "get_Description",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 23,
+          "name": "get_Accessibility",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 24,
+          "name": "get_IsPlaceholder",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 25,
+          "name": "get_IsRadio",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 26,
+          "name": "get_IsRadioLiveStream",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 27,
+          "name": "get_Reactions",
+          "signature_blob": "2000128d65"
+        },
+        {
+          "iinspectable_slot": 28,
+          "name": "get_ShowCanonicalId",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 29,
+          "name": "get_ScrubberMode",
+          "signature_blob": "2000118dc1"
+        },
+        {
+          "iinspectable_slot": 30,
+          "name": "get_CurrentPosition",
+          "signature_blob": "2000119259"
+        },
+        {
+          "iinspectable_slot": 31,
+          "name": "get_Duration",
+          "signature_blob": "2000119259"
+        },
+        {
+          "iinspectable_slot": 32,
+          "name": "get_LoadTimeIsValid",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 33,
+          "name": "get_LoadTime",
+          "signature_blob": "2000119259"
+        },
+        {
+          "iinspectable_slot": 34,
+          "name": "get_MinLoadTime",
+          "signature_blob": "2000119259"
+        },
+        {
+          "iinspectable_slot": 35,
+          "name": "get_CanBePositioned",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 36,
+          "name": "get_LiveMode",
+          "signature_blob": "2000118c4d"
+        },
+        {
+          "iinspectable_slot": 37,
+          "name": "get_CurrentDate",
+          "signature_blob": "20000b"
+        },
+        {
+          "iinspectable_slot": 38,
+          "name": "get_AudioFormat",
+          "signature_blob": "20001180f9"
+        },
+        {
+          "iinspectable_slot": 39,
+          "name": "get_AudioFormatSampleRate",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 40,
+          "name": "get_AudioFormatBitDepth",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 41,
+          "name": "get_HLSMetadata",
+          "signature_blob": "20000e"
+        },
+        {
+          "iinspectable_slot": 42,
+          "name": "get_HasVideo",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 43,
+          "name": "get_VideoPresentationSize",
+          "signature_blob": "2000119295"
+        },
+        {
+          "iinspectable_slot": 44,
+          "name": "get_VideoColorCapability",
+          "signature_blob": "2000118f6d"
+        },
+        {
+          "iinspectable_slot": 45,
+          "name": "get_PlayQueueItemID",
+          "signature_blob": "20000b"
+        },
+        {
+          "iinspectable_slot": 46,
+          "name": "get_LyricsInfo",
+          "signature_blob": "2000128c59"
+        },
+        {
+          "iinspectable_slot": 47,
+          "name": "get_AudibleAlternateTracks",
+          "signature_blob": "2000151292390112809d"
+        },
+        {
+          "iinspectable_slot": 48,
+          "name": "get_SelectedAudibleTrack",
+          "signature_blob": "200012809d"
+        },
+        {
+          "iinspectable_slot": 49,
+          "name": "get_LegibleAlternateTracks",
+          "signature_blob": "2000151292390112809d"
+        },
+        {
+          "iinspectable_slot": 50,
+          "name": "get_SelectedLegibleTrack",
+          "signature_blob": "200012809d"
+        },
+        {
+          "iinspectable_slot": 51,
+          "name": "get_VisualAlternateTracks",
+          "signature_blob": "2000151292390112809d"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.CommonModels.IPlayerState",
+      "iid": "befb99eb-336f-5199-9fb2-63635bc47319",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_CanPlay",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_CanPause",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "get_CanStop",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "get_CanRewind",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "get_CanFF",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "get_CanGoBack",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "get_CanSkipPrevious",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "get_CanSkipNext",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "get_PreferMusicControls",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "get_CanShuffle",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 16,
+          "name": "get_ShuffleMode",
+          "signature_blob": "2000118e1d"
+        },
+        {
+          "iinspectable_slot": 17,
+          "name": "get_CanRepeat",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 18,
+          "name": "get_RepeatMode",
+          "signature_blob": "2000118d79"
+        },
+        {
+          "iinspectable_slot": 19,
+          "name": "get_TargetPlayRate",
+          "signature_blob": "20000d"
+        },
+        {
+          "iinspectable_slot": 20,
+          "name": "get_CanSetVolume",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 21,
+          "name": "get_Volume",
+          "signature_blob": "20000d"
+        },
+        {
+          "iinspectable_slot": 22,
+          "name": "get_CanMute",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 23,
+          "name": "get_IsMuted",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 24,
+          "name": "get_IsPaused",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 25,
+          "name": "get_IsPlaying",
+          "signature_blob": "200002"
+        },
+        {
+          "iinspectable_slot": 26,
+          "name": "get_VideoSwapChainHandle",
+          "signature_blob": "20000a"
+        },
+        {
+          "iinspectable_slot": 27,
+          "name": "get_OverlaySwapChainHandle",
+          "signature_blob": "20000a"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.IPlayer",
+      "iid": "f807b158-b2e7-5cf7-a512-8b0be767df1b",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_NowPlayingItem",
+          "signature_blob": "2000128cbd"
+        },
+        {
+          "iinspectable_slot": 7,
+          "name": "get_PlayerState",
+          "signature_blob": "2000128d29"
+        },
+        {
+          "iinspectable_slot": 8,
+          "name": "StartOrQueueLibraryPlaybackAsync",
+          "signature_blob": "20011292291291f5"
+        },
+        {
+          "iinspectable_slot": 9,
+          "name": "StartVUIPlaybackAsync",
+          "signature_blob": "2001129229128fb9"
+        },
+        {
+          "iinspectable_slot": 10,
+          "name": "CreateAndPlayStationAsync",
+          "signature_blob": "200212922915129235011282310e"
+        },
+        {
+          "iinspectable_slot": 11,
+          "name": "EnsureObjectGraphAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 12,
+          "name": "PlayAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 13,
+          "name": "PauseAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 14,
+          "name": "StopAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 15,
+          "name": "GoBackAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 16,
+          "name": "SkipPreviousAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 17,
+          "name": "SkipNextAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 18,
+          "name": "ClearAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 19,
+          "name": "SetShuffleModeAsync",
+          "signature_blob": "2001129229118e1d"
+        },
+        {
+          "iinspectable_slot": 20,
+          "name": "SetRepeatModeAsync",
+          "signature_blob": "2001129229118d79"
+        },
+        {
+          "iinspectable_slot": 21,
+          "name": "SetTargetPlayRateAsync",
+          "signature_blob": "20011292290d"
+        },
+        {
+          "iinspectable_slot": 22,
+          "name": "SetPositionAsync",
+          "signature_blob": "200212922911925902"
+        },
+        {
+          "iinspectable_slot": 23,
+          "name": "SetPositionWithConfirmationAsync",
+          "signature_blob": "2001151292250102119259"
+        },
+        {
+          "iinspectable_slot": 24,
+          "name": "SetPositionAsync",
+          "signature_blob": "20031292291192590202"
+        },
+        {
+          "iinspectable_slot": 25,
+          "name": "SetPositionAsync",
+          "signature_blob": "20031292291192590209"
+        },
+        {
+          "iinspectable_slot": 26,
+          "name": "SetPositionWithConfirmationAsync",
+          "signature_blob": "200215129225010211925909"
+        },
+        {
+          "iinspectable_slot": 27,
+          "name": "SetVolumeAsync",
+          "signature_blob": "20011292290d"
+        },
+        {
+          "iinspectable_slot": 28,
+          "name": "SetMuteAsync",
+          "signature_blob": "200112922902"
+        },
+        {
+          "iinspectable_slot": 29,
+          "name": "CreateEQPresetAsync",
+          "signature_blob": "200115129225010b129005"
+        },
+        {
+          "iinspectable_slot": 30,
+          "name": "DeleteEQPresetAsync",
+          "signature_blob": "20011292290b"
+        },
+        {
+          "iinspectable_slot": 31,
+          "name": "GetCurrentEQPresetAsync",
+          "signature_blob": "200015129225010b"
+        },
+        {
+          "iinspectable_slot": 32,
+          "name": "GetEQEnabledAsync",
+          "signature_blob": "2000151292250102"
+        },
+        {
+          "iinspectable_slot": 33,
+          "name": "GetEQPresetsAsync",
+          "signature_blob": "200015129225011512923501129005"
+        },
+        {
+          "iinspectable_slot": 34,
+          "name": "RenameEQPresetAsync",
+          "signature_blob": "20021292290b0e"
+        },
+        {
+          "iinspectable_slot": 35,
+          "name": "SetCurrentEQPresetAsync",
+          "signature_blob": "20011292290b"
+        },
+        {
+          "iinspectable_slot": 36,
+          "name": "SetCurrentEQPresetEnabledAsync",
+          "signature_blob": "20021292290b02"
+        },
+        {
+          "iinspectable_slot": 37,
+          "name": "SetEQBandLevelAsync",
+          "signature_blob": "20031292290b0808"
+        },
+        {
+          "iinspectable_slot": 38,
+          "name": "SetEQPresetValuesAsync",
+          "signature_blob": "2001129229129005"
+        },
+        {
+          "iinspectable_slot": 39,
+          "name": "SetVideoDisplayFrameAsync",
+          "signature_blob": "20021292291192a51192a5"
+        },
+        {
+          "iinspectable_slot": 40,
+          "name": "UpdateAlternateTracksAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 41,
+          "name": "SelectAudibleAlternateTrackAsync",
+          "signature_blob": "200112922912809d"
+        },
+        {
+          "iinspectable_slot": 42,
+          "name": "SelectLegibleAlternateTrackAsync",
+          "signature_blob": "200112922912809d"
+        },
+        {
+          "iinspectable_slot": 43,
+          "name": "SelectVisualAlternateTrackAsync",
+          "signature_blob": "200112922912809d"
+        },
+        {
+          "iinspectable_slot": 44,
+          "name": "UpdateLegibleAlternateTrackStyleAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 45,
+          "name": "SelectCaptionStylePresetAsync",
+          "signature_blob": "20011292290e"
+        },
+        {
+          "iinspectable_slot": 46,
+          "name": "ShowCaptionPreviewAsync",
+          "signature_blob": "20011292290e"
+        },
+        {
+          "iinspectable_slot": 47,
+          "name": "HideCaptionPreviewAsync",
+          "signature_blob": "2000129229"
+        },
+        {
+          "iinspectable_slot": 48,
+          "name": "GetCaptionStylePresetsAsync",
+          "signature_blob": "200015129225011512923d01119201"
+        },
+        {
+          "iinspectable_slot": 49,
+          "name": "GetNowPlayingLyricsAsync",
+          "signature_blob": "2001129229118c71"
+        },
+        {
+          "iinspectable_slot": 50,
+          "name": "GetLyricsAsync",
+          "signature_blob": "20021512922501128c59128231118c71"
+        },
+        {
+          "iinspectable_slot": 51,
+          "name": "ReportLyricsAsync",
+          "signature_blob": "2004129229128c59118c551192590e"
+        },
+        {
+          "iinspectable_slot": 52,
+          "name": "StartVUIDownloadAsync",
+          "signature_blob": "20021292290e0e"
+        },
+        {
+          "iinspectable_slot": 53,
+          "name": "add_LsppTrigger",
+          "signature_blob": "200111922d1512927d021c1512923501119165"
+        },
+        {
+          "iinspectable_slot": 54,
+          "name": "remove_LsppTrigger",
+          "signature_blob": "20010111922d"
+        },
+        {
+          "iinspectable_slot": 55,
+          "name": "add_PlaybackError",
+          "signature_blob": "200111922d1512927d021c1191cd"
+        },
+        {
+          "iinspectable_slot": 56,
+          "name": "remove_PlaybackError",
+          "signature_blob": "20010111922d"
+        }
+      ]
+    },
+    {
+      "name": "AMP.Services.IPlayerStatics",
+      "iid": "34d100f9-0f0a-5980-8f04-7af57fdb29b0",
+      "declared_methods": [
+        {
+          "iinspectable_slot": 6,
+          "name": "get_Current",
+          "signature_blob": "20001291d9"
+        }
+      ]
+    }
+  ],
+  "packaged_com_servers": [
+    "<ns0:ExeServer xmlns:ns0=\"http://schemas.microsoft.com/appx/manifest/com/windows10\" Executable=\"AMPLibraryAgent.exe\" DisplayName=\"AMPLibraryAgent\">\n              <ns0:Class Id=\"68E7097C-F969-4006-AAC3-95115F0ED1C4\" DisplayName=\"AMP.Core.IAMPMusicLibrary\" />\n            </ns0:ExeServer>\n          "
+  ],
+  "packaged_proxy_stubs": [
+    "<ns0:ProxyStub xmlns:ns0=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" ClassId=\"F707A913-E0CE-4FD4-BCE3-425DD153285B\">\n        <ns0:Path>AMPLibraryAgent.Proxies.dll</ns0:Path>\n        <ns0:Interface Name=\"IAMPLibrary\" InterfaceId=\"F707A913-E0CE-4FD4-BCE3-425DD153285B\" />\n        <ns0:Interface Name=\"IAMPMusicLibrary\" InterfaceId=\"68E7097C-F969-4006-AAC3-95115F0ED1C4\" />\n        <ns0:Interface Name=\"ActvityStateEventDelegate\" InterfaceId=\"0A180672-967F-5B4E-9D67-8146D1200522\" />\n        <ns0:Interface Name=\"BusyChangedEventDelegate\" InterfaceId=\"6F89C3B3-0C25-50C5-BECA-3D5086210E34\" />\n        <ns0:Interface Name=\"CloudLibraryEventDelegate\" InterfaceId=\"C4C9DE7B-DE44-59DB-9805-54686C6DC298\" />\n        <ns0:Interface Name=\"FetchInvalidationEventDelegate\" InterfaceId=\"E9AE66D5-042E-5058-BEAA-1355425C739A\" />\n        <ns0:Interface Name=\"LibraryEventDelegate\" InterfaceId=\"7923015C-75C0-5732-86CC-AB09C471A674\" />\n        <ns0:Interface Name=\"LibraryRevisionChangedEventDelegate\" InterfaceId=\"E4712EB5-60A2-513D-B6E9-71C0ED973E52\" />\n        <ns0:Interface Name=\"PlaybackEventDelegate\" InterfaceId=\"F0E209BE-7FB1-5E1E-9879-B622AE7CCA41\" />\n        <ns0:Interface Name=\"PlaybackEventWithCallbackDelegate\" InterfaceId=\"C153DB3C-A412-5A70-A8F9-55EF31878EE3\" />\n        <ns0:Interface Name=\"StoreServicesUIEventDelegate\" InterfaceId=\"5B4F4F5D-5672-51F2-82DA-CD4C1BBFB42A\" />\n        <ns0:Interface Name=\"DevicesEventDelegate\" InterfaceId=\"897B3128-5D81-4BD0-8A53-7BB9EED8346A\" />\n      </ns0:ProxyStub>\n    "
+  ]
+}

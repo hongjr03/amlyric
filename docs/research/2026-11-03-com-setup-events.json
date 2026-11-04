@@ -1,0 +1,76 @@
+{
+  "install": "C:\\Program Files\\WindowsApps\\AppleInc.AppleMusicWin_1.1792.39682.0_x64__nzyj5cx40ttqa",
+  "actions": [
+    {
+      "action": "CoInitializeEx",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "DllGetClassObject_IPSFactoryBuffer",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "CoRegisterClassObject_inproc",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "CoRegisterPSClsid_library",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "CoCreateInstance_IUnknown",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "QueryInterface_IAMPLibrary",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "Setup_own_process",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "get_State",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "get_ClientID",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "CoRegisterPSClsid_PlaybackEventDelegate",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "add_PlaybackEventHandler",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "remove_PlaybackEventHandler",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "Cleanup_own_process",
+      "hresult": "0x00000000"
+    },
+    {
+      "action": "CoRevokeClassObject",
+      "hresult": "0x00000000"
+    }
+  ],
+  "proxy_sha256": "aff1ec7a01f13bf560c9f77ee47e11ac074713ea42ffa76b28056cf13742e7e7",
+  "setup": {
+    "status": 0,
+    "agent_pid": 80536
+  },
+  "state": 1,
+  "client_id": 0,
+  "events": {
+    "subscribed": true,
+    "received": 0,
+    "dropped": 0,
+    "callback_errors": 0,
+    "samples": []
+  },
+  "cleanup_status": 0
+}

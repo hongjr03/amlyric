@@ -1,0 +1,26 @@
+{
+  "target_pid": 580,
+  "mode": "client-ipc",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "paused_samples": 0,
+    "progress_observed": true,
+    "titles": [
+      "我要的幸福"
+    ],
+    "first_position_ms": 150000,
+    "last_position_ms": 155000
+  },
+  "worker_exit": 0,
+  "clock_records": 39,
+  "detach_confirmed": true,
+  "after_observer_failed": true,
+  "processes_absent_after": [
+    "AppleMusic",
+    "AMPLibraryAgent"
+  ],
+  "verdict": "inconclusive_player_exit_after_capture",
+  "playback_controls_sent": false
+}

@@ -1,0 +1,43 @@
+{
+  "agent_pid": 80536,
+  "mode": "native-passive",
+  "before": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "气温差"
+    ],
+    "first_position_ms": 114000,
+    "last_position_ms": 120000
+  },
+  "worker_exit": 0,
+  "during": {
+    "samples": 65,
+    "present": 65,
+    "playing_samples": 65,
+    "progress_observed": true,
+    "titles": [
+      "气温差"
+    ],
+    "first_position_ms": 120000,
+    "last_position_ms": 132000
+  },
+  "after": {
+    "samples": 25,
+    "present": 25,
+    "playing_samples": 25,
+    "progress_observed": true,
+    "titles": [
+      "气温差"
+    ],
+    "first_position_ms": 133000,
+    "last_position_ms": 137000
+  },
+  "clock_records": 0,
+  "observed_calls": 0,
+  "detach_confirmed": true,
+  "liveness_pass": true,
+  "verdict": "pass_liveness_no_clock_calls"
+}

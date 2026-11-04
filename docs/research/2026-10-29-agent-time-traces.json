@@ -1,0 +1,80 @@
+{
+  "counts": {
+    "1947428": 0,
+    "10514528": 0,
+    "10515172": 0,
+    "10540132": 8,
+    "10547292": 0
+  },
+  "traces": [
+    {
+      "rva": 10540132,
+      "stack": [
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0xa0d050"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0xa0dc55"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0xa771c7"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x21153b"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x2117d9"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x49c0c3"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x49ca1c"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x272f63"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x263ae6"
+        },
+        {
+          "module": "CoreFoundation.dll",
+          "rva": "0x8cee6"
+        },
+        {
+          "module": "CoreFoundation.dll",
+          "rva": "0x8d348"
+        },
+        {
+          "module": "CoreFoundation.dll",
+          "rva": "0x8e392"
+        },
+        {
+          "module": "CoreFoundation.dll",
+          "rva": "0x8b097"
+        },
+        {
+          "module": "CoreFoundation.dll",
+          "rva": "0x9078f"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x43a134"
+        },
+        {
+          "module": "AMPLibraryAgent.exe",
+          "rva": "0x42ca95"
+        }
+      ]
+    }
+  ]
+}

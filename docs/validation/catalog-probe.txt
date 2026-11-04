@@ -1,0 +1,6 @@
+开发者凭据已取得（不输出凭据）
+account: HTTP 200
+account 顶层字段: ["data"]
+拉取歌词: storefront=cn songId=1736268194
+ttml: 22515 字节
+parsed: 44 行, quality=Word, timed_units=375, lang=en
