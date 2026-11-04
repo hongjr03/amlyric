@@ -9,6 +9,7 @@ mod engine;
 mod native;
 mod playback;
 mod resolver;
+mod spectrum;
 mod store;
 mod ttml;
 mod ui;

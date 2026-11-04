@@ -1,0 +1,56 @@
+{
+  "capture": {
+    "scope": "verified Apple Music and AMPLibraryAgent process trees",
+    "independent_roots": 2,
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "format": "float32",
+    "fft_size": 4096,
+    "hop_size": 1024,
+    "window": "Hann",
+    "bands_hz": [[35, 250], [250, 2000], [2000, 16000]],
+    "audio_saved_or_uploaded": false,
+    "device_wide_loopback": false
+  },
+  "corrected_live_capture_observation": {
+    "duration_seconds": 8,
+    "available_observations": 865,
+    "nonzero_by_band": [338, 340, 337],
+    "max_rms_by_band": [0.00044679525308310986, 0.005558570381253958, 0.0004881474596913904],
+    "observation_count_is_not_unique_fft_frame_count": true
+  },
+  "production_worker_observation": {
+    "duration_seconds": 3,
+    "peak_samples": 59,
+    "spectral_samples": 58,
+    "nonzero_peak_samples": 59,
+    "varying_peak_pairs": 37,
+    "early_activation_shutdown_cycles": 3,
+    "exit_code": 0
+  },
+  "checks": {
+    "rust_passed": 43,
+    "rust_manual_tests_default_ignored": 4,
+    "strict_clippy_passed": true,
+    "python_passed": 12,
+    "desktop_corners_passed": true,
+    "desktop_drag_and_foreground_passed": true,
+    "synthetic_ui_render_and_close_passed": true,
+    "normal_overlay_close_exit": 0
+  },
+  "development_failure": {
+    "test_process_exit": "0xc0000374",
+    "cause": "PROPVARIANT destructor cleared borrowed Box storage",
+    "correction": "ManuallyDrop wrapper; activation handler owns boxed parameters through callback",
+    "corrected_lifecycle_checks_passed": true,
+    "occurred_in_apple_music": false
+  },
+  "playback_controls_sent": false,
+  "limitations": [
+    "No long-run stability acceptance",
+    "No protected-content or device-switch trial",
+    "No acoustic isolation comparison with a second application",
+    "Frequency bands are not instrument separation or BPM detection",
+    "Native playback time remains the client position cache"
+  ]
+}

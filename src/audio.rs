@@ -1,10 +1,7 @@
-//! Read the public per-session peak meter. No loopback stream or PCM capture.
+//! Public session metering and process-scoped loopback analysis. Audio stays in RAM.
+mod loopback;
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 use windows::{
@@ -27,15 +24,66 @@ use windows::{
     core::{Interface, PWSTR},
 };
 
+#[derive(Clone, Copy, Default)]
+pub struct Levels {
+    pub peak: Option<f32>,
+    pub spectrum: Option<crate::spectrum::Bands>,
+}
+struct ProcessCapture {
+    pid: u32,
+    pending: Option<loopback::Pending>,
+    capture: Option<loopback::Capture>,
+    retry_at: Instant,
+}
+impl ProcessCapture {
+    fn new(pid: u32) -> Self {
+        Self {
+            pid,
+            pending: None,
+            capture: None,
+            retry_at: Instant::now(),
+        }
+    }
+    fn poll(&mut self) -> Option<crate::spectrum::Bands> {
+        if let Some(capture) = &mut self.capture {
+            match capture.drain() {
+                Ok(bands) => return bands,
+                Err(_) => {
+                    self.capture = None;
+                    self.retry_at = Instant::now() + Duration::from_secs(5);
+                }
+            }
+        }
+        if let Some(pending) = &self.pending {
+            match pending.poll() {
+                Ok(Some(capture)) => {
+                    self.capture = Some(capture);
+                    self.pending = None;
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    self.pending = None;
+                    self.retry_at = Instant::now() + Duration::from_secs(5);
+                }
+            }
+        } else if self.capture.is_none() && Instant::now() >= self.retry_at {
+            match loopback::Pending::new(self.pid) {
+                Ok(pending) => self.pending = Some(pending),
+                Err(_) => self.retry_at = Instant::now() + Duration::from_secs(5),
+            }
+        }
+        None
+    }
+}
 pub struct Meter {
-    peak: Arc<AtomicU32>,
+    levels: Arc<Mutex<Levels>>,
     stop: mpsc::Sender<()>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 impl Meter {
     pub fn new() -> Self {
-        let peak = Arc::new(AtomicU32::new(f32::NAN.to_bits()));
-        let output = peak.clone();
+        let levels = Arc::new(Mutex::new(Levels::default()));
+        let output = levels.clone();
         let (stop, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || unsafe {
             if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
@@ -43,10 +91,18 @@ impl Meter {
             }
             {
                 let mut meters = Vec::new();
+                let mut captures: Vec<ProcessCapture> = Vec::new();
                 let mut refresh = Instant::now();
                 loop {
                     if Instant::now() >= refresh {
                         meters = find_meters().unwrap_or_default();
+                        let roots = loopback::roots().unwrap_or_default();
+                        captures.retain(|c| roots.contains(&c.pid));
+                        for pid in roots {
+                            if !captures.iter().any(|c| c.pid == pid) {
+                                captures.push(ProcessCapture::new(pid));
+                            }
+                        }
                         refresh = Instant::now() + Duration::from_secs(2);
                     }
                     let value = meters
@@ -55,8 +111,19 @@ impl Meter {
                         .filter(|value| value.is_finite())
                         .reduce(f32::max)
                         .unwrap_or(f32::NAN);
-                    output.store(value.to_bits(), Ordering::Relaxed);
-                    match rx.recv_timeout(Duration::from_millis(50)) {
+                    let mut spectrum = None;
+                    for capture in &mut captures {
+                        if let Some(bands) = capture.poll() {
+                            spectrum
+                                .get_or_insert(crate::spectrum::Bands::default())
+                                .combine(bands);
+                        }
+                    }
+                    *output.lock().unwrap() = Levels {
+                        peak: value.is_finite().then(|| value.clamp(0.0, 1.0)),
+                        spectrum,
+                    };
+                    match rx.recv_timeout(Duration::from_millis(15)) {
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         _ => break,
                     }
@@ -65,14 +132,13 @@ impl Meter {
             CoUninitialize();
         });
         Self {
-            peak,
+            levels,
             stop,
             worker: Some(worker),
         }
     }
-    pub fn peak(&self) -> Option<f32> {
-        let peak = f32::from_bits(self.peak.load(Ordering::Relaxed));
-        peak.is_finite().then(|| peak.clamp(0.0, 1.0))
+    pub fn levels(&self) -> Levels {
+        *self.levels.lock().unwrap()
     }
 }
 impl Drop for Meter {
@@ -146,22 +212,88 @@ fn is_apple_music(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    #[ignore = "analyzes Apple Music process audio in RAM for eight seconds"]
+    fn live_spectrum() {
+        let initialized = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
+        initialized.ok().unwrap();
+        let result = std::panic::catch_unwind(|| {
+            let roots = super::loopback::roots().unwrap();
+            assert!(!roots.is_empty(), "no Apple Music processes");
+            let mut captures = Vec::new();
+            for pid in roots {
+                let pending = super::loopback::Pending::new(pid)
+                    .expect("process-loopback activation request");
+                let capture = loop {
+                    match pending
+                        .poll()
+                        .expect("process-loopback activation/initialization")
+                    {
+                        Some(capture) => break capture,
+                        None => std::thread::sleep(std::time::Duration::from_millis(15)),
+                    }
+                };
+                captures.push(capture);
+            }
+            let mut valid = 0;
+            let mut nonzero = [0; 3];
+            let mut max = [0.0_f32; 3];
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+            while std::time::Instant::now() < deadline {
+                for capture in &mut captures {
+                    if let Some(bands) = capture.drain().expect("capture packet read") {
+                        valid += 1;
+                        for i in 0..3 {
+                            if bands.rms[i] > 1e-5 {
+                                nonzero[i] += 1;
+                            }
+                            max[i] = max[i].max(bands.rms[i]);
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            println!(
+                "{}",
+                serde_json::json!({"capture_roots":captures.len(),"valid_samples":valid,"nonzero_samples_by_band":nonzero,"max_rms":max,"audio_saved":false})
+            );
+            assert!(valid > 0, "loopback activated but returned no packets");
+        });
+        unsafe {
+            super::CoUninitialize();
+        }
+        result.unwrap();
+    }
+    #[test]
     #[ignore = "observes public Apple Music session meters for three seconds"]
     fn live_meter() {
         let meter = super::Meter::new();
         let mut samples = Vec::new();
+        let mut spectral_samples = 0;
         for _ in 0..60 {
-            if let Some(peak) = meter.peak() {
+            let levels = meter.levels();
+            spectral_samples += usize::from(levels.spectrum.is_some());
+            if let Some(peak) = levels.peak {
                 samples.push(peak);
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         println!(
             "{}",
-            serde_json::json!({"available_samples":samples.len(),
+            serde_json::json!({"available_samples":samples.len(),"spectral_samples":spectral_samples,
             "nonzero_samples":samples.iter().filter(|value|**value>0.0).count(),
             "varying_pairs":samples.windows(2).filter(|pair|pair[0]!=pair[1]).count()})
         );
         assert!(!samples.is_empty(), "session meter unavailable");
+        assert!(
+            spectral_samples > 0,
+            "production worker did not publish spectral data"
+        );
+        drop(meter);
+        // Exercise shutdown while asynchronous activation may still be pending.
+        for _ in 0..3 {
+            let early = super::Meter::new();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(early);
+        }
     }
 }

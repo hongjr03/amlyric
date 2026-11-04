@@ -365,11 +365,9 @@ impl eframe::App for App {
         } else {
             0.0
         };
+        let audio = self.meter.levels();
         let activity = if playing {
-            self.meter
-                .peak()
-                .map(|peak| peak.sqrt() * 0.9)
-                .unwrap_or(activity)
+            audio.peak.map(|peak| peak.sqrt() * 0.9).unwrap_or(activity)
         } else {
             0.0
         };
@@ -389,7 +387,7 @@ impl eframe::App for App {
             )));
         }
         self.background
-            .paint(&painter, rect, target, activity, playing);
+            .paint(&painter, rect, target, activity, audio.spectrum, playing);
         let cover_rect = Rect::from_min_size(
             Pos2::new(rect.left() + PAD, rect.top() + 22.0),
             Vec2::splat(COVER),

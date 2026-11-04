@@ -1,4 +1,4 @@
-//! Cover-colored flow driven by the history of the public session meter.
+//! Cover-colored flow driven by process-loopback bands and session meter history.
 use crate::artwork;
 use egui::{Color32, Painter, Pos2, Rect};
 use std::time::Instant;
@@ -16,11 +16,29 @@ struct Flow {
     impulse: f32,
     previous: f32,
     cooldown: f32,
+    bands: [f32; 3],
+    bass_hit: f32,
+    previous_bass: f32,
 }
 fn approach(value: &mut f32, target: f32, dt: f32, rate: f32) {
     *value += (target - *value) * (1.0 - (-dt * rate).exp());
 }
 impl Flow {
+    fn spectral(&mut self, dt: f32, bands: Option<crate::spectrum::Bands>, playing: bool) {
+        if !playing {
+            return;
+        }
+        let target = bands.map(|b| b.visual()).unwrap_or([0.0; 3]);
+        self.bass_hit *= (-dt * 3.0).exp();
+        self.bass_hit = self
+            .bass_hit
+            .max(((target[0] - self.previous_bass) * 3.0).clamp(0.0, 1.0));
+        self.previous_bass = target[0];
+        for (value, target) in self.bands.iter_mut().zip(target) {
+            let rate = if target > *value { 7.0 } else { 2.4 };
+            approach(value, target, dt, rate);
+        }
+    }
     fn advance(&mut self, dt: f32, level: f32, playing: bool) {
         if !playing {
             return;
@@ -50,7 +68,8 @@ impl Flow {
             self.cooldown = 0.18;
         }
         // Sustained level, event density and recent rises control separate axes.
-        self.phase = (self.phase + dt * (0.28 + self.bed * 0.55 + self.variation * 0.35))
+        self.phase = (self.phase
+            + dt * (0.28 + self.bed * 0.35 + self.variation * 0.25 + self.bands[1] * 0.5))
             % (std::f32::consts::TAU * 1000.0);
         self.turn =
             (self.turn + dt * (self.variation * 0.12 + self.impulse * 0.9)) % std::f32::consts::TAU;
@@ -60,8 +79,8 @@ impl Flow {
             + self.phase * (0.42 + index as f32 * 0.08)
             + self.turn * if index.is_multiple_of(2) { 0.7 } else { -0.55 };
         [
-            0.5 + (0.34 + self.body * 0.045) * angle.cos(),
-            0.5 + (0.32 + self.fast * 0.06) * angle.sin(),
+            0.5 + (0.34 + self.body * 0.025 + self.bands[0] * 0.055) * angle.cos(),
+            0.5 + (0.32 + self.fast * 0.03 + self.bands[1] * 0.065) * angle.sin(),
         ]
     }
 }
@@ -89,6 +108,7 @@ impl Background {
         rect: Rect,
         palette: [[f32; 3]; 4],
         level: f32,
+        bands: Option<crate::spectrum::Bands>,
         playing: bool,
     ) {
         let now = Instant::now();
@@ -102,6 +122,7 @@ impl Background {
                 approach(&mut current[c], target[c], dt, 2.0);
             }
         }
+        self.flow.spectral(dt, bands, playing);
         self.flow.advance(dt, level, playing);
         let flow = &self.flow;
         let centers = std::array::from_fn::<_, 4, _>(|i| flow.center(i));
@@ -113,10 +134,10 @@ impl Background {
                 let u = x as f32 / (columns - 1) as f32;
                 let v = y as f32 / (rows - 1) as f32;
                 let warped_u = u
-                    + (0.018 + flow.variation * 0.035)
+                    + (0.018 + flow.variation * 0.02 + flow.bands[2] * 0.045)
                         * (v * std::f32::consts::TAU + flow.phase * 0.8 + flow.turn).sin();
                 let warped_v = v
-                    + (0.035 + flow.impulse * 0.07)
+                    + (0.035 + flow.impulse * 0.03 + flow.bass_hit * 0.07)
                         * (u * std::f32::consts::TAU * 1.3 - flow.phase * 0.65).sin();
                 let mut rgb = [0.0; 3];
                 let mut total = 0.0;
@@ -127,7 +148,9 @@ impl Background {
                     let a = dx * angle.cos() - dy * angle.sin();
                     let b = dx * angle.sin() + dy * angle.cos();
                     let spread = 6.0 + 1.4 * (flow.phase * 0.35 + i as f32).sin() + flow.body * 1.2
-                        - flow.impulse * 2.0;
+                        - flow.impulse * 1.0
+                        - flow.bands[0] * 1.2
+                        - flow.bass_hit * 1.8;
                     let weight = (-(a * a * 1.2 + b * b * 0.65) * spread).exp();
                     total += weight;
                     for (c, value) in rgb.iter_mut().enumerate() {
@@ -166,6 +189,46 @@ impl Background {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn equal_loudness_in_different_bands_changes_the_flow_geometry() {
+        let mut bass = Flow::default();
+        let mut treble = Flow::default();
+        for _ in 0..100 {
+            bass.spectral(
+                0.03,
+                Some(crate::spectrum::Bands {
+                    rms: [0.1, 0.0, 0.0],
+                }),
+                true,
+            );
+            treble.spectral(
+                0.03,
+                Some(crate::spectrum::Bands {
+                    rms: [0.0, 0.0, 0.1],
+                }),
+                true,
+            );
+            bass.advance(0.03, 0.4, true);
+            treble.advance(0.03, 0.4, true);
+        }
+        let displacement = (0..4)
+            .map(|i| {
+                let a = bass.center(i);
+                let b = treble.center(i);
+                (a[0] - b[0]).abs() + (a[1] - b[1]).abs()
+            })
+            .sum::<f32>();
+        assert!(displacement > 0.05);
+        assert!(bass.bands[0] > 0.5 && treble.bands[2] > 0.5);
+        let paused = bass.clone();
+        bass.spectral(0.1, Some(crate::spectrum::Bands::default()), false);
+        bass.advance(0.1, 0.0, false);
+        assert_eq!(bass, paused);
+        for _ in 0..150 {
+            bass.spectral(0.03, None, true);
+        }
+        assert!(bass.bands.iter().all(|level| *level < 0.001));
+    }
     #[test]
     fn equal_peak_and_average_with_different_rhythms_produce_different_flow() {
         let mut sustained = Flow::default();
