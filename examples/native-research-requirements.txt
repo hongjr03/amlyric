@@ -1,0 +1,3 @@
+# Optional dependencies for the isolated native-client investigation only.
+frida==17.24.3
+dnfile==0.18.0

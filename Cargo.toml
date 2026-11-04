@@ -1,0 +1,17 @@
+[package]
+name = "amlyric"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.37.0", features = ["glow"] }
+egui = "0.37"
+quick-xml = "0.42.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+windows = { version = "0.62.2", features = ["Media_Control", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography"] }
+windows-future = "0.3"
+raw-window-handle = "0.6"
+wry = "0.57.1"
+tao = "0.37.2"
+winit = "0.30.13"
