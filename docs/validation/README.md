@@ -1,5 +1,7 @@
 # 正式链路首版验证
 
+最新界面行为与验证见[固定窗口和主伴唱层级](fixed-layout.md)，音频分频见[spectrum.md](spectrum.md)。本页保留下方历史链路记录。
+
 **后续状态已变化：** 时间采集实验出现 `frida-agent.dll` 崩溃，自动注入已暂停，自动 SMTC 降级与手动延迟调整已移除。随后应用改为[进程外只读模型](../research/native-external-reader.md)，已恢复原生身份和歌词读取。下文是此前注入版的短时验证，不能视为当前默认行为或长期稳定性证明。崩溃经过见[本轮结果](../research/native-time-current.md)，当前实测见[external-reader.json](./external-reader.json)。
 
 构建命令：`cargo build --locked`。测试：`cargo test --locked --all-targets`（主程序 43 项、示例引入模块 24 项），`cargo clippy --locked --all-targets -- -D warnings`，以及 Python bridge 的 4 项隔离生命周期测试，均通过。

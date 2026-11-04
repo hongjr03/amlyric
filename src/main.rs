@@ -6,6 +6,7 @@ mod catalog;
 mod clock;
 mod config;
 mod engine;
+mod layout;
 mod native;
 mod playback;
 mod resolver;
@@ -147,9 +148,10 @@ fn run_overlay() -> eframe::Result<()> {
         .with_transparent(true)
         .with_always_on_top()
         .with_taskbar(false)
-        .with_resizable(false)
+        .with_resizable(true)
+        .with_min_inner_size([420.0, 112.0])
         .with_active(false)
-        .with_inner_size([cfg.width, 104.0]);
+        .with_inner_size([cfg.width, cfg.height]);
     if let Some((x, y)) = cfg.pos {
         vp = vp.with_position([x, y]);
     }

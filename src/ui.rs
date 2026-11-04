@@ -1,170 +1,43 @@
-//! Compact cover + current voices. Only primary-button dragging is interactive.
+//! Fixed user-sized overlay. Drag inside to move, drag an edge to resize.
 use crate::{
     artwork::{self, Artwork},
     clock::PlaybackClock,
     config::{self, Config},
     engine,
+    layout::{self, COVER, GAP, PAD, Plan},
     resolver::Phase,
-    ttml::Line,
     win,
 };
-use egui::{Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Vec2};
+use egui::{Color32, Pos2, Rect, Sense, Vec2};
 use raw_window_handle::HasWindowHandle;
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-const DIM: Color32 = Color32::from_rgb(196, 201, 207);
-const WHITE: Color32 = Color32::from_rgb(250, 250, 248);
-const SECOND: Color32 = Color32::from_rgb(226, 237, 249);
-const TRANSLATION: Color32 = Color32::from_rgb(206, 211, 217);
-const PAD: f32 = 22.0;
-const COVER: f32 = 60.0;
-
-/// Full-shaped positions keep UTF8 ranges, wrapping and ligature spacing aligned.
-fn highlight_rects(line: &Line, galley: &Galley, ms: i64) -> Vec<Rect> {
-    let (start, end, progress) = line.highlight_at(ms);
-    let start = line.text[..start].chars().count();
-    let end = line.text[..end].chars().count();
-    let mut base = 0;
-    let mut spans = Vec::new();
-    for row in &galley.rows {
-        let x = |index: usize| row.glyphs.get(index).map(|g| g.pos.x).unwrap_or(row.size.x);
-        let a = start.saturating_sub(base).min(row.glyphs.len());
-        let b = end.saturating_sub(base).min(row.glyphs.len());
-        spans.push((row.rect(), x(a), x(b)));
-        base += row.glyphs.len() + usize::from(row.ends_with_newline);
-    }
-    let mut remaining = spans.iter().map(|(_, a, b)| (b - a).max(0.0)).sum::<f32>() * progress;
-    spans
-        .into_iter()
-        .filter_map(|(rect, a, b)| {
-            let filled = remaining.min((b - a).max(0.0));
-            remaining -= filled;
-            let width = a + filled;
-            (width > 0.0).then(|| Rect::from_min_size(rect.min, Vec2::new(width, rect.height())))
-        })
-        .collect()
-}
-
-fn galley(
-    painter: &Painter,
-    text: &str,
-    size: f32,
-    width: f32,
-    hant: bool,
-    bold: bool,
-) -> Arc<Galley> {
-    let family = match (bold, hant) {
-        (true, true) => "amlyric-display-hant",
-        (true, false) => "amlyric-display",
-        (false, true) => "amlyric-regular-hant",
-        (false, false) => "amlyric-regular",
-    };
-    let mut job = egui::text::LayoutJob::simple(
-        text.into(),
-        FontId::new(size, FontFamily::Name(family.into())),
-        Color32::PLACEHOLDER,
-        width,
-    );
-    // CJK font metrics otherwise produce much taller rows than the actual glyphs.
-    job.sections[0].format.line_height = Some(size * 1.45);
-    painter.layout_job(job)
-}
-
-struct TextWindow {
-    galley: Arc<Galley>,
-    offset: f32,
-    height: f32,
-}
-impl TextWindow {
-    fn new(galley: Arc<Galley>, line: &Line, ms: i64) -> Self {
-        Self::for_text(galley, line, ms, true)
-    }
-    fn for_text(galley: Arc<Galley>, line: &Line, ms: i64, timed: bool) -> Self {
-        let rows = &galley.rows;
-        if rows.len() <= 2 {
-            return Self {
-                height: galley.size().y,
-                galley,
-                offset: 0.0,
-            };
-        }
-        let height = rows[1].rect().bottom() - rows[0].rect().top();
-        let offset = if !timed || line.syllables.is_empty() {
-            // Untimed assets cannot tell us a phrase boundary. A continuous pan
-            // reveals all text, with no invented word highlighting or elision.
-            let duration = (line.end_ms - line.begin_ms).max(1) as f32;
-            let progress = ((ms - line.begin_ms) as f32 / duration).clamp(0.0, 1.0);
-            ((progress - 0.12) / 0.76).clamp(0.0, 1.0) * (galley.size().y - height)
-        } else {
-            let (start, end, progress) = line.highlight_at(ms);
-            let character = line.text[..start].chars().count()
-                + ((line.text[start..end].chars().count() as f32 * progress) as usize);
-            let mut base = 0;
-            let mut current = rows.len() - 1;
-            for (index, row) in rows.iter().enumerate() {
-                let end = base + row.glyphs.len() + usize::from(row.ends_with_newline);
-                if character < end {
-                    current = index;
-                    break;
-                }
-                base = end;
-            }
-            rows[(current / 2 * 2).min(rows.len() - 2)].pos.y
-        };
-        Self {
-            galley,
-            offset,
-            height,
-        }
-    }
-    fn draw(
-        &self,
-        painter: &Painter,
-        line: Option<&Line>,
-        ms: i64,
-        position: Pos2,
-        bright: Color32,
-    ) {
-        let clip =
-            Rect::from_min_size(position, Vec2::new(self.galley.size().x + 2.0, self.height));
-        let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-        let origin = position - Vec2::new(0.0, self.offset);
-        painter.galley(
-            origin,
-            self.galley.clone(),
-            if line.is_some() { DIM } else { bright },
-        );
-        if let Some(line) = line {
-            for rect in highlight_rects(line, &self.galley, ms) {
-                painter
-                    .with_clip_rect(
-                        rect.translate(origin.to_vec2())
-                            .intersect(painter.clip_rect()),
-                    )
-                    .galley(origin, self.galley.clone(), bright);
-            }
-        }
+fn resize_direction(rect: Rect, point: Pos2) -> Option<winit::window::ResizeDirection> {
+    use winit::window::ResizeDirection::*;
+    let edge = 9.0;
+    let left = point.x < rect.left() + edge;
+    let right = point.x > rect.right() - edge;
+    let top = point.y < rect.top() + edge;
+    let bottom = point.y > rect.bottom() - edge;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(NorthWest),
+        (_, true, true, _) => Some(NorthEast),
+        (true, _, _, true) => Some(SouthWest),
+        (_, true, _, true) => Some(SouthEast),
+        (true, _, _, _) => Some(West),
+        (_, true, _, _) => Some(East),
+        (_, _, true, _) => Some(North),
+        (_, _, _, true) => Some(South),
+        _ => None,
     }
 }
-
-struct Voice<'a> {
-    line: &'a Line,
-    background: bool,
-    lane: usize,
-    text: TextWindow,
-    translation: Option<TextWindow>,
-}
-impl Voice<'_> {
-    fn height(&self) -> f32 {
-        self.text.height
-            + self
-                .translation
-                .as_ref()
-                .map(|t| t.height + 2.0)
-                .unwrap_or(0.0)
+fn resize_cursor(direction: winit::window::ResizeDirection) -> egui::CursorIcon {
+    use winit::window::ResizeDirection::*;
+    match direction {
+        North | South => egui::CursorIcon::ResizeVertical,
+        West | East => egui::CursorIcon::ResizeHorizontal,
+        NorthWest | SouthEast => egui::CursorIcon::ResizeNwSe,
+        NorthEast | SouthWest => egui::CursorIcon::ResizeNeSw,
     }
 }
 
@@ -181,8 +54,7 @@ pub struct App {
     artwork: Artwork,
     cover_texture: Option<egui::TextureHandle>,
     background: crate::background::Background,
-    height: f32,
-    shrink_at: Instant,
+    plan: Option<Plan>,
 }
 impl App {
     pub fn new(shared: engine::Shared, cfg: Config) -> Self {
@@ -199,8 +71,7 @@ impl App {
             artwork: Artwork::new(),
             cover_texture: None,
             background: crate::background::Background::default(),
-            height: 104.0,
-            shrink_at: Instant::now(),
+            plan: None,
         }
     }
 }
@@ -233,31 +104,44 @@ impl eframe::App for App {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
                 (size.x - self.cfg.width) / 2.0,
-                size.y - 210.0,
+                (size.y - self.cfg.height - 100.0).max(0.0),
             )));
             self.placed = true;
         }
         let rect = ui.max_rect();
         let painter = ui.painter().clone();
-        // No controls, focus, shortcuts, hover actions or scrolling. Drag remains
-        // available in empty/error states as well as while lyrics are displayed.
         let hit = ui.interact(rect, ui.scope_id().with("window-drag"), Sense::DRAG);
+        if let Some(point) = hit.hover_pos()
+            && let Some(direction) = resize_direction(rect, point)
+        {
+            ctx.set_cursor_icon(resize_cursor(direction));
+        }
         if hit.drag_started_by(egui::PointerButton::Primary)
             && let Some(window) = frame.winit_window()
         {
-            // egui's StartDrag is gated on focus; this overlay never activates.
-            if let Err(error) = window.drag_window() {
-                eprintln!("[amlyric] 无法拖动窗口: {error}");
+            // Bypass egui's focus gate: this overlay must never activate.
+            let origin = ctx.input(|i| i.pointer.press_origin());
+            let result =
+                if let Some(direction) = origin.and_then(|point| resize_direction(rect, point)) {
+                    window.drag_resize_window(direction)
+                } else {
+                    window.drag_window()
+                };
+            if let Err(error) = result {
+                eprintln!("[amlyric] 无法移动或调整窗口: {error}");
             }
         }
         if self.saved.elapsed() > Duration::from_millis(500) {
             self.saved = now;
-            if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
-                let position = (outer.min.x, outer.min.y);
-                if self.cfg.pos != Some(position) {
-                    self.cfg.pos = Some(position);
-                    config::save(&self.cfg);
-                }
+            let position = ctx.input(|i| i.viewport().outer_rect.map(|r| (r.left(), r.top())));
+            if self.cfg.pos != position
+                || (self.cfg.width - rect.width()).abs() > 0.5
+                || (self.cfg.height - rect.height()).abs() > 0.5
+            {
+                self.cfg.pos = position;
+                self.cfg.width = rect.width();
+                self.cfg.height = rect.height();
+                config::save(&self.cfg);
             }
         }
         let state = self.shared.lock().unwrap().clone();
@@ -298,127 +182,62 @@ impl eframe::App for App {
                 )
             });
         }
-        let target = self
+        let palette = self
             .artwork
             .cover
             .as_ref()
             .map(|c| c.palette)
             .unwrap_or(artwork::NEUTRAL);
-        let lyrics = match &state.phase {
-            Phase::Ready(l) => Some(l.as_ref()),
-            _ => None,
-        };
-        let width = (rect.width() - PAD * 2.0 - COVER - 22.0).max(80.0);
-        let mut voices = Vec::new();
-        if let Some(lyrics) = lyrics {
-            let hant = lyrics.lang.split('+').next().unwrap_or("").contains("Hant");
-            let tr_hant = lyrics.lang.split('+').nth(1).unwrap_or("").contains("Hant");
-            for (line, background) in lyrics.active_lines(ms) {
-                let text = TextWindow::new(
-                    galley(
-                        &painter,
-                        &line.text,
-                        if background { 20.0 } else { 29.0 },
-                        width,
-                        hant,
-                        !background,
-                    ),
-                    line,
-                    ms,
-                );
-                let translation = line.translation.as_ref().map(|text| {
-                    TextWindow::for_text(
-                        galley(&painter, text, 15.0, width, tr_hant, false),
-                        line,
-                        ms,
-                        false,
-                    )
-                });
-                voices.push(Voice {
-                    line,
-                    background,
-                    lane: lyrics.agent_lane(line),
-                    text,
-                    translation,
-                });
+        if let Phase::Ready(lyrics) = &state.phase {
+            if self
+                .plan
+                .as_ref()
+                .is_none_or(|plan| !plan.matches(lyrics, rect.size(), ctx.pixels_per_point()))
+            {
+                self.plan = Some(Plan::build(&painter, lyrics.clone(), rect.size()));
             }
-            voices.sort_by_key(|v| (v.background, v.lane, v.line.begin_ms));
-        }
-        let activity = if playing {
-            voices
-                .iter()
-                .map(|voice| {
-                    let line = voice.line;
-                    let pulse = line
-                        .syllables
-                        .iter()
-                        .find(|s| s.begin_ms <= ms && ms < s.end_ms)
-                        .map(|s| {
-                            let p = (ms - s.begin_ms) as f32 / (s.end_ms - s.begin_ms) as f32;
-                            (std::f32::consts::PI * p).sin()
-                        })
-                        .unwrap_or(if ms < line.end_ms { 0.3 } else { 0.0 });
-                    pulse * if voice.background { 0.25 } else { 0.7 }
-                })
-                .sum::<f32>()
-                .min(1.0)
         } else {
-            0.0
-        };
+            self.plan = None;
+        }
         let audio = self.meter.levels();
         let activity = if playing {
-            audio.peak.map(|peak| peak.sqrt() * 0.9).unwrap_or(activity)
+            audio
+                .peak
+                .map(|p| p.sqrt() * 0.9)
+                .unwrap_or_else(|| self.plan.as_ref().map_or(0.0, |p| p.activity(ms)))
         } else {
             0.0
         };
-        let content_height = voices.iter().map(Voice::height).sum::<f32>()
-            + voices.len().saturating_sub(1) as f32 * 8.0;
-        let desired = (content_height + PAD * 2.0).max(104.0);
-        if desired >= self.height {
-            self.height = desired;
-            self.shrink_at = now + Duration::from_secs(1);
-        } else if now >= self.shrink_at {
-            self.height = desired;
-        }
-        if (rect.height() - self.height).abs() > 1.0 {
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
-                self.cfg.width,
-                self.height,
-            )));
-        }
         self.background
-            .paint(&painter, rect, target, activity, audio.spectrum, playing);
-        let cover_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + PAD, rect.top() + 22.0),
+            .paint(&painter, rect, palette, activity, audio.spectrum, playing);
+        let cover = Rect::from_min_size(
+            Pos2::new(rect.left() + PAD, rect.center().y - COVER * 0.5),
             Vec2::splat(COVER),
         );
         if let Some(texture) = &self.cover_texture {
             painter.add(
-                egui::epaint::RectShape::filled(
-                    cover_rect,
-                    egui::CornerRadius::same(7),
-                    Color32::WHITE,
-                )
-                .with_texture(
-                    texture.id(),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                ),
+                egui::epaint::RectShape::filled(cover, egui::CornerRadius::same(7), Color32::WHITE)
+                    .with_texture(
+                        texture.id(),
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    ),
             );
         } else {
             painter.rect_filled(
-                cover_rect,
+                cover,
                 egui::CornerRadius::same(7),
                 Color32::from_rgb(45, 49, 55),
             );
             painter.circle_stroke(
-                cover_rect.center(),
+                cover.center(),
                 18.0,
                 egui::Stroke::new(1.0, Color32::from_rgb(90, 95, 103)),
             );
-            painter.circle_filled(cover_rect.center(), 3.0, Color32::from_rgb(119, 125, 133));
+            painter.circle_filled(cover.center(), 3.0, Color32::from_rgb(119, 125, 133));
         }
-        let left = cover_rect.right() + 22.0;
-        if voices.is_empty() {
+        if let Some(plan) = &mut self.plan {
+            plan.draw(&painter, rect, ms);
+        } else {
             let message = match &state.phase {
                 Phase::NoPlayer => "等待 Apple Music",
                 Phase::SourceUnavailable => "无法读取播放信息",
@@ -426,42 +245,18 @@ impl eframe::App for App {
                 Phase::SessionExpired => "请运行 amlyric login 登录",
                 Phase::Error => "歌词暂时不可用，稍后重试",
                 Phase::NoLyrics => "本曲没有同步歌词",
-                Phase::Ready(_) => "", // Instrumental intro: no preview of future lines.
+                Phase::Ready(_) => "",
             };
-            let text = galley(&painter, message, 16.0, width, false, false);
-            painter.galley(
-                Pos2::new(left, rect.center().y - text.size().y / 2.0),
-                text,
-                TRANSLATION,
+            let area = Rect::from_min_max(
+                Pos2::new(cover.right() + GAP, rect.top() + PAD),
+                rect.max - Vec2::splat(PAD),
             );
-        } else {
-            let mut y = rect.top() + (rect.height() - content_height) / 2.0;
-            for voice in &voices {
-                let x = if voice.lane % 2 == 1 {
-                    rect.right() - PAD - voice.text.galley.size().x
-                } else {
-                    left
-                };
-                voice.text.draw(
-                    &painter,
-                    Some(voice.line),
-                    ms,
-                    Pos2::new(x, y),
-                    if voice.lane % 2 == 1 { SECOND } else { WHITE },
-                );
-                y += voice.text.height;
-                if let Some(translation) = &voice.translation {
-                    y += 2.0;
-                    let x = if voice.lane % 2 == 1 {
-                        rect.right() - PAD - translation.galley.size().x
-                    } else {
-                        left
-                    };
-                    translation.draw(&painter, None, ms, Pos2::new(x, y), TRANSLATION);
-                    y += translation.height;
-                }
-                y += 8.0;
-            }
+            let text = layout::shape(&painter, message, 16.0, area.width(), false, false);
+            painter.galley(
+                area.center() - text.size() * 0.5,
+                text,
+                Color32::from_rgb(206, 211, 217),
+            );
         }
         ctx.request_repaint_after(Duration::from_millis(
             if playing || self.artwork.cover.is_none() {
@@ -476,23 +271,22 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     #[test]
-    fn wrapping_preserves_all_text_and_highlight_stays_on_the_singing_row() {
-        let ctx = egui::Context::default();
-        let mut output=ctx.run_ui(Default::default(),|ui| {
-            let lyrics=crate::ttml::parse(r#"<tt><body><p begin="0" end="4"><span begin="0" end="1">hello </span><span begin="2" end="3">world and more words</span></p></body></tt>"#).unwrap();
-            let line=&lyrics.lines[0];
-            let galley=ui.painter().layout(line.text.clone(),FontId::proportional(22.0),WHITE,100.0);
-            assert!(galley.rows.len()>1);assert!(!galley.elided);
-            let rects=highlight_rects(line,&galley,500);
-            assert!(rects.iter().all(|rect|rect.top()<galley.rows[1].pos.y));
-            let window=TextWindow::new(galley,line,2900);
-            assert!(window.offset>=0.0);assert!(window.height>0.0);
-        });
-        output.textures_delta.clear();
+    fn edges_resize_but_the_cover_and_text_move_the_window() {
+        use winit::window::ResizeDirection::*;
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(680.0, 220.0));
+        assert_eq!(resize_direction(rect, Pos2::new(678.0, 100.0)), Some(East));
+        assert_eq!(resize_direction(rect, Pos2::new(670.0, 217.0)), Some(South));
+        assert_eq!(
+            resize_direction(rect, Pos2::new(675.0, 215.0)),
+            Some(SouthEast)
+        );
+        assert_eq!(resize_direction(rect, Pos2::new(48.0, 110.0)), None);
+        assert_eq!(resize_direction(rect, Pos2::new(240.0, 110.0)), None);
     }
     #[test]
-    #[ignore = "opens a synthetic visual fixture; never reads live lyrics"]
+    #[ignore = "opens synthetic fixed-size preview windows"]
     fn visual_fixture() {
         use winit::platform::windows::EventLoopBuilderExtWindows;
         struct Preview {
@@ -515,7 +309,7 @@ mod tests {
                         let rgba: Vec<u8> = capture
                             .pixels
                             .iter()
-                            .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+                            .flat_map(|p| p.to_srgba_unmultiplied())
                             .collect();
                         image::save_buffer(
                             &path,
@@ -534,56 +328,61 @@ mod tests {
                 ui.ctx().request_repaint_after(Duration::from_millis(50));
             }
         }
-        let duet = std::env::var("AMLYRIC_UI_SCENE").as_deref() == Ok("duet");
+        let scene = std::env::var("AMLYRIC_UI_SCENE").unwrap_or_else(|_| "normal".into());
+        let duet = scene == "duet";
         let xml = if duet {
-            r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a"><span begin="0" end="2">沿着灯火穿过这座城市 </span><span begin="2" end="7">让所有很长很长的话语都能被完整看见 而不是停留在窗口边缘</span><span ttm:role="x-bg" ttm:agent="b" begin="2" end="8"><span begin="2" end="8">轻轻回应，在你的身旁</span></span></p><p begin="2" end="8" ttm:agent="b"><span begin="2" end="8">We find our way through the quiet night</span></p></body></tt>"#
+            r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a"><span begin="0" end="2">沿着灯火穿过这座城市 </span><span begin="2" end="7">让很长很长的话语都能完整看见</span><span ttm:role="x-bg" ttm:agent="b" begin="2" end="8"><span begin="2" end="8">轻轻回应，在你的身旁</span></span></p><p begin="2" end="8" ttm:agent="b"><span begin="2" end="8">We find our way through the quiet night</span></p></body></tt>"#
         } else {
-            r#"<tt><body><p begin="0" end="8"><span begin="0" end="3">沿着灯火 </span><span begin="3" end="8">慢慢走向远方</span></p></body></tt>"#
+            r#"<tt><body><p begin="0" end="8"><span begin="0" end="3">沿着灯火 </span><span begin="3" end="8">慢慢走向远方</span></p><p begin="8" end="12">晚风</p></body></tt>"#
         };
-        let lyrics = Arc::new(crate::ttml::parse(xml).unwrap());
+        let mut lyrics = crate::ttml::parse(xml).unwrap();
+        if scene == "translation" {
+            lyrics.lines[0].translation =
+                Some("Follow the lights, slowly into the distance".into());
+        }
         let shared = engine::shared();
         *shared.lock().unwrap() = Arc::new(engine::ViewState {
             snap: Some(crate::playback::Snap {
                 title: String::new(),
-                duration_ms: 8000,
-                raw_ms: 3500,
+                duration_ms: 12000,
+                raw_ms: if scene == "short" { 9000 } else { 3500 },
                 sampled_at: Instant::now(),
                 playing: false,
                 song_id: None,
                 queue_id: Some("fixture".into()),
                 native_lyrics: None,
             }),
-            phase: Phase::Ready(lyrics),
+            phase: Phase::Ready(Arc::new(lyrics)),
             track_key: "fixture".into(),
             storefront: "cn".into(),
         });
+        let cfg = Config::default();
+        let width = cfg.width;
+        let height = cfg.height;
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title("amlyric synthetic preview")
                 .with_active(false)
                 .with_taskbar(false)
-                .with_inner_size([960.0, 104.0])
+                .with_inner_size([width, height])
                 .with_position([160.0, 180.0])
                 .with_decorations(false)
-                .with_transparent(true),
-            event_loop_builder: Some(Box::new(|builder| {
-                builder.with_any_thread(true);
+                .with_transparent(true)
+                .with_resizable(true),
+            event_loop_builder: Some(Box::new(|b| {
+                b.with_any_thread(true);
             })),
             renderer: eframe::Renderer::Glow,
             ..Default::default()
         };
-        let path = std::env::temp_dir().join(if duet {
-            "amlyric-duet.png"
-        } else {
-            "amlyric-normal.png"
-        });
+        let path = std::env::temp_dir().join(format!("amlyric-fixed-{scene}.png"));
         let check = path.clone();
         eframe::run_native(
             "amlyric synthetic preview",
             options,
             Box::new(move |cc| {
                 crate::install_fonts(&cc.egui_ctx);
-                let mut app = App::new(shared, Config::default());
+                let mut app = App::new(shared, cfg);
                 app.saved = Instant::now() + Duration::from_secs(60);
                 app.placed = true;
                 let palette = [
@@ -614,19 +413,6 @@ mod tests {
             }),
         )
         .unwrap();
-        assert!(check.exists(), "visual capture missing");
-    }
-
-    #[test]
-    fn explicit_line_breaks_do_not_light_future_rows() {
-        let ctx = egui::Context::default();
-        let mut output=ctx.run_ui(Default::default(),|ui| {
-            let lyrics=crate::ttml::parse(r#"<tt><body><p begin="0" end="4"><span begin="0" end="1">a</span><br/><span begin="2" end="3">b</span></p></body></tt>"#).unwrap();
-            let line=&lyrics.lines[0];
-            let galley=ui.painter().layout_no_wrap(line.text.clone(),FontId::proportional(20.0),WHITE);
-            assert_eq!(highlight_rects(line,&galley,500).len(),1);
-            assert_eq!(highlight_rects(line,&galley,2500).len(),2);
-        });
-        output.textures_delta.clear();
+        assert!(check.exists());
     }
 }
