@@ -1,0 +1,30 @@
+{
+  "cases": [
+    {
+      "area": "cover",
+      "expected_delta": [
+        80,
+        -40
+      ],
+      "actual_delta": [
+        80,
+        -40
+      ],
+      "foreground_unchanged": true
+    },
+    {
+      "area": "lyrics",
+      "expected_delta": [
+        80,
+        -40
+      ],
+      "actual_delta": [
+        80,
+        -40
+      ],
+      "foreground_unchanged": true
+    }
+  ],
+  "method": "SendInput; native move-loop warmup then measured 80,-40 physical pixels; restore window and cursor",
+  "playback_controls_sent": false
+}

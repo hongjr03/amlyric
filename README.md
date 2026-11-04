@@ -44,7 +44,7 @@ Python 读取脚本已嵌入程序，无需安装 Python 依赖。解释器查�
 
 长句完整排版，每个人声最多占两行可见窗口。逐字歌词跟随正在演唱的文字移动窗口；只有行时间的长句在整句期间缓慢移动，不据此生成逐字时间。对唱按 TTML agent 区分左右，伴唱使用较小字号并独立计时。没有 agent 的资源不猜测演唱者。
 
-封面按原生歌曲 ID 与当前 storefront 获取，缓存于 `%LOCALAPPDATA%/amlyric/artwork`。背景从封面提取四区颜色，平滑过渡为网格渐变；文字区域限制亮度并保留近乎不透明的暗底，外缘柔和淡出。背景流动强度读取 Windows 公开的 Apple Music / AMPLibraryAgent 会话峰值，不读取 PCM 或保存音频；暂时没有音量表时使用轻微的歌词活动反馈。暂停时背景停止运动。
+封面按原生歌曲 ID 与当前 storefront 获取，缓存于 `%LOCALAPPDATA%/amlyric/artwork`。背景从封面提取四区颜色，平滑过渡为网格渐变；文字区域限制亮度，使用实心圆角矩形承载渐变，边缘不再向透明渐隐。Windows 窗口本身按同样的圆角裁剪，避免画布外侧合成出黑色矩形。动画读取 Windows 公开的 Apple Music / AMPLibraryAgent 会话峰值序列，以持续响度趋势、快速增强和变化密度分别控制流速、扩散和形变；不读取 PCM 或保存音频，也未做频谱分频或 BPM 识别。暂时没有音量表时使用轻微的歌词活动反馈。暂停时冻结运动。
 
 唯一交互是左键拖动封面或歌词区域，位置自动保存。没有锁定状态、全局快捷键、点击操作、滚轮或悬停菜单；窗口不主动获取焦点。可拖动区域会接收鼠标输入。退出可关闭启动它的终端或通过任务管理器结束 `amlyric`。
 
@@ -60,6 +60,6 @@ cargo clippy --locked --all-targets -- -D warnings
 python -m unittest discover -s tests
 ```
 
-37 项主程序测试、12 项 Python 测试通过，严格 Clippy 通过。另有三个需要桌面/网络的手动测试，默认忽略，本轮已分别运行：合成窗口渲染、当前原生 ID 的封面获取、公开应用音量表。截图、实测记录与复现命令见[悬浮窗验证](docs/validation/mesh-overlay.md)。此前进程外读取及三轮正常退出证据见[external-reader.json](docs/validation/external-reader.json)；短时验证不代表长期稳定性或可听同步验收。
+39 项主程序测试、12 项 Python 测试通过，严格 Clippy 通过。另有三个需要桌面/网络的手动测试，默认忽略，本轮已分别运行：合成窗口渲染、当前原生 ID 的封面获取、公开应用音量表。截图、实测记录与复现命令见[悬浮窗验证](docs/validation/mesh-overlay.md)。此前进程外读取及三轮正常退出证据见[external-reader.json](docs/validation/external-reader.json)；短时验证不代表长期稳定性或可听同步验收。
 
 历史研究见[歌词链路](docs/research/apple-music-lyrics.md)、[原生时钟与 COM](docs/research/native-playback-followup.md)、[注入崩溃记录](docs/research/native-time-current.md)和[首版实现验证](docs/validation/README.md)；当前默认实现以本文和[进程外读取说明](docs/research/native-external-reader.md)为准。

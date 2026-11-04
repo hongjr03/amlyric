@@ -24,6 +24,44 @@ pub fn enable_per_pixel_alpha(hwnd: isize) {
     }
 }
 
+/// Keep the actual HWND outline aligned with the painted rounded rectangle.
+/// A native region also excludes corner pixels from desktop hit testing.
+#[derive(Default)]
+pub struct WindowShape {
+    last: Option<(isize, u32, u32, u32)>,
+}
+impl WindowShape {
+    pub fn apply(&mut self, hwnd: isize, size: [u32; 2], radius: u32) {
+        let key = (hwnd, size[0], size[1], radius);
+        if self.last == Some(key) || size.contains(&0) {
+            return;
+        }
+        unsafe {
+            use windows::Win32::Graphics::Gdi::{
+                CreateRoundRectRgn, DeleteObject, HGDIOBJ, SetWindowRgn,
+            };
+            let region = CreateRoundRectRgn(
+                0,
+                0,
+                size[0] as i32 + 1,
+                size[1] as i32 + 1,
+                radius as i32 * 2,
+                radius as i32 * 2,
+            );
+            if region.0.is_null() {
+                return;
+            }
+            if SetWindowRgn(HWND(hwnd as *mut _), Some(region), true) == 0 {
+                let _ = DeleteObject(HGDIOBJ(region.0));
+                eprintln!("[amlyric] 无法设置窗口圆角");
+            } else {
+                // Windows owns the region after a successful SetWindowRgn.
+                self.last = Some(key);
+            }
+        }
+    }
+}
+
 /// winit 会给无边框窗口加 DWM 阴影；透明歌词窗不需要它。
 pub fn disable_window_shadow(frame: &eframe::Frame) {
     #[cfg(target_os = "windows")]

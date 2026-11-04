@@ -1,7 +1,7 @@
 {
   "recorded_at_utc": "2026-11-04T06:07:49.653756+00:00",
   "tests": {
-    "rust_passed": 37,
+    "rust_passed": 39,
     "python_passed": 12,
     "clippy_strict_passed": true,
     "manual_tests_run": [
@@ -31,7 +31,7 @@
           ]
         ],
         "transparent_corner": true,
-        "text_backing_alpha": 250
+        "text_backing_alpha": 255
       },
       {
         "scene": "duet",
@@ -62,7 +62,7 @@
           ]
         ],
         "transparent_corner": true,
-        "text_backing_alpha": 250
+        "text_backing_alpha": 255
       }
     ]
   },
@@ -98,5 +98,39 @@
     "Real duet overlap not exercised; synthetic TTML tested",
     "No acoustic synchronization or long-run stability acceptance",
     "Position source remains the native client cache"
-  ]
+  ],
+  "rounded_background_update": {
+    "at_utc": "2026-11-04T06:21:48.275363+00:00",
+    "corner_radius_logical": 14,
+    "interior_alpha": 255,
+    "edge_alpha_samples": [
+      255,
+      255,
+      255,
+      255,
+      255,
+      255
+    ],
+    "edge_fade_removed": true,
+    "native_window_region": true,
+    "desktop_corner_test_passed": true
+  },
+  "dynamics_update": {
+    "recorded_at_utc": "2026-11-04T06:33:34.639730+00:00",
+    "input": "public session peak history",
+    "features": [
+      "fast and slow envelope",
+      "sustained level trend",
+      "rise impulse",
+      "change density"
+    ],
+    "effects": [
+      "trajectory",
+      "spread",
+      "domain deformation",
+      "flow speed"
+    ],
+    "frequency_analysis": false,
+    "pause_freezes_motion": true
+  }
 }

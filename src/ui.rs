@@ -168,88 +168,19 @@ impl Voice<'_> {
     }
 }
 
-/// A bounded, rounded color field; the text's core surface stays nearly opaque.
-fn paint_mesh(painter: &Painter, rect: Rect, palette: [[f32; 3]; 4], time: f32, energy: f32) {
-    let columns = 64;
-    let rows = 18;
-    let mut mesh = egui::Mesh::default();
-    let centers = [
-        [
-            0.12 + 0.10 * (time * 0.23).sin(),
-            0.25 + 0.12 * (time * 0.31).cos(),
-        ],
-        [
-            0.78 + 0.13 * (time * 0.19).cos(),
-            0.13 + 0.14 * (time * 0.27).sin(),
-        ],
-        [
-            0.30 + 0.14 * (time * 0.21).cos(),
-            0.88 + 0.10 * (time * 0.29).sin(),
-        ],
-        [
-            0.85 + 0.10 * (time * 0.17).sin(),
-            0.85 + 0.12 * (time * 0.25).cos(),
-        ],
-    ];
-    for y in 0..=rows {
-        for x in 0..=columns {
-            let u = x as f32 / columns as f32;
-            let v = y as f32 / rows as f32;
-            let mut rgb = [0.0; 3];
-            let mut total = 0.0;
-            for (i, center) in centers.iter().enumerate() {
-                let distance = (u - center[0]).powi(2) * 1.3 + (v - center[1]).powi(2) * 0.5;
-                let weight = (-distance * (5.5 - energy * 1.5)).exp();
-                total += weight;
-                for (c, channel) in rgb.iter_mut().enumerate() {
-                    *channel += palette[i][c] * weight;
-                }
-            }
-            let pulse = 0.94 + energy * 0.06 * (time * 1.7 + u * 3.0 - v).sin();
-            rgb = rgb.map(|c| (c / total * pulse).clamp(0.035, 0.30));
-            let point = Pos2::new(
-                rect.left() + u * rect.width(),
-                rect.top() + v * rect.height(),
-            );
-            let half = rect.size() * 0.5;
-            let p = (point - rect.center()).abs() - half + Vec2::splat(22.0);
-            let distance =
-                Vec2::new(p.x.max(0.0), p.y.max(0.0)).length() + p.x.max(p.y).min(0.0) - 22.0;
-            let fade = (-distance / 10.0).clamp(0.0, 1.0);
-            let fade = fade * fade * (3.0 - 2.0 * fade);
-            let c = artwork::color(rgb);
-            mesh.colored_vertex(
-                point,
-                Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (250.0 * fade) as u8),
-            );
-        }
-    }
-    for y in 0..rows {
-        for x in 0..columns {
-            let a = (y * (columns + 1) + x) as u32;
-            let b = a + (columns + 1) as u32;
-            mesh.add_triangle(a, a + 1, b);
-            mesh.add_triangle(a + 1, b + 1, b);
-        }
-    }
-    painter.add(mesh);
-}
-
 pub struct App {
     shared: engine::Shared,
     cfg: Config,
     placed: bool,
     saved: Instant,
     hwnd_done: bool,
+    window_shape: win::WindowShape,
     clock: PlaybackClock,
     last_sampled_at: Option<Instant>,
     meter: crate::audio::Meter,
     artwork: Artwork,
     cover_texture: Option<egui::TextureHandle>,
-    palette: [[f32; 3]; 4],
-    frame_at: Instant,
-    motion: f32,
-    energy: f32,
+    background: crate::background::Background,
     height: f32,
     shrink_at: Instant,
 }
@@ -261,15 +192,13 @@ impl App {
             cfg,
             saved: Instant::now(),
             hwnd_done: false,
+            window_shape: win::WindowShape::default(),
             clock: PlaybackClock::new(),
             last_sampled_at: None,
             meter: crate::audio::Meter::new(),
             artwork: Artwork::new(),
             cover_texture: None,
-            palette: artwork::NEUTRAL,
-            frame_at: Instant::now(),
-            motion: 0.0,
-            energy: 0.0,
+            background: crate::background::Background::default(),
             height: 104.0,
             shrink_at: Instant::now(),
         }
@@ -282,15 +211,18 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
-        let dt = now
-            .saturating_duration_since(self.frame_at)
-            .as_secs_f32()
-            .min(0.1);
-        self.frame_at = now;
         if let Ok(handle) = frame.window_handle()
             && let raw_window_handle::RawWindowHandle::Win32(w) = handle.as_raw()
         {
             win::enable_per_pixel_alpha(w.hwnd.get());
+            if let Some(window) = frame.winit_window() {
+                let size = window.outer_size();
+                self.window_shape.apply(
+                    w.hwnd.get(),
+                    [size.width, size.height],
+                    (crate::background::RADIUS * ctx.pixels_per_point()).round() as u32,
+                );
+            }
             if !self.hwnd_done {
                 win::disable_window_shadow(frame);
                 self.hwnd_done = true;
@@ -310,8 +242,13 @@ impl eframe::App for App {
         // No controls, focus, shortcuts, hover actions or scrolling. Drag remains
         // available in empty/error states as well as while lyrics are displayed.
         let hit = ui.interact(rect, ui.scope_id().with("window-drag"), Sense::DRAG);
-        if hit.drag_started_by(egui::PointerButton::Primary) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        if hit.drag_started_by(egui::PointerButton::Primary)
+            && let Some(window) = frame.winit_window()
+        {
+            // egui's StartDrag is gated on focus; this overlay never activates.
+            if let Err(error) = window.drag_window() {
+                eprintln!("[amlyric] 无法拖动窗口: {error}");
+            }
         }
         if self.saved.elapsed() > Duration::from_millis(500) {
             self.saved = now;
@@ -344,9 +281,6 @@ impl eframe::App for App {
             })
             .unwrap_or(0);
         let playing = snap.is_some_and(|s| s.playing);
-        if playing {
-            self.motion += dt * (0.5 + self.energy * 0.5);
-        }
         let storefront = if state.storefront.is_empty() {
             "cn"
         } else {
@@ -370,12 +304,6 @@ impl eframe::App for App {
             .as_ref()
             .map(|c| c.palette)
             .unwrap_or(artwork::NEUTRAL);
-        let blend = 1.0 - (-dt * 2.0).exp();
-        for (current, target) in self.palette.iter_mut().zip(target) {
-            for c in 0..3 {
-                current[c] += (target[c] - current[c]) * blend;
-            }
-        }
         let lyrics = match &state.phase {
             Phase::Ready(l) => Some(l.as_ref()),
             _ => None,
@@ -445,9 +373,6 @@ impl eframe::App for App {
         } else {
             0.0
         };
-        if playing {
-            self.energy += (activity - self.energy) * (1.0 - (-dt * 5.0).exp());
-        }
         let content_height = voices.iter().map(Voice::height).sum::<f32>()
             + voices.len().saturating_sub(1) as f32 * 8.0;
         let desired = (content_height + PAD * 2.0).max(104.0);
@@ -463,7 +388,8 @@ impl eframe::App for App {
                 self.height,
             )));
         }
-        paint_mesh(&painter, rect, self.palette, self.motion, self.energy);
+        self.background
+            .paint(&painter, rect, target, activity, playing);
         let cover_rect = Rect::from_min_size(
             Pos2::new(rect.left() + PAD, rect.top() + 22.0),
             Vec2::splat(COVER),
@@ -662,7 +588,7 @@ mod tests {
                 let mut app = App::new(shared, Config::default());
                 app.saved = Instant::now() + Duration::from_secs(60);
                 app.placed = true;
-                app.palette = [
+                let palette = [
                     [0.19, 0.09, 0.12],
                     [0.12, 0.18, 0.24],
                     [0.24, 0.16, 0.10],
@@ -680,10 +606,7 @@ mod tests {
                     image.clone(),
                     egui::TextureOptions::LINEAR,
                 ));
-                app.artwork.cover = Some(artwork::Cover {
-                    image,
-                    palette: app.palette,
-                });
+                app.artwork.cover = Some(artwork::Cover { image, palette });
                 Ok(Box::new(Preview {
                     app,
                     started: Instant::now(),

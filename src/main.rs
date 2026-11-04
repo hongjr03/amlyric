@@ -1,6 +1,7 @@
 mod artwork;
 mod audio;
 mod auth;
+mod background;
 mod catalog;
 mod clock;
 mod config;

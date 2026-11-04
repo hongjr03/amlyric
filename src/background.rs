@@ -1,0 +1,199 @@
+//! Cover-colored flow driven by the history of the public session meter.
+use crate::artwork;
+use egui::{Color32, Painter, Pos2, Rect};
+use std::time::Instant;
+
+pub const RADIUS: f32 = 14.0;
+
+#[derive(Default, Clone, Debug, PartialEq)]
+struct Flow {
+    phase: f32,
+    turn: f32,
+    fast: f32,
+    body: f32,
+    bed: f32,
+    variation: f32,
+    impulse: f32,
+    previous: f32,
+    cooldown: f32,
+}
+fn approach(value: &mut f32, target: f32, dt: f32, rate: f32) {
+    *value += (target - *value) * (1.0 - (-dt * rate).exp());
+}
+impl Flow {
+    fn advance(&mut self, dt: f32, level: f32, playing: bool) {
+        if !playing {
+            return;
+        }
+        let dt = dt.clamp(0.001, 0.1);
+        let level = if level.is_finite() {
+            level.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let change = level - self.previous;
+        self.previous = level;
+        self.cooldown = (self.cooldown - dt).max(0.0);
+        let rate = if level > self.fast { 14.0 } else { 3.5 };
+        approach(&mut self.fast, level, dt, rate);
+        approach(&mut self.body, level, dt, 1.6);
+        approach(&mut self.bed, level, dt, 0.35);
+        approach(
+            &mut self.variation,
+            (change.abs() / dt * 0.12).min(1.0),
+            dt,
+            2.0,
+        );
+        self.impulse *= (-dt * 3.2).exp();
+        if change > 0.055 && level > self.body + 0.04 && self.cooldown == 0.0 {
+            self.impulse = (change * 2.0 + (self.fast - self.body).max(0.0)).min(1.0);
+            self.cooldown = 0.18;
+        }
+        // Sustained level, event density and recent rises control separate axes.
+        self.phase = (self.phase + dt * (0.28 + self.bed * 0.55 + self.variation * 0.35))
+            % (std::f32::consts::TAU * 1000.0);
+        self.turn =
+            (self.turn + dt * (self.variation * 0.12 + self.impulse * 0.9)) % std::f32::consts::TAU;
+    }
+    fn center(&self, index: usize) -> [f32; 2] {
+        let angle = [3.9, 5.5, 2.4, 0.8][index]
+            + self.phase * (0.42 + index as f32 * 0.08)
+            + self.turn * if index.is_multiple_of(2) { 0.7 } else { -0.55 };
+        [
+            0.5 + (0.34 + self.body * 0.045) * angle.cos(),
+            0.5 + (0.32 + self.fast * 0.06) * angle.sin(),
+        ]
+    }
+}
+
+pub struct Background {
+    palette: [[f32; 3]; 4],
+    flow: Flow,
+    texture: Option<egui::TextureHandle>,
+    frame_at: Instant,
+}
+impl Default for Background {
+    fn default() -> Self {
+        Self {
+            palette: artwork::NEUTRAL,
+            flow: Flow::default(),
+            texture: None,
+            frame_at: Instant::now(),
+        }
+    }
+}
+impl Background {
+    pub fn paint(
+        &mut self,
+        painter: &Painter,
+        rect: Rect,
+        palette: [[f32; 3]; 4],
+        level: f32,
+        playing: bool,
+    ) {
+        let now = Instant::now();
+        let dt = now
+            .saturating_duration_since(self.frame_at)
+            .as_secs_f32()
+            .min(0.1);
+        self.frame_at = now;
+        for (current, target) in self.palette.iter_mut().zip(palette) {
+            for c in 0..3 {
+                approach(&mut current[c], target[c], dt, 2.0);
+            }
+        }
+        self.flow.advance(dt, level, playing);
+        let flow = &self.flow;
+        let centers = std::array::from_fn::<_, 4, _>(|i| flow.center(i));
+        let columns = 64;
+        let rows = 24;
+        let mut image = egui::ColorImage::filled([columns, rows], Color32::BLACK);
+        for y in 0..rows {
+            for x in 0..columns {
+                let u = x as f32 / (columns - 1) as f32;
+                let v = y as f32 / (rows - 1) as f32;
+                let warped_u = u
+                    + (0.018 + flow.variation * 0.035)
+                        * (v * std::f32::consts::TAU + flow.phase * 0.8 + flow.turn).sin();
+                let warped_v = v
+                    + (0.035 + flow.impulse * 0.07)
+                        * (u * std::f32::consts::TAU * 1.3 - flow.phase * 0.65).sin();
+                let mut rgb = [0.0; 3];
+                let mut total = 0.0;
+                for (i, center) in centers.iter().enumerate() {
+                    let dx = warped_u - center[0];
+                    let dy = warped_v - center[1];
+                    let angle = flow.turn * 0.3 + i as f32 * 0.7;
+                    let a = dx * angle.cos() - dy * angle.sin();
+                    let b = dx * angle.sin() + dy * angle.cos();
+                    let spread = 6.0 + 1.4 * (flow.phase * 0.35 + i as f32).sin() + flow.body * 1.2
+                        - flow.impulse * 2.0;
+                    let weight = (-(a * a * 1.2 + b * b * 0.65) * spread).exp();
+                    total += weight;
+                    for (c, value) in rgb.iter_mut().enumerate() {
+                        *value += self.palette[i][c] * weight;
+                    }
+                }
+                image.pixels[y * columns + x] =
+                    artwork::color(rgb.map(|v| (v / total).clamp(0.035, 0.30)));
+            }
+        }
+        let texture = match &mut self.texture {
+            Some(texture) => {
+                texture.set(image, egui::TextureOptions::LINEAR);
+                texture
+            }
+            None => self.texture.insert(painter.ctx().load_texture(
+                "mesh-background",
+                image,
+                egui::TextureOptions::LINEAR,
+            )),
+        };
+        painter.add(
+            egui::epaint::RectShape::filled(
+                rect,
+                egui::CornerRadius::same(RADIUS as u8),
+                Color32::WHITE,
+            )
+            .with_texture(
+                texture.id(),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn equal_peak_and_average_with_different_rhythms_produce_different_flow() {
+        let mut sustained = Flow::default();
+        let mut pulses = Flow::default();
+        // Both have a maximum of .8 and average .4 over each eight-sample block.
+        for i in 0..400 {
+            sustained.advance(0.05, if i % 8 < 4 { 0.8 } else { 0.0 }, true);
+            pulses.advance(0.05, if i % 2 == 0 { 0.8 } else { 0.0 }, true);
+        }
+        sustained.advance(0.05, 0.4, true);
+        pulses.advance(0.05, 0.4, true);
+        let a = sustained.center(0);
+        let b = pulses.center(0);
+        assert!((a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 0.03);
+    }
+    #[test]
+    fn a_constant_level_settles_and_pause_freezes_the_entire_flow() {
+        let mut flow = Flow::default();
+        for _ in 0..200 {
+            flow.advance(0.05, 0.7, true);
+        }
+        assert!(flow.impulse < 0.001 && flow.variation < 0.001);
+        let paused = flow.clone();
+        for _ in 0..100 {
+            flow.advance(0.05, 0.0, false);
+        }
+        assert_eq!(flow, paused);
+        flow.advance(0.05, f32::NAN, true);
+        assert!(flow.center(0).iter().all(|value| value.is_finite()));
+    }
+}
