@@ -1,5 +1,5 @@
 //! Windows process-loopback activation. Never opens a whole-device capture stream.
-use crate::spectrum::{Analyzer, Bands, SAMPLE_RATE};
+use super::spectrum::{Analyzer, Bands, SAMPLE_RATE};
 use std::{
     mem::{ManuallyDrop, size_of},
     sync::mpsc,

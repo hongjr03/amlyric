@@ -1,0 +1,17 @@
+# Documentation
+
+Current behavior is described by the root [README](../README.md).
+
+- [Architecture](architecture.md): module ownership, data flow, worker and presentation invariants.
+- [Development](../CONTRIBUTING.md): automated and interactive checks, evidence conventions.
+- [Validation index](validation/README.md): current results and clearly labeled historical records.
+- [Native external reader](research/native-external-reader.md): verified layout and consistency limits; implementation is now Rust.
+
+Research records retain original paths and dates. They document observations and abandoned approaches; old source filenames, injection commands and fallback behavior in historical records do not describe current production code.
+
+- [Lyrics research](research/apple-music-lyrics.md)
+- [Playback clock investigation](research/native-playback-clock.md)
+- [Clock/COM follow-up](research/native-playback-followup.md)
+- [Timing experiment and Frida crash](research/native-time-current.md)
+
+The old injection tools were removed from the working project and can be inspected in commit `3b44786`. The former Python production reader is preserved in commit `a1837b5`; it has been replaced by `src/playback/native/` and is no longer needed to run the application.

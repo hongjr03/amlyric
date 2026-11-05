@@ -1,0 +1,226 @@
+{
+  "utc": "2026-11-05T05:31:28.221705+00:00",
+  "rust_unit_passed": 62,
+  "process_integration_passed": 3,
+  "default_ignored": 4,
+  "strict_clippy_passed": true,
+  "legacy_comparison": {
+    "identity_equal": true,
+    "queue_equal": true,
+    "playing_equal": true,
+    "duration_equal": true,
+    "complete_ttml_equal": true,
+    "position_difference_ms": 2050,
+    "sequential_sampling": true,
+    "both_exit_codes": 0,
+    "raw_text_logged": false
+  },
+  "manual_checks": {
+    "synthetic_render": true,
+    "native_artwork": true,
+    "meter_samples": 59,
+    "spectral_samples": 58
+  },
+  "cycles": [
+    {
+      "pid": 63620,
+      "foreground_unchanged": true,
+      "children": [
+        {
+          "Name": "amlyric.exe",
+          "ProcessId": 65872,
+          "ParentProcessId": 63620
+        }
+      ],
+      "normal_close_exit_code": 0,
+      "worker_released": true
+    },
+    {
+      "pid": 3700,
+      "foreground_unchanged": true,
+      "children": [
+        {
+          "Name": "amlyric.exe",
+          "ProcessId": 54112,
+          "ParentProcessId": 3700
+        }
+      ],
+      "left_running": true
+    }
+  ],
+  "status_exit_code": 0,
+  "status_samples": [
+    {
+      "lines": 0,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 32,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 105474,
+      "quality": "Word",
+      "queue_id": "22231",
+      "song_id": "1785187856",
+      "source": "native",
+      "timed_units": 171
+    },
+    {
+      "lines": 32,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 106494,
+      "quality": "Word",
+      "queue_id": "22231",
+      "song_id": "1785187856",
+      "source": "native",
+      "timed_units": 171
+    },
+    {
+      "lines": 32,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 106494,
+      "quality": "Word",
+      "queue_id": "22231",
+      "song_id": "1785187856",
+      "source": "native",
+      "timed_units": 171
+    },
+    {
+      "lines": 32,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 107524,
+      "quality": "Word",
+      "queue_id": "22231",
+      "song_id": "1785187856",
+      "source": "native",
+      "timed_units": 171
+    }
+  ],
+  "desktop": {
+    "corners": {
+      "expected_corner_color": 15983569,
+      "actual_corner_colors": [
+        15983569,
+        15983569,
+        15983569,
+        15983569
+      ],
+      "all_corners_reveal_backdrop": true
+    },
+    "drag": [
+      {
+        "area": "cover",
+        "expected_delta": [
+          80,
+          -40
+        ],
+        "actual_delta": [
+          80,
+          -40
+        ],
+        "foreground_unchanged": true
+      },
+      {
+        "area": "lyrics",
+        "expected_delta": [
+          80,
+          -40
+        ],
+        "actual_delta": [
+          80,
+          -40
+        ],
+        "foreground_unchanged": true
+      }
+    ],
+    "resize": [
+      {
+        "edge": "right",
+        "expected_delta": [
+          80,
+          0
+        ],
+        "actual_delta": [
+          80,
+          0
+        ],
+        "foreground_unchanged": true
+      },
+      {
+        "edge": "bottom",
+        "expected_delta": [
+          0,
+          60
+        ],
+        "actual_delta": [
+          0,
+          60
+        ],
+        "foreground_unchanged": true
+      }
+    ]
+  },
+  "config_restored": true,
+  "config_size": [
+    420.0,
+    112.0
+  ],
+  "raw_lyrics_logged": false,
+  "audio_saved": false,
+  "live_empty_path_worker": {
+    "path_empty": true,
+    "attempts": 6,
+    "song_id": "1785187856",
+    "queue_id": "22231",
+    "playing": true,
+    "position_ms": 218164,
+    "ttml_present": true
+  },
+  "locked_packages": {
+    "before": 566,
+    "after": 447
+  }
+}

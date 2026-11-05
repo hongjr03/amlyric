@@ -1,0 +1,191 @@
+//! Parent-owned external native model reader. The worker only reads remote memory;
+//! unknown layouts, read failures or timeouts report source unavailability.
+mod process;
+mod profile;
+mod reader;
+mod worker;
+
+pub(crate) use worker::run as run_worker;
+#[derive(Debug, PartialEq, Eq)]
+enum Error {
+    Discovering,
+    Transition,
+    Unsupported,
+    Unavailable,
+}
+use crate::playback::Snapshot;
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Frame {
+    Snapshot { snapshot: Sample },
+    Transition,
+    Unavailable { reason: String },
+}
+#[derive(Default, Deserialize, Serialize, Debug, PartialEq)]
+struct Sample {
+    item_present: bool,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    position_100ns: String,
+    #[serde(default)]
+    duration_100ns: String,
+    #[serde(default)]
+    playing: bool,
+    adam_id: Option<String>,
+    play_queue_item_id: Option<String>,
+    raw_ttml: Option<String>,
+}
+
+pub enum Observation {
+    Snapshot(Snapshot),
+    NoItem,
+    Transition,
+    Unavailable(String),
+}
+
+pub struct Client {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    last_lyrics: Option<(String, String, Arc<crate::lyrics::Lyrics>)>,
+}
+impl Client {
+    pub fn start() -> Result<Self, String> {
+        if std::env::var_os("AMLYRIC_DISABLE_NATIVE").is_some() {
+            return Err("disabled".into());
+        }
+        Self::start_executable(
+            std::env::current_exe().map_err(|_| "worker_unavailable".to_string())?,
+        )
+    }
+    #[cfg(test)]
+    pub(crate) fn start_test() -> Result<Self, String> {
+        // Ignored desktop/network tests run in Cargo's test harness. Their worker
+        // must be the real executable built by `cargo build`, not that harness.
+        let test = std::env::current_exe().map_err(|_| "worker_unavailable".to_string())?;
+        let executable = test
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or("worker_unavailable")?
+            .join("amlyric.exe");
+        Self::start_executable(executable)
+    }
+    fn start_executable(executable: std::path::PathBuf) -> Result<Self, String> {
+        let mut command = Command::new(executable);
+        command
+            .arg("--native-worker")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|_| "worker_unavailable".to_string())?;
+        let (tx, lines) = mpsc::sync_channel(1);
+        let stdout = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else {
+                    break;
+                };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            lines,
+            last_lyrics: None,
+        })
+    }
+    pub fn sample(&mut self) -> Observation {
+        if writeln!(self.child.stdin.as_mut().unwrap(), "sample").is_err() {
+            return Observation::Unavailable("worker_exited".into());
+        }
+        let frame = self
+            .lines
+            .recv_timeout(Duration::from_secs(2))
+            .ok()
+            .and_then(|line| serde_json::from_str::<Frame>(&line).ok());
+        match frame {
+            Some(Frame::Snapshot { snapshot: s }) if s.item_present => {
+                let (Ok(raw), Ok(duration)) = (
+                    s.position_100ns.parse::<i64>(),
+                    s.duration_100ns.parse::<i64>(),
+                ) else {
+                    return Observation::Unavailable("invalid_native_time".into());
+                };
+                if raw < 0 || duration < 0 {
+                    return Observation::Unavailable("invalid_native_time".into());
+                }
+                let id = s.adam_id.filter(|id| {
+                    !id.is_empty()
+                        && id.len() <= 32
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                        && id != "0"
+                });
+                let key = format!("{:?}:{:?}", id, s.play_queue_item_id);
+                let lyrics = s.raw_ttml.and_then(|raw| {
+                    if let Some((old_key, old_raw, lyrics)) = &self.last_lyrics
+                        && old_key == &key
+                        && old_raw == &raw
+                    {
+                        return Some(lyrics.clone());
+                    }
+                    let lyrics = Arc::new(crate::lyrics::parse(&raw)?);
+                    self.last_lyrics = Some((key, raw, lyrics.clone()));
+                    Some(lyrics)
+                });
+                Observation::Snapshot(Snapshot {
+                    title: s.title,
+                    duration_ms: duration / 10000,
+                    raw_ms: raw / 10000,
+                    // Receipt is an upper bound, not a verified native field-update timestamp.
+                    sampled_at: Instant::now(),
+                    playing: s.playing,
+                    song_id: id,
+                    queue_id: s.play_queue_item_id,
+                    native_lyrics: lyrics,
+                })
+            }
+            Some(Frame::Snapshot { .. }) => {
+                self.last_lyrics = None;
+                Observation::NoItem
+            }
+            Some(Frame::Transition) => Observation::Transition,
+            Some(Frame::Unavailable { reason }) => {
+                self.last_lyrics = None;
+                Observation::Unavailable(reason)
+            }
+            None => Observation::Unavailable("worker_timeout_or_protocol".into()),
+        }
+    }
+}
+impl Drop for Client {
+    fn drop(&mut self) {
+        if let Some(stdin) = self.child.stdin.as_mut() {
+            let _ = writeln!(stdin, "stop");
+        }
+        // Give the worker a bounded chance to close its read-only process handle.
+        let until = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < until {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

@@ -1,0 +1,469 @@
+//! Apple TTML parser: preserve mixed text, real timing, agents and backing.
+use super::{Line, Lyrics, Syllable};
+use quick_xml::{Reader, events::Event};
+use std::collections::HashMap;
+
+/// Decimal seconds, mm:ss, hh:mm:ss, or TTML s/ms offset times.
+pub fn parse_time(value: &str) -> Option<i64> {
+    fn seconds(value: &str) -> Option<i64> {
+        let (whole, frac) = value.split_once('.').unwrap_or((value, ""));
+        if whole.is_empty()
+            || !whole.bytes().all(|b| b.is_ascii_digit())
+            || !frac.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let whole = whole.parse::<i64>().ok()?.checked_mul(1000)?;
+        let mut millis = 0;
+        for (i, b) in frac.bytes().take(3).enumerate() {
+            millis += (b - b'0') as i64 * [100, 10, 1][i];
+        }
+        whole.checked_add(millis)
+    }
+    let value = value.trim();
+    if let Some(ms) = value.strip_suffix("ms") {
+        return ms.parse::<i64>().ok().filter(|ms| *ms >= 0);
+    }
+    let value = value.strip_suffix('s').unwrap_or(value);
+    let parts: Vec<_> = value.split(':').collect();
+    if parts.len() > 1 {
+        if seconds(parts.last()?)? >= 60_000
+            || parts[..parts.len() - 1]
+                .iter()
+                .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return None;
+        }
+        if parts.len() == 3 && parts[1].parse::<i64>().ok()? >= 60 {
+            return None;
+        }
+    }
+    match parts.as_slice() {
+        [sec] => seconds(sec),
+        [min, sec] => min
+            .parse::<i64>()
+            .ok()?
+            .checked_mul(60_000)?
+            .checked_add(seconds(sec)?),
+        [hour, min, sec] => hour
+            .parse::<i64>()
+            .ok()?
+            .checked_mul(3_600_000)?
+            .checked_add(min.parse::<i64>().ok()?.checked_mul(60_000)?)?
+            .checked_add(seconds(sec)?),
+        _ => None,
+    }
+    .filter(|ms| *ms >= 0)
+}
+
+#[derive(Default)]
+struct Node {
+    name: String,
+    attrs: HashMap<String, String>,
+    children: Vec<Content>,
+}
+enum Content {
+    Text(String),
+    Element(Node),
+}
+impl Node {
+    fn attr(&self, key: &str) -> Option<&str> {
+        self.attrs.get(key).map(String::as_str)
+    }
+    fn text(&self) -> String {
+        self.children
+            .iter()
+            .map(|child| match child {
+                Content::Text(text) => text.clone(),
+                Content::Element(node) => node.text(),
+            })
+            .collect()
+    }
+}
+
+fn document(xml: &str) -> Option<Node> {
+    if xml.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    let mut reader = Reader::from_str(xml);
+    let mut stack = vec![Node::default()];
+    loop {
+        let event = reader.read_event().ok()?;
+        let empty = matches!(&event, Event::Empty(_));
+        match event {
+            Event::Start(event) | Event::Empty(event) => {
+                let mut node = Node {
+                    name: event.local_name().as_ref().to_string(),
+                    ..Node::default()
+                };
+                for attr in event.attributes() {
+                    let attr = attr.ok()?;
+                    let key = attr.key.as_ref().to_string();
+                    node.attrs.insert(
+                        key,
+                        attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .ok()?
+                            .into_owned(),
+                    );
+                }
+                if empty {
+                    stack.last_mut()?.children.push(Content::Element(node));
+                } else {
+                    stack.push(node);
+                }
+                if stack.len() > 128 {
+                    return None;
+                }
+            }
+            Event::End(_) => {
+                if stack.len() <= 1 {
+                    return None;
+                }
+                let node = stack.pop()?;
+                stack.last_mut()?.children.push(Content::Element(node));
+            }
+            Event::Text(text) => stack
+                .last_mut()?
+                .children
+                .push(Content::Text(text.xml10_content().into_owned())),
+            Event::CData(text) => stack
+                .last_mut()?
+                .children
+                .push(Content::Text(text.xml10_content().into_owned())),
+            Event::GeneralRef(reference) => {
+                let text = if let Some(c) = reference.resolve_char_ref().ok()? {
+                    c.to_string()
+                } else {
+                    quick_xml::escape::resolve_predefined_entity(
+                        reference.xml10_content().as_ref(),
+                    )?
+                    .to_string()
+                };
+                stack.last_mut()?.children.push(Content::Text(text));
+            }
+            Event::DocType(_) => return None,
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if stack.len() != 1 {
+        return None;
+    }
+    let mut roots = stack
+        .pop()?
+        .children
+        .into_iter()
+        .filter_map(|child| match child {
+            Content::Element(node) => Some(node),
+            Content::Text(text) if text.trim().is_empty() => None,
+            _ => Some(Node::default()),
+        });
+    let root = roots.next()?;
+    (root.name == "tt" && roots.next().is_none()).then_some(root)
+}
+
+fn bounds(node: &Node, inherited: Option<(i64, i64)>) -> Option<(i64, i64)> {
+    let begin = match node.attr("begin") {
+        Some(t) => parse_time(t)?,
+        None => inherited?.0,
+    };
+    let end = match (node.attr("end"), node.attr("dur")) {
+        (Some(t), _) => parse_time(t)?,
+        (None, Some(t)) => begin.checked_add(parse_time(t)?)?,
+        _ => inherited?.1,
+    };
+    (end > begin).then_some((begin, end))
+}
+
+fn build_line(
+    node: &Node,
+    inherited: Option<(i64, i64)>,
+    preserve: bool,
+    agents: &[String],
+) -> Option<Line> {
+    let (begin_ms, end_ms) = bounds(node, inherited)?;
+    let mut line = Line {
+        begin_ms,
+        end_ms,
+        text: String::new(),
+        translation: None,
+        key: node.attr("itunes:key").unwrap_or("").into(),
+        agents: node
+            .attr("ttm:agent")
+            .map(|ids| ids.split_whitespace().map(str::to_owned).collect())
+            .unwrap_or_else(|| agents.to_vec()),
+        syllables: vec![],
+        is_background: node.attr("ttm:role") == Some("x-bg"),
+        background: vec![],
+    };
+    fn append(
+        node: &Node,
+        timing: Option<(i64, i64)>,
+        line: &mut Line,
+        preserve: bool,
+    ) -> Option<()> {
+        let preserve = node
+            .attr("xml:space")
+            .map(|s| s == "preserve")
+            .unwrap_or(preserve);
+        for child in &node.children {
+            match child {
+                Content::Text(raw) => {
+                    let start = line.text.len();
+                    for c in raw.chars() {
+                        if !preserve && matches!(c, ' ' | '\t' | '\r' | '\n') {
+                            if !line.text.ends_with(' ') {
+                                line.text.push(' ');
+                            }
+                        } else {
+                            line.text.push(c);
+                        }
+                    }
+                    if let Some((begin_ms, end_ms)) = timing
+                        && start < line.text.len()
+                    {
+                        if let Some(last) = line.syllables.last_mut()
+                            && last.begin_ms == begin_ms
+                            && last.end_ms == end_ms
+                            && last.end_byte == start
+                        {
+                            last.text.push_str(&line.text[start..]);
+                            last.end_byte = line.text.len();
+                        } else {
+                            line.syllables.push(Syllable {
+                                begin_ms,
+                                end_ms,
+                                text: line.text[start..].into(),
+                                start_byte: start,
+                                end_byte: line.text.len(),
+                            });
+                        }
+                    }
+                }
+                Content::Element(child) if child.attr("ttm:role") == Some("x-bg") => {
+                    if let Some(bg) = build_line(
+                        child,
+                        Some((line.begin_ms, line.end_ms)),
+                        preserve,
+                        &line.agents,
+                    ) {
+                        line.background.push(bg);
+                    }
+                }
+                Content::Element(child) if child.name == "br" => line.text.push('\n'),
+                Content::Element(child) => {
+                    let timing = if child.attr("begin").is_some()
+                        || child.attr("end").is_some()
+                        || child.attr("dur").is_some()
+                    {
+                        Some(bounds(
+                            child,
+                            timing.or(Some((line.begin_ms, line.end_ms))),
+                        )?)
+                    } else {
+                        timing
+                    };
+                    append(child, timing, line, preserve)?;
+                }
+            }
+        }
+        Some(())
+    }
+    let preserve = node
+        .attr("xml:space")
+        .map(|s| s == "preserve")
+        .unwrap_or(preserve);
+    append(node, None, &mut line, preserve)?;
+    if !preserve {
+        let start = line.text.len() - line.text.trim_start().len();
+        let end = line.text.trim_end().len();
+        if end <= start {
+            if line.background.is_empty() {
+                return None;
+            }
+            line.text.clear();
+            line.syllables.clear();
+            return Some(line);
+        }
+        line.text = line.text[start..end].to_string();
+        line.syllables.retain_mut(|s| {
+            s.start_byte = s.start_byte.max(start).saturating_sub(start);
+            s.end_byte = s.end_byte.min(end).saturating_sub(start);
+            if s.end_byte <= s.start_byte {
+                return false;
+            }
+            s.text = line.text[s.start_byte..s.end_byte].into();
+            true
+        });
+    }
+    if line.text.is_empty() && line.background.is_empty() {
+        return None;
+    }
+    // Non-monotonic/overlapping leaf spans are preserved as text, never advertised
+    // as a sequential word timeline the renderer cannot faithfully display.
+    if line
+        .syllables
+        .windows(2)
+        .any(|pair| pair[0].end_ms > pair[1].begin_ms)
+        || line
+            .syllables
+            .iter()
+            .any(|s| s.begin_ms < line.begin_ms || s.end_ms > line.end_ms)
+    {
+        line.syllables.clear();
+    }
+    if line.is_background
+        && node.attr("begin").is_none()
+        && node.attr("end").is_none()
+        && node.attr("dur").is_none()
+        && let (Some(first), Some(last)) = (line.syllables.first(), line.syllables.last())
+    {
+        line.begin_ms = first.begin_ms;
+        line.end_ms = last.end_ms;
+    }
+    Some(line)
+}
+
+pub fn parse(xml: &str) -> Option<Lyrics> {
+    let root = document(xml)?;
+    let mut translations = Vec::<(String, HashMap<String, String>)>::new();
+    fn visit_translations(node: &Node, out: &mut Vec<(String, HashMap<String, String>)>) {
+        if node.name == "translation" {
+            let mut map = HashMap::new();
+            fn texts(node: &Node, map: &mut HashMap<String, String>) {
+                if node.name == "text"
+                    && let Some(key) = node.attr("for")
+                {
+                    let text = node.text();
+                    if !text.trim().is_empty() {
+                        map.insert(key.into(), text.trim().into());
+                    }
+                }
+                for child in &node.children {
+                    if let Content::Element(child) = child {
+                        texts(child, map);
+                    }
+                }
+            }
+            texts(node, &mut map);
+            out.push((node.attr("xml:lang").unwrap_or("").into(), map));
+        } else {
+            for child in &node.children {
+                if let Content::Element(child) = child {
+                    visit_translations(child, out);
+                }
+            }
+        }
+    }
+    visit_translations(&root, &mut translations);
+    let chosen = translations
+        .into_iter()
+        .filter(|(_, m)| !m.is_empty())
+        .max_by_key(|(l, m)| (l.starts_with("zh-Hans"), m.len()));
+    let (tr_lang, tr_map) = chosen.unwrap_or_default();
+    let mut lines = vec![];
+    fn validate_times(node: &Node, inherited: Option<(i64, i64)>) -> Option<()> {
+        let here = if ["begin", "end", "dur"]
+            .iter()
+            .any(|key| node.attr(key).is_some())
+        {
+            Some(bounds(node, inherited)?)
+        } else {
+            inherited
+        };
+        for child in &node.children {
+            if let Content::Element(child) = child {
+                validate_times(child, here)?;
+            }
+        }
+        Some(())
+    }
+    fn paragraphs(
+        node: &Node,
+        in_body: bool,
+        preserve: bool,
+        agents: &[String],
+        out: &mut Vec<Line>,
+    ) -> Option<()> {
+        let in_body = in_body || node.name == "body";
+        let preserve = node
+            .attr("xml:space")
+            .map(|s| s == "preserve")
+            .unwrap_or(preserve);
+        let inherited_agents: Vec<String> = node
+            .attr("ttm:agent")
+            .map(|ids| ids.split_whitespace().map(str::to_owned).collect())
+            .unwrap_or_else(|| agents.to_vec());
+        if in_body && node.name == "p" {
+            // Reject broken timing instead of silently turning a paragraph into t=0.
+            bounds(node, None)?;
+            validate_times(node, None)?;
+            if let Some(line) = build_line(node, None, preserve, &inherited_agents) {
+                out.push(line);
+            }
+        } else {
+            for child in &node.children {
+                if let Content::Element(child) = child {
+                    paragraphs(child, in_body, preserve, &inherited_agents, out)?;
+                }
+            }
+        }
+        Some(())
+    }
+    paragraphs(&root, false, false, &[], &mut lines)?;
+    if lines.is_empty() {
+        return None;
+    }
+    fn translate(line: &mut Line, translations: &HashMap<String, String>) {
+        line.translation = translations.get(&line.key).cloned();
+        for bg in &mut line.background {
+            translate(bg, translations);
+        }
+    }
+    for line in &mut lines {
+        translate(line, &tr_map);
+    }
+    lines.sort_by_key(|line| line.begin_ms);
+    let lang = root.attr("xml:lang").unwrap_or("");
+    let mut agents = Vec::new();
+    fn agent_order(node: &Node, agents: &mut Vec<String>) {
+        if node.name == "agent"
+            && let Some(id) = node.attr("xml:id")
+            && !agents.iter().any(|value| value == id)
+        {
+            agents.push(id.to_owned());
+        }
+        for child in &node.children {
+            if let Content::Element(child) = child {
+                agent_order(child, agents);
+            }
+        }
+    }
+    fn used_agents(line: &Line, agents: &mut Vec<String>) {
+        for id in &line.agents {
+            if !agents.contains(id) {
+                agents.push(id.clone());
+            }
+        }
+        for bg in &line.background {
+            used_agents(bg, agents);
+        }
+    }
+    agent_order(&root, &mut agents);
+    for line in &lines {
+        used_agents(line, &mut agents);
+    }
+    let lyrics = Lyrics {
+        agents,
+        lang: if tr_lang.is_empty() {
+            lang.into()
+        } else {
+            format!("{lang}+{tr_lang}")
+        },
+        lines,
+    };
+    lyrics.is_valid().then_some(lyrics)
+}
+
+#[cfg(test)]
+mod tests;

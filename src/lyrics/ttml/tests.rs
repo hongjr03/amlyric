@@ -1,0 +1,146 @@
+use super::*;
+use crate::lyrics::Quality;
+fn wrap(body: &str) -> String {
+    format!(
+        r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en"><body>{body}</body></tt>"#
+    )
+}
+#[test]
+fn duet_agents_and_overlapping_parts_keep_independent_lifetimes() {
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><div ttm:agent="a"><p begin="1" end="5">first</p></div><p begin="3" end="6" ttm:agent="b">second</p><p begin="7" end="9" ttm:agent="a b">together</p></body></tt>"#;
+    let lyrics = parse(xml).unwrap();
+    assert!(lyrics.active_lines(500).is_empty());
+    let both = lyrics.active_lines(3500);
+    assert_eq!(both.len(), 2);
+    assert_eq!(lyrics.agent_lane(both[0].0), 0);
+    assert_eq!(lyrics.agent_lane(both[1].0), 1);
+    let second = lyrics.active_lines(5500);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].0.agents, ["b"]);
+    assert_eq!(lyrics.active_lines(7500)[0].0.agents, ["a", "b"]);
+}
+#[test]
+fn background_follows_its_own_timing_after_parent_and_at_paragraph_level() {
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="1" end="3" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b" begin="2" end="5"><span begin="2" end="5">echo</span></span></p><p begin="3" end="6" ttm:agent="a">next</p><p begin="4" end="5" ttm:role="x-bg" ttm:agent="b">harmony</p></body></tt>"#;
+    let lyrics = parse(xml).unwrap();
+    let active = lyrics.active_lines(4500);
+    assert_eq!(active.len(), 3);
+    assert_eq!(active.iter().filter(|(_, bg)| *bg).count(), 2);
+    assert!(
+        active
+            .iter()
+            .any(|(line, bg)| *bg && line.text == "echo" && line.agents == ["b"])
+    );
+    let active = lyrics.active_lines(5500);
+    assert_eq!(active.len(), 1);
+    assert!(!active[0].1);
+}
+#[test]
+fn untimed_background_container_uses_its_timed_span_extent() {
+    let lyrics = parse(&wrap(r#"<p begin="1" end="6">lead<span ttm:role="x-bg"><span begin="3" end="4">echo</span></span></p>"#)).unwrap();
+    assert_eq!(lyrics.active_lines(2000).len(), 1);
+    assert_eq!(lyrics.active_lines(3500).len(), 2);
+    assert_eq!(lyrics.active_lines(4500).len(), 1);
+}
+#[test]
+fn background_only_paragraph_keeps_its_voice() {
+    let lyrics=parse(&wrap(r#"<p begin="1" end="5"><span ttm:role="x-bg"><span begin="2" end="4">echo</span></span></p>"#)).unwrap();
+    assert_eq!(lyrics.quality(), Quality::Word);
+    assert!(lyrics.active_lines(1500).is_empty());
+    let active = lyrics.active_lines(2500);
+    assert_eq!(active.len(), 1);
+    assert!(active[0].1);
+    assert_eq!(active[0].0.text, "echo");
+}
+#[test]
+fn inherited_preserve_and_trimmed_utf8_ranges() {
+    let xml = r#"<tt xml:space="preserve"><body><p begin="1" end="3">  <span begin="1" end="2">你</span>  </p></body></tt>"#;
+    let l = parse(xml).unwrap();
+    assert_eq!(l.lines[0].text, "  你  ");
+    assert_eq!(l.lines[0].syllables[0].start_byte, 2);
+    let l = parse(&wrap(
+        r#"<p begin="1" end="3">  <span begin="1" end="2">你</span>  </p>"#,
+    ))
+    .unwrap();
+    assert_eq!(l.lines[0].text, "你");
+    assert_eq!(l.lines[0].syllables[0].start_byte, 0);
+    assert!(l.is_valid());
+}
+#[test]
+fn mixed_text_nested_spans_and_entities_keep_order() {
+    let l=parse(&wrap(r#"<p begin="1" end="5">Say <span begin="2" end="3">hel<b>lo</b></span> &amp; <span begin="3" end="4">你&#x597D;</span>!</p>"#)).unwrap();
+    let line = &l.lines[0];
+    assert_eq!(line.text, "Say hello & 你好!");
+    assert_eq!(line.syllables.len(), 2);
+    assert_eq!(
+        &line.text[line.syllables[1].start_byte..line.syllables[1].end_byte],
+        "你好"
+    );
+    assert_eq!(line.highlight_at(2500), (4, 9, 0.5));
+    assert_eq!(line.highlight_at(1500), (0, 0, 0.0));
+}
+#[test]
+fn whitespace_between_words_survives_and_gaps_do_not_fill() {
+    let l=parse(&wrap(r#"<p begin="1" end="5"><span begin="1" end="2">Hello</span> <span begin="3" end="4">world</span></p>"#)).unwrap();
+    assert_eq!(l.lines[0].text, "Hello world");
+    assert_eq!(l.lines[0].highlight_at(2500), (5, 5, 0.0));
+    assert_eq!(l.lines[0].highlight_at(3500), (6, 11, 0.5));
+    assert_eq!(l.quality(), Quality::Word);
+}
+#[test]
+fn empty_elements_do_not_steal_following_text() {
+    let l = parse(&wrap(
+        r#"<p begin="1" end="5"><span begin="1" end="2"/>plain<br/>text</p>"#,
+    ))
+    .unwrap();
+    assert_eq!(l.lines[0].text, "plain\ntext");
+    assert!(l.lines[0].syllables.is_empty());
+}
+#[test]
+fn malformed_or_truncated_documents_are_rejected() {
+    for bad in [
+        "<tt><body>",
+        "<tt><body><p begin=\"1\" end=\"3\">text</body></tt>",
+        "<tt/><tt/>",
+    ] {
+        assert!(parse(bad).is_none());
+    }
+    assert!(parse(&wrap(r#"<p begin="oops" end="5">text</p>"#)).is_none());
+}
+#[test]
+fn line_timing_is_not_word_timing() {
+    let l = parse(&wrap(r#"<p begin="1" end="3">hello</p>"#)).unwrap();
+    assert_eq!(l.quality(), Quality::Line);
+    assert_eq!(l.lines[0].highlight_at(1500), (0, 5, 1.0));
+    assert!(l.active_lines(500).is_empty());
+}
+#[test]
+fn backing_vocals_are_separate_from_the_lead() {
+    let l=parse(&wrap(r#"<p begin="1" end="5">lead<span ttm:role="x-bg"><span begin="2" end="3">(echo)</span></span></p>"#)).unwrap();
+    assert_eq!(l.lines[0].text, "lead");
+    assert_eq!(l.lines[0].background[0].text, "(echo)");
+}
+#[test]
+fn translations_and_namespaced_elements() {
+    let xml = r#"<t:tt xmlns:t="http://www.w3.org/ns/ttml" xml:lang="en"><head><translation xml:lang="zh-Hans"><text for="L1">你<b>好</b></text></translation></head><t:body><t:p begin="1" end="2" itunes:key="L1">hello</t:p></t:body></t:tt>"#;
+    let l = parse(xml).unwrap();
+    assert_eq!(l.lines[0].translation.as_deref(), Some("你好"));
+    assert_eq!(l.lang, "en+zh-Hans");
+}
+#[test]
+fn times_and_invalid_times() {
+    assert_eq!(parse_time("1:19.1234"), Some(79123));
+    assert_eq!(parse_time("1:02:03.4"), Some(3723400));
+    assert_eq!(parse_time("2.5s"), Some(2500));
+    assert_eq!(parse_time("125ms"), Some(125));
+    for bad in [
+        "-1",
+        "NaN",
+        "1.xyz",
+        "1:60",
+        "-1:99",
+        "99999999999999999999",
+    ] {
+        assert_eq!(parse_time(bad), None);
+    }
+}

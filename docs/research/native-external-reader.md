@@ -1,6 +1,6 @@
 # 进程外读取现有 Player 模型
 
-当前默认路径是 `native.rs → native_memory.py → ReadProcessMemory`，使用 Python 标准库。旧 `native_bridge.py` / `native_player.js` 及一次性注入探针已删除，最后保留于提交 `3b44786`。应用不导入 Frida，不调用目标进程中的函数，不创建远程线程，也不写入目标进程。
+当前默认路径是 `playback/native::Client → 同一个 Rust exe 的内部 worker → ReadProcessMemory`，不再需要 Python。版本布局、只读权限、扫描预算和快照复核由 Rust 实现，见[架构](../architecture.md)和[重构验证](../validation/refactor.md)。旧 Python 读取器保留于提交 `a1837b5`；旧 `native_bridge.py` / `native_player.js` 及一次性注入探针最后保留于提交 `3b44786`。应用不导入 Frida，不调用目标进程中的函数，不创建远程线程，也不写入目标进程。
 
 此改动恢复原生身份和现有歌词的读取，避开此前崩溃涉及的注入与卸载流程。旧 Frida 崩溃的具体原因仍未查明；当前方案没有修复旧注入机制，而是从运行应用的路径中移除了它。
 
@@ -43,7 +43,7 @@ AdamId 存在 UTF8/UTF16 两种缓存形式。读取器仅复制已经存在的�
 
 worker 只拥有自身进程中的只读进程句柄。EOF 或 stop 关闭它；Rust 父进程保留原有有界退出等待。无需在播放器中卸载脚本或等待媒体线程回调。即使 helper 异常退出，也没有需要从 Apple Music 中移除的注入代码。
 
-验证实际启动了悬浮窗并发送正常 WM_CLOSE，之后悬浮窗与 Python helper 都已退出。Apple Music 与 Agent 保持原 PID、响应状态和暂停位置。进程/结构输出见 [external-reader.json](../validation/external-reader.json)、[正式 status](../validation/external-reader-status.jsonl)和[关闭记录](../validation/external-reader-overlay-close.json)。没有保存歌词正文、凭据或完整事件载荷。
+以下为迁移前 Python helper 的历史验证：实际启动了悬浮窗并发送正常 WM_CLOSE，之后悬浮窗与 Python helper 都已退出。Apple Music 与 Agent 保持原 PID、响应状态和暂停位置。进程/结构输出见 [external-reader.json](../validation/external-reader.json)、[正式 status](../validation/external-reader-status.jsonl)和[关闭记录](../validation/external-reader-overlay-close.json)。没有保存歌词正文、凭据或完整事件载荷。
 
 ## 已验证与尚未验证
 
