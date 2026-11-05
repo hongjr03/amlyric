@@ -218,7 +218,7 @@
     const baseY = anchorPosition.y + (isBottom() ? 64 : 0);
     for (const line of order(active)) {
       const node = nodes.get(line.id) || createNode(line);
-      const maxWidth = width - (line.role === "backing" ? 22 : 0);
+      const maxWidth = width;
       const fixedWidth = Math.min(maxWidth, measureWidth(line, maxWidth));
       node.group.style.width = `${fixedWidth}px`;
       node.translation.hidden =
@@ -237,10 +237,7 @@
         : reduced
           ? 1
           : ease((time - line.begin) / 0.24);
-      node.tx =
-        baseX +
-        (line.agent === "alternate" ? width - node.width : 0) +
-        (line.role === "backing" ? 16 : 0);
+      node.tx = baseX + (line.agent === "alternate" ? width - node.width : 0);
       node.ty = isBottom() ? baseY - distance - node.height : baseY + distance;
       node.ty += (isBottom() ? -1 : 1) * leave * 9;
       if (!node.initialized || snap || reduced) {
