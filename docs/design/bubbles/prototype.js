@@ -84,6 +84,8 @@
   const nodes = new Map();
   let anchor = "bl";
   let anchorPosition = { x: 0, y: 0 };
+  let coverSize = 64;
+  let targetCoverSize = 64;
   let time = 1.5;
   let playing = false;
   let lastFrame = performance.now();
@@ -209,13 +211,43 @@
         node.group.remove();
         nodes.delete(id);
       }
-    const width = laneWidth();
+    let width = laneWidth();
+    const ordered = order(active);
+    const primary = ordered.find((line) => line.role !== "backing");
+    const coverGap = 14;
+    targetCoverSize = 64;
+    // Reserve the square cover's actual width when a wrapped primary grows.
+    for (let pass = 0; pass < 4; pass++) {
+      if (primary) {
+        const node = nodes.get(primary.id) || createNode(primary);
+        node.group.style.width = `${measureWidth(primary, width)}px`;
+        targetCoverSize = node.bubble.offsetHeight;
+      }
+      const outerLeft = isRight()
+        ? anchorPosition.x + 64 - targetCoverSize
+        : anchorPosition.x;
+      const available = isRight()
+        ? outerLeft - coverGap - 14
+        : desktop.clientWidth - outerLeft - targetCoverSize - coverGap - 14;
+      const nextWidth = Math.min(width, Math.max(120, available));
+      if (nextWidth === width) break;
+      width = nextWidth;
+    }
+    if (primary) {
+      const node = nodes.get(primary.id);
+      node.group.style.width = `${measureWidth(primary, width)}px`;
+      targetCoverSize = node.bubble.offsetHeight;
+    }
+    if (snap || reduced) coverSize = targetCoverSize;
+    const coverLeft = isRight()
+      ? anchorPosition.x + 64 - targetCoverSize
+      : anchorPosition.x;
     let cursor = null;
     const baseX = isRight()
-      ? anchorPosition.x - 16 - width
-      : anchorPosition.x + 80;
+      ? coverLeft - coverGap - width
+      : coverLeft + targetCoverSize + coverGap;
     const baseline = anchorPosition.y + 64;
-    for (const line of order(active)) {
+    for (const [index, line] of ordered.entries()) {
       const node = nodes.get(line.id) || createNode(line);
       const maxWidth = width;
       const fixedWidth = Math.min(maxWidth, measureWidth(line, maxWidth));
@@ -256,9 +288,22 @@
       }
       // Let the outgoing shape finish fading before releasing its slot. This
       // keeps a still-visible main vocal from being crossed by its backing.
-      cursor = isBottom() ? slotY - 10 : slotY + node.height + 10;
+      const next = ordered[index + 1];
+      const related =
+        next &&
+        (next.parent === line.id ||
+          line.parent === next.id ||
+          (line.parent && line.parent === next.parent));
+      const gap = related ? 4 : 10;
+      cursor = isBottom() ? slotY - gap : slotY + node.height + gap;
     }
-    cover.style.transform = `translate(${anchorPosition.x}px, ${anchorPosition.y}px)`;
+    paintCover();
+  }
+  function paintCover() {
+    const x = isRight() ? anchorPosition.x + 64 - coverSize : anchorPosition.x;
+    const y = anchorPosition.y + 64 - coverSize;
+    cover.style.borderRadius = `${(14 * 64) / coverSize}px`;
+    cover.style.transform = `translate(${x}px, ${y}px) scale(${coverSize / 64})`;
   }
   const measured = new Map();
   function measureWidth(line, maxWidth) {
@@ -283,6 +328,8 @@
   function paint(dt) {
     layout(false);
     const response = reduced ? 1 : 1 - Math.exp(-dt * 20);
+    coverSize += (targetCoverSize - coverSize) * response;
+    paintCover();
     for (const node of nodes.values()) {
       node.x += (node.tx - node.x) * response;
       node.y += (node.ty - node.y) * response;

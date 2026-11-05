@@ -229,12 +229,13 @@ h1 {
   position: absolute;
   width: 64px;
   height: 64px;
-  border-radius: 16px;
+  border-radius: 14px;
   overflow: hidden;
   pointer-events: auto;
   cursor: grab;
   touch-action: none;
   box-shadow: 0 5px 16px #304f4226;
+  transform-origin: top left;
   will-change: transform;
 }
 .cover:active {
@@ -247,6 +248,8 @@ h1 {
   user-select: none;
 }
 .bubble-group {
+  --bubble-padding: 8px 14px;
+  --bubble-radius: 14px;
   position: absolute;
   top: 0;
   left: 0;
@@ -258,8 +261,10 @@ h1 {
   position: relative;
   width: max-content;
   max-width: 100%;
-  border-radius: 20px;
-  padding: 12px 19px;
+  min-height: 64px;
+  align-content: center;
+  border-radius: var(--bubble-radius);
+  padding: var(--bubble-padding);
   background: #263a35;
   color: #dce3dc;
   isolation: isolate;
@@ -292,12 +297,11 @@ h1 {
   background: linear-gradient(35deg, #142b2929, transparent);
 }
 .bubble-group[data-role="backing"] .bubble {
+  min-height: 0;
   font-size: 18px;
   line-height: 1.45;
   font-weight: 400;
   color: #c4d3cc;
-  padding: 10px 16px;
-  border-radius: 16px;
   background: #354b43;
 }
 .bubble-group[data-agent="alternate"] .bubble {
@@ -307,9 +311,9 @@ h1 {
   font-size: 14px;
   font-weight: 400;
   line-height: 1.55;
-  padding: 7px 13px;
-  margin-top: 5px;
-  border-radius: 13px;
+  padding: var(--bubble-padding);
+  margin-top: 4px;
+  border-radius: var(--bubble-radius);
   background: #3e514c;
   color: #c7d2c9;
   max-width: 100%;

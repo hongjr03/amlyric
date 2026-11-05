@@ -44,6 +44,8 @@ const path = require("node:path");
               : translation.getBoundingClientRect();
             const right = window.bubbleStudy.anchor.endsWith("r");
             return {
+              originalHeight: original.height,
+              originalTop: original.top - desktop.top,
               originalBottom: original.bottom - desktop.top,
               translationTop: tr ? tr.top - desktop.top : null,
               alignedToGroupEdge:
@@ -88,11 +90,21 @@ const path = require("node:path");
         const nearest = [...nodes].sort((a, b) =>
           bottom ? b.y - a.y : a.y - b.y,
         )[0];
-        const baseline =
-          document.getElementById("cover").getBoundingClientRect().bottom -
-          desktop.top;
+        const coverRect = document
+          .getElementById("cover")
+          .getBoundingClientRect();
+        const baseline = coverRect.bottom - desktop.top;
         return {
           baseline,
+          coverHeight: coverRect.height,
+          primaryHeightError:
+            nearest && nearest.role === "lead"
+              ? nearest.originalHeight - coverRect.height
+              : 0,
+          primaryTopError:
+            nearest && nearest.role === "lead"
+              ? nearest.originalTop - (coverRect.top - desktop.top)
+              : 0,
           originalBaselineError: nearest
             ? nearest.originalBottom - baseline
             : 0,
@@ -124,6 +136,8 @@ const path = require("node:path");
         report.overlaps.length ||
         report.bodyOverflow ||
         Math.abs(report.originalBaselineError) > 0.1 ||
+        Math.abs(report.primaryHeightError) > 0.1 ||
+        Math.abs(report.primaryTopError) > 0.1 ||
         !report.rootTranslationBelowBaseline ||
         !report.commonEdgeAligned
       )
