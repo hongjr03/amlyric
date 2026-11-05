@@ -1,0 +1,30 @@
+{
+  "overlay_pid": 42292,
+  "backdrop_pid": 42516,
+  "different_processes": true,
+  "shape_hit_tests": {
+    "cover": true,
+    "bubble": true,
+    "between_bubbles": true,
+    "transparent_corner": true
+  },
+  "real_blank_click_reached_backdrop": true,
+  "real_bubble_click_reached_overlay": true,
+  "group_move_delta": [
+    72,
+    -24
+  ],
+  "shape_after_move": {
+    "cover": true,
+    "bubble": true,
+    "between_bubbles": true,
+    "transparent_corner": true
+  },
+  "shape_after_removal": {
+    "removed_bubble_now_reaches_backdrop": true,
+    "remaining_bubble_still_hits_overlay": true
+  },
+  "foreground_unchanged": true,
+  "successful_region_owned_by_windows": true,
+  "playback_controls_sent": false
+}

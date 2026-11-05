@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>amlyric · 气泡动效研究</title>
+    <link rel="stylesheet" href="prototype.css" />
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">AMLYRIC / MOTION STUDY 01</p>
+          <h1>只留下正在唱的。</h1>
+          <p class="intro">
+            封面是固定的发声口。歌词出现、让位、结束，然后消失。
+          </p>
+        </div>
+        <span class="prototype-label">交互动效原型 · 合成歌词</span>
+      </header>
+      <section class="study" aria-label="气泡歌词动效研究">
+        <div class="toolbar">
+          <div class="anchor-picker" role="group" aria-label="封面位置">
+            <button type="button" data-anchor="tl" aria-pressed="false">
+              左上
+            </button>
+            <button type="button" data-anchor="tr" aria-pressed="false">
+              右上
+            </button>
+            <button type="button" data-anchor="bl" aria-pressed="true">
+              左下
+            </button>
+            <button type="button" data-anchor="br" aria-pressed="false">
+              右下
+            </button>
+          </div>
+          <div class="display-options">
+            <label
+              ><input id="translations" type="checkbox" checked /> 翻译</label
+            >
+            <label><input id="motion" type="checkbox" /> 减少动态</label>
+            <label class="speed-label" for="speed"
+              >速度
+              <select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+              </select></label
+            >
+          </div>
+        </div>
+        <div
+          id="desktop"
+          class="desktop"
+          data-anchor="bl"
+          aria-label="桌面示意，可以拖动封面移动整组气泡"
+        >
+          <div class="desktop-caption" aria-hidden="true">
+            <span>DESKTOP CANVAS</span
+            ><span id="direction-caption">向右展开 · 向上生长</span>
+          </div>
+          <div class="wallpaper" aria-hidden="true">
+            <div class="landscape landscape-far"></div>
+            <div class="landscape landscape-near"></div>
+            <div class="sun"></div>
+          </div>
+          <div class="desktop-note" aria-hidden="true">
+            <span>在场的声音，<br />有来处，也有去处。</span>
+          </div>
+          <div class="desktop-underlay" aria-hidden="true">
+            <span>桌面内容</span>
+            <div></div>
+            <div></div>
+          </div>
+          <div id="overlay" class="overlay">
+            <div
+              id="cover"
+              class="cover"
+              role="button"
+              tabindex="0"
+              aria-label="封面锚点，拖动或按方向键移动，松开后确定生长方向"
+            >
+              <img
+                src="cover.svg"
+                alt="合成专辑封面，暖红色日落与深绿山丘"
+                draggable="false"
+              />
+            </div>
+            <div id="bubbles" class="bubbles"></div>
+          </div>
+          <div class="desktop-bottom" aria-hidden="true">
+            <span>amlyric</span><span>拖动封面，可移动整组</span>
+          </div>
+        </div>
+        <div class="transport">
+          <div class="transport-top">
+            <button id="play" class="play" type="button" aria-label="播放演示">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path id="play-icon" d="m9 5 11 7-11 7z" /></svg
+              ><span id="play-label">播放</span></button
+            ><button id="restart" class="restart" type="button">重播</button
+            ><output id="time" for="seek">00.00 / 15.00</output
+            ><span id="event-caption" class="event-caption" aria-live="polite"
+              >等待开唱</span
+            >
+          </div>
+          <label class="sr-only" for="seek">演示进度</label
+          ><input
+            id="seek"
+            class="seek"
+            type="range"
+            min="0"
+            max="15"
+            step="0.01"
+            value="0"
+            aria-valuetext="0 秒"
+          />
+          <div class="moments" role="group" aria-label="跳到关键时刻">
+            <button data-time="1.5" type="button">
+              <span>01</span> 主唱与翻译</button
+            ><button data-time="3.5" type="button">
+              <span>02</span> 伴唱加入</button
+            ><button data-time="5.8" type="button">
+              <span>03</span> 三句共唱</button
+            ><button data-time="9.35" type="button">
+              <span>04</span> 只剩伴唱</button
+            ><button data-time="11.6" type="button">
+              <span>05</span> 长句换行</button
+            ><button data-time="14.5" type="button">
+              <span>06</span> 唱完即退场
+            </button>
+          </div>
+        </div>
+      </section>
+      <footer class="notes">
+        <p>
+          <span class="note-number">01 / 稳定</span>主唱 29
+          px。气泡出现后不变字号、不改换行；新声部只改变位置。
+        </p>
+        <p>
+          <span class="note-number">02 / 生命周期</span
+          >按各自时间进入、结束。退场淡出 180 ms，不保留历史歌词。
+        </p>
+        <p>
+          <span class="note-number">03 / 范围</span
+          >此页验证视觉与移动。模拟高亮不代表真实 TTML；浏览器空白穿透不代表
+          Windows 已验证。
+        </p>
+      </footer>
+    </main>
+    <script src="prototype.js" defer></script>
+  </body>
+</html>

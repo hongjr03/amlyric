@@ -1,0 +1,723 @@
+{
+  "errors": [],
+  "cases": [
+    {
+      "anchor": "tl",
+      "time": 1.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 61,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tl",
+      "time": 3.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 61,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 176,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tl",
+      "time": 5.8,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 291,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 406,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        },
+        {
+          "id": "third",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 61,
+          "w": 271,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "second",
+          "role": "lead",
+          "agent": "alternate",
+          "x": 324,
+          "y": 176,
+          "w": 184,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tl",
+      "time": 9.35,
+      "nodes": [
+        {
+          "id": "last-echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 61,
+          "w": 105,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tl",
+      "time": 11.6,
+      "nodes": [
+        {
+          "id": "long",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 61,
+          "w": 400,
+          "h": 166.40625,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tl",
+      "time": 14.5,
+      "nodes": [],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 1.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 61,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 3.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 61,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 176,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 5.8,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 291,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 406,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        },
+        {
+          "id": "third",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 61,
+          "w": 271,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "second",
+          "role": "lead",
+          "agent": "alternate",
+          "x": 1050,
+          "y": 176,
+          "w": 184,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 9.35,
+      "nodes": [
+        {
+          "id": "last-echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 61,
+          "w": 105,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 11.6,
+      "nodes": [
+        {
+          "id": "long",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 61,
+          "w": 400,
+          "h": 166.40625,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "tr",
+      "time": 14.5,
+      "nodes": [],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 1.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 494,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 3.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 494,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 438,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 5.8,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 264,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 208,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        },
+        {
+          "id": "third",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 494,
+          "w": 271,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "second",
+          "role": "lead",
+          "agent": "alternate",
+          "x": 324,
+          "y": 379,
+          "w": 184,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 9.35,
+      "nodes": [
+        {
+          "id": "last-echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 124,
+          "y": 553,
+          "w": 105,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 11.6,
+      "nodes": [
+        {
+          "id": "long",
+          "role": "lead",
+          "agent": "main",
+          "x": 108,
+          "y": 433,
+          "w": 400,
+          "h": 166.40625,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "bl",
+      "time": 14.5,
+      "nodes": [],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 1.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 494,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 3.5,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 494,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 438,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 5.8,
+      "nodes": [
+        {
+          "id": "first",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 264,
+          "w": 235,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 208,
+          "w": 159,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        },
+        {
+          "id": "third",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 494,
+          "w": 271,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        },
+        {
+          "id": "second",
+          "role": "lead",
+          "agent": "alternate",
+          "x": 1050,
+          "y": 379,
+          "w": 184,
+          "h": 104.703125,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 9.35,
+      "nodes": [
+        {
+          "id": "last-echo",
+          "role": "backing",
+          "agent": "main",
+          "x": 850,
+          "y": 553,
+          "w": 105,
+          "h": 46.09375,
+          "font": 18,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 11.6,
+      "nodes": [
+        {
+          "id": "long",
+          "role": "lead",
+          "agent": "main",
+          "x": 834,
+          "y": 433,
+          "w": 400,
+          "h": 166.40625,
+          "font": 29,
+          "inBounds": true
+        }
+      ],
+      "overlaps": [],
+      "bodyOverflow": false
+    },
+    {
+      "anchor": "br",
+      "time": 14.5,
+      "nodes": [],
+      "overlaps": [],
+      "bodyOverflow": false
+    }
+  ],
+  "lead_dimensions_stable": {
+    "before": {
+      "w": 212,
+      "h": 64,
+      "font": "29px"
+    },
+    "after": {
+      "w": 212,
+      "h": 64,
+      "font": "29px"
+    }
+  },
+  "motion_samples": [
+    {
+      "t": 2.95,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 2.996499999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.029699999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.079799999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.129599999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.1796999998569495,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.2297999998569487,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.2630999998569488,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.3130999998569486,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.362999999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.412999999856949,
+      "y": 734.09375,
+      "font": "29px"
+    },
+    {
+      "t": 3.462999999856949,
+      "y": 734.09375,
+      "font": "29px"
+    }
+  ],
+  "mobile": {
+    "bodyOverflow": false,
+    "items": [
+      {
+        "id": "third",
+        "inBounds": true
+      },
+      {
+        "id": "second",
+        "inBounds": true
+      },
+      {
+        "id": "first",
+        "inBounds": true
+      },
+      {
+        "id": "echo",
+        "inBounds": true
+      }
+    ]
+  },
+  "continuous_motion": {
+    "bl": {
+      "anchor": "bl",
+      "frames": 866,
+      "collision_frames_above_half_opacity": 0,
+      "max_visible_vertical_frame_step_px": 32.65399169921875,
+      "collision_examples": []
+    },
+    "tl": {
+      "anchor": "tl",
+      "frames": 866,
+      "collision_frames_above_half_opacity": 0,
+      "max_visible_vertical_frame_step_px": 32.65399169921875,
+      "collision_examples": []
+    },
+    "tr": {
+      "anchor": "tr",
+      "frames": 866,
+      "collision_frames_above_half_opacity": 0,
+      "max_visible_vertical_frame_step_px": 32.65399169921875,
+      "collision_examples": []
+    },
+    "br": {
+      "anchor": "br",
+      "frames": 866,
+      "collision_frames_above_half_opacity": 0,
+      "max_visible_vertical_frame_step_px": 32.65399169921875,
+      "collision_examples": []
+    }
+  },
+  "control_checks": {
+    "pause_freezes_time": true,
+    "range_selects_independent_backing": true,
+    "ended_bubbles_removed": true,
+    "whole_group_drag_delta": [
+      40,
+      -20
+    ]
+  }
+}
