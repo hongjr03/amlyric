@@ -118,16 +118,15 @@
   }
   function presetPosition() {
     const padX = 28;
-    const padY = 61;
     anchorPosition = {
       x: isRight() ? desktop.clientWidth - padX - 64 : padX,
-      y: isBottom() ? desktop.clientHeight - padY - 64 : padY,
+      y: isBottom() ? desktop.clientHeight - 100 - 64 : 100,
     };
   }
   function updateAnchorLabel() {
     desktop.dataset.anchor = anchor;
     $("direction-caption").textContent =
-      `向${isRight() ? "左" : "右"}展开 · 向${isBottom() ? "上" : "下"}生长`;
+      `封面底边为基准 · ${isRight() ? "右" : "左"}对齐 · 向${isBottom() ? "上" : "下"}生长`;
     document
       .querySelectorAll("[data-anchor]")
       .forEach((b) =>
@@ -211,11 +210,11 @@
         nodes.delete(id);
       }
     const width = laneWidth();
-    let distance = 0;
+    let cursor = null;
     const baseX = isRight()
       ? anchorPosition.x - 16 - width
       : anchorPosition.x + 80;
-    const baseY = anchorPosition.y + (isBottom() ? 64 : 0);
+    const baseline = anchorPosition.y + 64;
     for (const line of order(active)) {
       const node = nodes.get(line.id) || createNode(line);
       const maxWidth = width;
@@ -237,8 +236,16 @@
         : reduced
           ? 1
           : ease((time - line.begin) / 0.24);
-      node.tx = baseX + (line.agent === "alternate" ? width - node.width : 0);
-      node.ty = isBottom() ? baseY - distance - node.height : baseY + distance;
+      node.tx = baseX + (isRight() ? width - node.width : 0);
+      // Anchor the original bubble, not the original-plus-translation group.
+      // Translation always extends below the cover's bottom reference line.
+      node.ty =
+        cursor === null
+          ? baseline - node.bubble.offsetHeight
+          : isBottom()
+            ? cursor - node.height
+            : cursor;
+      const slotY = node.ty;
       node.ty += (isBottom() ? -1 : 1) * leave * 9;
       if (!node.initialized || snap || reduced) {
         node.x =
@@ -249,7 +256,7 @@
       }
       // Let the outgoing shape finish fading before releasing its slot. This
       // keeps a still-visible main vocal from being crossed by its backing.
-      distance += node.height + 10;
+      cursor = isBottom() ? slotY - 10 : slotY + node.height + 10;
     }
     cover.style.transform = `translate(${anchorPosition.x}px, ${anchorPosition.y}px)`;
   }

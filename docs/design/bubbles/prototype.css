@@ -301,7 +301,6 @@ h1 {
   background: #354b43;
 }
 .bubble-group[data-agent="alternate"] .bubble {
-  text-align: right;
   background: #344349;
 }
 .translation {
@@ -320,15 +319,13 @@ h1 {
   cursor: grab;
   touch-action: none;
 }
-.bubble-group[data-agent="alternate"] .translation {
+.desktop[data-anchor$="r"] .bubble,
+.desktop[data-anchor$="r"] .translation {
   margin-left: auto;
   text-align: right;
 }
 .bubble-group[data-role="backing"] .translation {
   font-size: 12px;
-}
-.bubble-group[data-agent="alternate"] .bubble {
-  margin-left: auto;
 }
 .word {
   color: #cbd6d0;

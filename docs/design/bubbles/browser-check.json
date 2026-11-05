@@ -2,15 +2,22 @@
   "errors": [],
   "cases": [
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 1.5,
       "nodes": [
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 61,
+          "y": 100,
           "w": 235,
           "h": 104.703125,
           "font": 29,
@@ -21,26 +28,36 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 3.5,
       "nodes": [
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 61,
+          "y": 100,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 261.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 176,
+          "y": 215,
           "w": 159,
           "h": 46.09375,
           "font": 18,
@@ -51,48 +68,64 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 5.8,
       "nodes": [
         {
+          "originalBottom": 394.015625,
+          "translationTop": 399.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 291,
+          "y": 330,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 491.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 406,
+          "y": 445,
           "w": 159,
           "h": 46.09375,
           "font": 18,
           "inBounds": true
         },
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "third",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 61,
+          "y": 100,
           "w": 271,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 279.015625,
+          "translationTop": 284.015625,
+          "alignedToGroupEdge": true,
           "id": "second",
           "role": "lead",
           "agent": "alternate",
-          "x": 324,
-          "y": 176,
+          "x": 108,
+          "y": 215,
           "w": 184,
           "h": 104.703125,
           "font": 29,
@@ -103,15 +136,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.09375,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 9.35,
       "nodes": [
         {
+          "originalBottom": 164.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "last-echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 61,
+          "y": 118,
           "w": 105,
           "h": 46.09375,
           "font": 18,
@@ -122,15 +162,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.03125,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 11.6,
       "nodes": [
         {
+          "originalBottom": 164.03125,
+          "translationTop": 169.03125,
+          "alignedToGroupEdge": true,
           "id": "long",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 61,
+          "y": 60,
           "w": 400,
           "h": 166.40625,
           "font": 29,
@@ -141,6 +188,10 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tl",
       "time": 14.5,
       "nodes": [],
@@ -148,15 +199,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 1.5,
       "nodes": [
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 61,
+          "x": 999,
+          "y": 100,
           "w": 235,
           "h": 104.703125,
           "font": 29,
@@ -167,26 +225,36 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 3.5,
       "nodes": [
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 61,
+          "x": 999,
+          "y": 100,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 261.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 176,
+          "x": 1075,
+          "y": 215,
           "w": 159,
           "h": 46.09375,
           "font": 18,
@@ -197,48 +265,64 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 5.8,
       "nodes": [
         {
+          "originalBottom": 394.015625,
+          "translationTop": 399.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 291,
+          "x": 999,
+          "y": 330,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 491.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 406,
+          "x": 1075,
+          "y": 445,
           "w": 159,
           "h": 46.09375,
           "font": 18,
           "inBounds": true
         },
         {
+          "originalBottom": 164.015625,
+          "translationTop": 169.015625,
+          "alignedToGroupEdge": true,
           "id": "third",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 61,
+          "x": 963,
+          "y": 100,
           "w": 271,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 279.015625,
+          "translationTop": 284.015625,
+          "alignedToGroupEdge": true,
           "id": "second",
           "role": "lead",
           "agent": "alternate",
           "x": 1050,
-          "y": 176,
+          "y": 215,
           "w": 184,
           "h": 104.703125,
           "font": 29,
@@ -249,15 +333,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.09375,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 9.35,
       "nodes": [
         {
+          "originalBottom": 164.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "last-echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 61,
+          "x": 1129,
+          "y": 118,
           "w": 105,
           "h": 46.09375,
           "font": 18,
@@ -268,15 +359,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0.03125,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 11.6,
       "nodes": [
         {
+          "originalBottom": 164.03125,
+          "translationTop": 169.03125,
+          "alignedToGroupEdge": true,
           "id": "long",
           "role": "lead",
           "agent": "main",
           "x": 834,
-          "y": 61,
+          "y": 60,
           "w": 400,
           "h": 166.40625,
           "font": 29,
@@ -287,6 +385,10 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 164,
+      "originalBaselineError": 0,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "tr",
       "time": 14.5,
       "nodes": [],
@@ -294,15 +396,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 1.5,
       "nodes": [
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 494,
+          "y": 496,
           "w": 235,
           "h": 104.703125,
           "font": 29,
@@ -313,26 +422,36 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 3.5,
       "nodes": [
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 494,
+          "y": 496,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 486.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 438,
+          "y": 440,
           "w": 159,
           "h": 46.09375,
           "font": 18,
@@ -343,48 +462,64 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 5.8,
       "nodes": [
         {
+          "originalBottom": 330.015625,
+          "translationTop": 335.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 264,
+          "y": 266,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 256.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 208,
+          "y": 210,
           "w": 159,
           "h": 46.09375,
           "font": 18,
           "inBounds": true
         },
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "third",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 494,
+          "y": 496,
           "w": 271,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 445.015625,
+          "translationTop": 450.015625,
+          "alignedToGroupEdge": true,
           "id": "second",
           "role": "lead",
           "agent": "alternate",
-          "x": 324,
-          "y": 379,
+          "x": 108,
+          "y": 381,
           "w": 184,
           "h": 104.703125,
           "font": 29,
@@ -395,15 +530,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.09375,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 9.35,
       "nodes": [
         {
+          "originalBottom": 560.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "last-echo",
           "role": "backing",
           "agent": "main",
           "x": 108,
-          "y": 553,
+          "y": 514,
           "w": 105,
           "h": 46.09375,
           "font": 18,
@@ -414,15 +556,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.03125,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 11.6,
       "nodes": [
         {
+          "originalBottom": 560.03125,
+          "translationTop": 565.03125,
+          "alignedToGroupEdge": true,
           "id": "long",
           "role": "lead",
           "agent": "main",
           "x": 108,
-          "y": 433,
+          "y": 456,
           "w": 400,
           "h": 166.40625,
           "font": 29,
@@ -433,6 +582,10 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "bl",
       "time": 14.5,
       "nodes": [],
@@ -440,15 +593,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 1.5,
       "nodes": [
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 494,
+          "x": 999,
+          "y": 496,
           "w": 235,
           "h": 104.703125,
           "font": 29,
@@ -459,26 +619,36 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 3.5,
       "nodes": [
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 494,
+          "x": 999,
+          "y": 496,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 486.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 438,
+          "x": 1075,
+          "y": 440,
           "w": 159,
           "h": 46.09375,
           "font": 18,
@@ -489,48 +659,64 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.015625,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 5.8,
       "nodes": [
         {
+          "originalBottom": 330.015625,
+          "translationTop": 335.015625,
+          "alignedToGroupEdge": true,
           "id": "first",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 264,
+          "x": 999,
+          "y": 266,
           "w": 235,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 256.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 208,
+          "x": 1075,
+          "y": 210,
           "w": 159,
           "h": 46.09375,
           "font": 18,
           "inBounds": true
         },
         {
+          "originalBottom": 560.015625,
+          "translationTop": 565.015625,
+          "alignedToGroupEdge": true,
           "id": "third",
           "role": "lead",
           "agent": "main",
-          "x": 834,
-          "y": 494,
+          "x": 963,
+          "y": 496,
           "w": 271,
           "h": 104.703125,
           "font": 29,
           "inBounds": true
         },
         {
+          "originalBottom": 445.015625,
+          "translationTop": 450.015625,
+          "alignedToGroupEdge": true,
           "id": "second",
           "role": "lead",
           "agent": "alternate",
           "x": 1050,
-          "y": 379,
+          "y": 381,
           "w": 184,
           "h": 104.703125,
           "font": 29,
@@ -541,15 +727,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.09375,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 9.35,
       "nodes": [
         {
+          "originalBottom": 560.09375,
+          "translationTop": null,
+          "alignedToGroupEdge": true,
           "id": "last-echo",
           "role": "backing",
           "agent": "main",
-          "x": 834,
-          "y": 553,
+          "x": 1129,
+          "y": 514,
           "w": 105,
           "h": 46.09375,
           "font": 18,
@@ -560,15 +753,22 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0.03125,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 11.6,
       "nodes": [
         {
+          "originalBottom": 560.03125,
+          "translationTop": 565.03125,
+          "alignedToGroupEdge": true,
           "id": "long",
           "role": "lead",
           "agent": "main",
           "x": 834,
-          "y": 433,
+          "y": 456,
           "w": 400,
           "h": 166.40625,
           "font": 29,
@@ -579,6 +779,10 @@
       "bodyOverflow": false
     },
     {
+      "baseline": 560,
+      "originalBaselineError": 0,
+      "rootTranslationBelowBaseline": true,
+      "commonEdgeAligned": true,
       "anchor": "br",
       "time": 14.5,
       "nodes": [],
@@ -601,62 +805,62 @@
   "motion_samples": [
     {
       "t": 2.95,
-      "y": 734.09375,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 2.994800000095368,
-      "y": 734.09375,
+      "t": 2.9956999999523166,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.0448000000953677,
-      "y": 734.09375,
+      "t": 3.0289999999523163,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.0781000000953673,
-      "y": 734.09375,
+      "t": 3.0789999999523165,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.1281000000953676,
-      "y": 734.09375,
+      "t": 3.1290999999523166,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.1781000000953674,
-      "y": 734.09375,
+      "t": 3.1790999999523164,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.2281000000953672,
-      "y": 734.09375,
+      "t": 3.2123999999523165,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.278100000095367,
-      "y": 734.09375,
+      "t": 3.262299999952316,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.3115000000953674,
-      "y": 734.09375,
+      "t": 3.312399999952316,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.3615000000953676,
-      "y": 734.09375,
+      "t": 3.362399999952316,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.4114000000953673,
-      "y": 734.09375,
+      "t": 3.4123999999523162,
+      "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.461400000095367,
-      "y": 734.09375,
+      "t": 3.4456999999523155,
+      "y": 736.09375,
       "font": "29px"
     }
   ],
@@ -700,7 +904,7 @@
       "anchor": "tr",
       "frames": 866,
       "collision_frames_above_half_opacity": 0,
-      "max_visible_vertical_frame_step_px": 32.65399169921875,
+      "max_visible_vertical_frame_step_px": 32.8179931640625,
       "collision_examples": []
     },
     "br": {
@@ -710,5 +914,10 @@
       "max_visible_vertical_frame_step_px": 32.65399169921875,
       "collision_examples": []
     }
+  },
+  "drag_to_right_check": {
+    "anchor": "br",
+    "rightEdgeSpread": 0,
+    "allTextRight": true
   }
 }

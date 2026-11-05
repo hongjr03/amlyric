@@ -35,7 +35,24 @@ const path = require("node:path");
         const nodes = [...document.querySelectorAll(".bubble-group")].map(
           (el) => {
             const r = el.getBoundingClientRect();
+            const original = el
+              .querySelector(".bubble")
+              .getBoundingClientRect();
+            const translation = el.querySelector(".translation");
+            const tr = translation.hidden
+              ? null
+              : translation.getBoundingClientRect();
+            const right = window.bubbleStudy.anchor.endsWith("r");
             return {
+              originalBottom: original.bottom - desktop.top,
+              translationTop: tr ? tr.top - desktop.top : null,
+              alignedToGroupEdge:
+                Math.abs(
+                  right ? original.right - r.right : original.left - r.left,
+                ) < 0.1 &&
+                (!tr ||
+                  Math.abs(right ? tr.right - r.right : tr.left - r.left) <
+                    0.1),
               id: el.dataset.id,
               role: el.dataset.role,
               agent: el.dataset.agent,
@@ -67,7 +84,33 @@ const path = require("node:path");
             )
               overlaps.push([a.id, b.id]);
           }
+        const bottom = window.bubbleStudy.anchor.startsWith("b");
+        const nearest = [...nodes].sort((a, b) =>
+          bottom ? b.y - a.y : a.y - b.y,
+        )[0];
+        const baseline =
+          document.getElementById("cover").getBoundingClientRect().bottom -
+          desktop.top;
         return {
+          baseline,
+          originalBaselineError: nearest
+            ? nearest.originalBottom - baseline
+            : 0,
+          rootTranslationBelowBaseline:
+            !nearest ||
+            nearest.translationTop === null ||
+            nearest.translationTop > baseline,
+          commonEdgeAligned:
+            nodes.every((n) => n.alignedToGroupEdge) &&
+            (nodes.length === 0 ||
+              nodes.every(
+                (n) =>
+                  Math.abs(
+                    window.bubbleStudy.anchor.endsWith("r")
+                      ? n.x + n.w - nodes[0].x - nodes[0].w
+                      : n.x - nodes[0].x,
+                  ) < 0.1,
+              )),
           anchor: window.bubbleStudy.anchor,
           time: window.bubbleStudy.time,
           nodes,
@@ -79,7 +122,10 @@ const path = require("node:path");
       if (
         report.nodes.some((n) => !n.inBounds) ||
         report.overlaps.length ||
-        report.bodyOverflow
+        report.bodyOverflow ||
+        Math.abs(report.originalBaselineError) > 0.1 ||
+        !report.rootTranslationBelowBaseline ||
+        !report.commonEdgeAligned
       )
         throw new Error(JSON.stringify(report));
       if (t === 5.8)
@@ -116,13 +162,11 @@ const path = require("node:path");
   const motion = [];
   for (let i = 0; i < 12; i++) {
     motion.push(
-      await page
-        .locator(".bubble-group[data-id=first]")
-        .evaluate((el) => ({
-          t: window.bubbleStudy.time,
-          y: el.getBoundingClientRect().y,
-          font: getComputedStyle(el.querySelector(".bubble")).fontSize,
-        })),
+      await page.locator(".bubble-group[data-id=first]").evaluate((el) => ({
+        t: window.bubbleStudy.time,
+        y: el.getBoundingClientRect().y,
+        font: getComputedStyle(el.querySelector(".bubble")).fontSize,
+      })),
     );
     await page.waitForTimeout(35);
   }
@@ -159,9 +203,6 @@ const path = require("node:path");
     .locator("#desktop")
     .screenshot({ path: path.join(__dirname, "preview-mobile.png") });
   const reportPath = require("node:path").join(__dirname, "browser-check.json");
-  const previous = fs.existsSync(reportPath)
-    ? JSON.parse(fs.readFileSync(reportPath))
-    : {};
   fs.writeFileSync(
     reportPath,
     JSON.stringify(
@@ -171,7 +212,7 @@ const path = require("node:path");
         lead_dimensions_stable: { before, after },
         motion_samples: motion,
         mobile,
-        continuous_motion: previous.continuous_motion || {},
+        continuous_motion: {},
       },
       null,
       2,
