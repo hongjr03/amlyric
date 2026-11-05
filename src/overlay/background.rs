@@ -102,10 +102,9 @@ impl Default for Background {
     }
 }
 impl Background {
-    pub fn paint(
+    pub fn update(
         &mut self,
         painter: &Painter,
-        rect: Rect,
         palette: [[f32; 3]; 4],
         level: f32,
         bands: Option<crate::audio::Bands>,
@@ -161,28 +160,55 @@ impl Background {
                     artwork::color(rgb.map(|v| (v / total).clamp(0.035, 0.30)));
             }
         }
-        let texture = match &mut self.texture {
-            Some(texture) => {
-                texture.set(image, egui::TextureOptions::LINEAR);
-                texture
+        match &mut self.texture {
+            Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+            None => {
+                self.texture = Some(painter.ctx().load_texture(
+                    "mesh-background",
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ));
             }
-            None => self.texture.insert(painter.ctx().load_texture(
-                "mesh-background",
-                image,
-                egui::TextureOptions::LINEAR,
-            )),
+        }
+    }
+    pub fn paint_surface(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        field: Rect,
+        opacity: f32,
+        subordinate: bool,
+    ) {
+        let Some(texture) = &self.texture else {
+            return;
         };
+        let uv = Rect::from_min_max(
+            Pos2::new(
+                (rect.left() - field.left()) / field.width().max(1.0),
+                (rect.top() - field.top()) / field.height().max(1.0),
+            ),
+            Pos2::new(
+                (rect.right() - field.left()) / field.width().max(1.0),
+                (rect.bottom() - field.top()) / field.height().max(1.0),
+            ),
+        );
+        let mut painter = painter.clone();
+        painter.multiply_opacity(opacity);
         painter.add(
             egui::epaint::RectShape::filled(
                 rect,
                 egui::CornerRadius::same(RADIUS as u8),
                 Color32::WHITE,
             )
-            .with_texture(
-                texture.id(),
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            ),
+            .with_texture(texture.id(), uv),
         );
+        if subordinate {
+            painter.rect_filled(
+                rect,
+                egui::CornerRadius::same(RADIUS as u8),
+                Color32::from_black_alpha(22),
+            );
+        }
     }
 }
 

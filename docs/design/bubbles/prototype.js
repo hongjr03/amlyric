@@ -84,8 +84,6 @@
   const nodes = new Map();
   let anchor = "bl";
   let anchorPosition = { x: 0, y: 0 };
-  let coverSize = 64;
-  let targetCoverSize = 64;
   let time = 1.5;
   let playing = false;
   let lastFrame = performance.now();
@@ -128,7 +126,7 @@
   function updateAnchorLabel() {
     desktop.dataset.anchor = anchor;
     $("direction-caption").textContent =
-      `封面底边为基准 · ${isRight() ? "右" : "左"}对齐 · 向${isBottom() ? "上" : "下"}生长`;
+      `封面${isBottom() ? "底" : "顶"}边为基准 · ${isRight() ? "右" : "左"}对齐 · 向${isBottom() ? "上" : "下"}生长`;
     document
       .querySelectorAll("[data-anchor]")
       .forEach((b) =>
@@ -211,42 +209,14 @@
         node.group.remove();
         nodes.delete(id);
       }
-    let width = laneWidth();
+    const width = laneWidth();
     const ordered = order(active);
-    const primary = ordered.find((line) => line.role !== "backing");
     const coverGap = 14;
-    targetCoverSize = 64;
-    // Reserve the square cover's actual width when a wrapped primary grows.
-    for (let pass = 0; pass < 4; pass++) {
-      if (primary) {
-        const node = nodes.get(primary.id) || createNode(primary);
-        node.group.style.width = `${measureWidth(primary, width)}px`;
-        targetCoverSize = node.bubble.offsetHeight;
-      }
-      const outerLeft = isRight()
-        ? anchorPosition.x + 64 - targetCoverSize
-        : anchorPosition.x;
-      const available = isRight()
-        ? outerLeft - coverGap - 14
-        : desktop.clientWidth - outerLeft - targetCoverSize - coverGap - 14;
-      const nextWidth = Math.min(width, Math.max(120, available));
-      if (nextWidth === width) break;
-      width = nextWidth;
-    }
-    if (primary) {
-      const node = nodes.get(primary.id);
-      node.group.style.width = `${measureWidth(primary, width)}px`;
-      targetCoverSize = node.bubble.offsetHeight;
-    }
-    if (snap || reduced) coverSize = targetCoverSize;
-    const coverLeft = isRight()
-      ? anchorPosition.x + 64 - targetCoverSize
-      : anchorPosition.x;
     let cursor = null;
     const baseX = isRight()
-      ? coverLeft - coverGap - width
-      : coverLeft + targetCoverSize + coverGap;
-    const baseline = anchorPosition.y + 64;
+      ? anchorPosition.x - coverGap - width
+      : anchorPosition.x + 64 + coverGap;
+    const baseline = anchorPosition.y + (isBottom() ? 64 : 0);
     for (const [index, line] of ordered.entries()) {
       const node = nodes.get(line.id) || createNode(line);
       const maxWidth = width;
@@ -269,11 +239,13 @@
           ? 1
           : ease((time - line.begin) / 0.24);
       node.tx = baseX + (isRight() ? width - node.width : 0);
-      // Anchor the original bubble, not the original-plus-translation group.
-      // Translation always extends below the cover's bottom reference line.
+      // Top placement anchors the original's top with translation above it;
+      // bottom placement anchors its bottom with translation below it.
       node.ty =
         cursor === null
-          ? baseline - node.bubble.offsetHeight
+          ? isBottom()
+            ? baseline - node.bubble.offsetHeight
+            : baseline - (node.group.getBoundingClientRect().height-node.bubble.getBoundingClientRect().height)
           : isBottom()
             ? cursor - node.height
             : cursor;
@@ -300,10 +272,7 @@
     paintCover();
   }
   function paintCover() {
-    const x = isRight() ? anchorPosition.x + 64 - coverSize : anchorPosition.x;
-    const y = anchorPosition.y + 64 - coverSize;
-    cover.style.borderRadius = `${(14 * 64) / coverSize}px`;
-    cover.style.transform = `translate(${x}px, ${y}px) scale(${coverSize / 64})`;
+    cover.style.transform = `translate(${anchorPosition.x}px, ${anchorPosition.y}px)`;
   }
   const measured = new Map();
   function measureWidth(line, maxWidth) {
@@ -328,8 +297,6 @@
   function paint(dt) {
     layout(false);
     const response = reduced ? 1 : 1 - Math.exp(-dt * 20);
-    coverSize += (targetCoverSize - coverSize) * response;
-    paintCover();
     for (const node of nodes.values()) {
       node.x += (node.tx - node.x) * response;
       node.y += (node.ty - node.y) * response;

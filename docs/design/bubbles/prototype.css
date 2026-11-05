@@ -323,6 +323,14 @@ h1 {
   cursor: grab;
   touch-action: none;
 }
+.desktop[data-anchor^="t"] .bubble-group {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.desktop[data-anchor^="t"] .translation {
+  margin-top: 0;
+  margin-bottom: 4px;
+}
 .desktop[data-anchor$="r"] .bubble,
 .desktop[data-anchor$="r"] .translation {
   margin-left: auto;

@@ -1,8 +1,8 @@
-//! Fixed user-sized overlay. Drag inside to move, drag an edge to resize.
+//! Nonactivating desktop bubbles anchored to the album cover.
 use super::{
     artwork::{self, Artwork},
     config::{self, Config},
-    layout::{self, COVER, GAP, PAD, Plan},
+    layout::{self, Direction, Placement, Plan, Role, Scene},
     window as win,
 };
 use crate::playback::{self, Phase, clock::PlaybackClock};
@@ -10,40 +10,16 @@ use egui::{Color32, Pos2, Rect, Sense, Vec2};
 use raw_window_handle::HasWindowHandle;
 use std::time::{Duration, Instant};
 
-fn resize_direction(rect: Rect, point: Pos2) -> Option<winit::window::ResizeDirection> {
-    use winit::window::ResizeDirection::*;
-    let edge = 9.0;
-    let left = point.x < rect.left() + edge;
-    let right = point.x > rect.right() - edge;
-    let top = point.y < rect.top() + edge;
-    let bottom = point.y > rect.bottom() - edge;
-    match (left, right, top, bottom) {
-        (true, _, true, _) => Some(NorthWest),
-        (_, true, true, _) => Some(NorthEast),
-        (true, _, _, true) => Some(SouthWest),
-        (_, true, _, true) => Some(SouthEast),
-        (true, _, _, _) => Some(West),
-        (_, true, _, _) => Some(East),
-        (_, _, true, _) => Some(North),
-        (_, _, _, true) => Some(South),
-        _ => None,
-    }
+struct Drag {
+    cursor: [i32; 2],
+    anchor: [i32; 2],
 }
-fn resize_cursor(direction: winit::window::ResizeDirection) -> egui::CursorIcon {
-    use winit::window::ResizeDirection::*;
-    match direction {
-        North | South => egui::CursorIcon::ResizeVertical,
-        West | East => egui::CursorIcon::ResizeHorizontal,
-        NorthWest | SouthEast => egui::CursorIcon::ResizeNwSe,
-        NorthEast | SouthWest => egui::CursorIcon::ResizeNeSw,
-    }
-}
-
 pub struct App {
     shared: playback::Shared,
     cfg: Config,
     placed: bool,
     saved: Instant,
+    save_config: bool,
     hwnd_done: bool,
     window_shape: win::WindowShape,
     clock: PlaybackClock,
@@ -53,14 +29,23 @@ pub struct App {
     cover_texture: Option<egui::TextureHandle>,
     background: super::background::Background,
     plan: Option<Plan>,
+    track_key: String,
+    desktop: Option<win::Desktop>,
+    anchor: Option<[i32; 2]>,
+    direction: Direction,
+    drag: Option<Drag>,
+    reduced: bool,
+    #[cfg(test)]
+    scene: Option<Scene>,
 }
 impl App {
     pub fn new(shared: playback::Shared, cfg: Config) -> Self {
         Self {
-            placed: cfg.pos.is_some(),
             shared,
             cfg,
+            placed: false,
             saved: Instant::now(),
+            save_config: true,
             hwnd_done: false,
             window_shape: win::WindowShape::default(),
             clock: PlaybackClock::new(),
@@ -70,6 +55,14 @@ impl App {
             cover_texture: None,
             background: super::background::Background::default(),
             plan: None,
+            track_key: String::new(),
+            desktop: None,
+            anchor: None,
+            direction: Direction::default(),
+            drag: None,
+            reduced: win::reduced_motion(),
+            #[cfg(test)]
+            scene: None,
         }
     }
 }
@@ -80,69 +73,109 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
-        if let Ok(handle) = frame.window_handle()
-            && let raw_window_handle::RawWindowHandle::Win32(w) = handle.as_raw()
+        let scale = ctx.pixels_per_point();
+        let hwnd = frame.window_handle().ok().and_then(|h| match h.as_raw() {
+            raw_window_handle::RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+            _ => None,
+        });
+        if let Some(hwnd) = hwnd {
+            win::enable_per_pixel_alpha(hwnd);
+        }
+        if !self.hwnd_done {
+            win::disable_window_shadow(frame);
+            self.hwnd_done = true;
+        }
+        let Some(window) = frame.winit_window() else {
+            return;
+        };
+        if self.anchor.is_none() {
+            let preferred = self.cfg.reference_anchor(scale);
+            let Some(desktop) = win::Desktop::at(preferred.or_else(win::pointer).unwrap_or([0, 0]))
+            else {
+                return;
+            };
+            self.desktop = Some(desktop);
+            self.anchor = Some(preferred.unwrap_or([
+                desktop.left + (48.0 * scale) as i32,
+                desktop.top + desktop.height as i32 - (164.0 * scale) as i32,
+            ]));
+        }
+        if let Some(drag) = &self.drag {
+            if let Some(cursor) = win::pointer() {
+                self.anchor = Some([
+                    drag.anchor[0] + cursor[0] - drag.cursor[0],
+                    drag.anchor[1] + cursor[1] - drag.cursor[1],
+                ]);
+            }
+            if !win::primary_down() {
+                self.drag = None;
+                win::release();
+                self.placed = false;
+            }
+        }
+        let anchor = self.anchor.unwrap();
+        let desktop = win::Desktop::at(anchor).unwrap_or(self.desktop.unwrap());
+        if self.desktop != Some(desktop) {
+            self.desktop = Some(desktop);
+            self.placed = false;
+        }
+        let outer = window.outer_position().ok();
+        let size = window.inner_size();
+        if outer.is_none_or(|p| p.x != desktop.left || p.y != desktop.top)
+            || size.width != desktop.width
+            || size.height != desktop.height
         {
-            win::enable_per_pixel_alpha(w.hwnd.get());
-            if let Some(window) = frame.winit_window() {
-                let size = window.outer_size();
+            desktop.place(window);
+            if let Some(hwnd) = hwnd {
                 self.window_shape.apply(
-                    w.hwnd.get(),
-                    [size.width, size.height],
-                    (super::background::RADIUS * ctx.pixels_per_point()).round() as u32,
+                    hwnd,
+                    &[Rect::from_min_size(Pos2::ZERO, Vec2::splat(layout::COVER))],
+                    scale,
+                    layout::RADIUS,
                 );
             }
-            if !self.hwnd_done {
-                win::disable_window_shadow(frame);
-                self.hwnd_done = true;
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+        let area = desktop.logical(scale);
+        let mut local = desktop.local(anchor, scale);
+        if self.drag.is_none() {
+            local.x = local
+                .x
+                .clamp(14.0, (area.width() - layout::COVER - 14.0).max(14.0));
+            local.y = local.y.clamp(
+                140.0_f32.min(area.height() * 0.3),
+                (area.height() - 150.0).max(140.0),
+            );
+            self.anchor = Some([
+                desktop.left + (local.x * scale).round() as i32,
+                desktop.top + (local.y * scale).round() as i32,
+            ]);
+            if !self.placed {
+                self.direction = Direction::at(local + Vec2::splat(layout::COVER * 0.5), area);
+                self.placed = true;
             }
         }
-        if !self.placed
-            && let Some(size) = ctx.input(|i| i.viewport().monitor_size)
+        let placement = Placement {
+            anchor: local,
+            direction: self.direction,
+        };
+        if self.save_config
+            && self.drag.is_none()
+            && self.saved.elapsed() > Duration::from_millis(500)
         {
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
-                (size.x - self.cfg.width) / 2.0,
-                (size.y - self.cfg.height - 100.0).max(0.0),
-            )));
-            self.placed = true;
-        }
-        let rect = ui.max_rect();
-        let painter = ui.painter().clone();
-        let hit = ui.interact(rect, ui.scope_id().with("window-drag"), Sense::DRAG);
-        if let Some(point) = hit.hover_pos()
-            && let Some(direction) = resize_direction(rect, point)
-        {
-            ctx.set_cursor_icon(resize_cursor(direction));
-        }
-        if hit.drag_started_by(egui::PointerButton::Primary)
-            && let Some(window) = frame.winit_window()
-        {
-            // Bypass egui's focus gate: this overlay must never activate.
-            let origin = ctx.input(|i| i.pointer.press_origin());
-            let result =
-                if let Some(direction) = origin.and_then(|point| resize_direction(rect, point)) {
-                    window.drag_resize_window(direction)
-                } else {
-                    window.drag_window()
-                };
-            if let Err(error) = result {
-                eprintln!("[amlyric] 无法移动或调整窗口: {error}");
-            }
-        }
-        if self.saved.elapsed() > Duration::from_millis(500) {
             self.saved = now;
-            let position = ctx.input(|i| i.viewport().outer_rect.map(|r| (r.left(), r.top())));
-            if self.cfg.pos != position
-                || (self.cfg.width - rect.width()).abs() > 0.5
-                || (self.cfg.height - rect.height()).abs() > 0.5
-            {
-                self.cfg.pos = position;
-                self.cfg.width = rect.width();
-                self.cfg.height = rect.height();
+            let anchor = self.anchor.map(|p| (p[0], p[1]));
+            if self.cfg.anchor != anchor {
+                self.cfg.anchor = anchor;
                 config::save(&self.cfg);
             }
         }
         let state = self.shared.lock().unwrap().clone();
+        if self.track_key != state.track_key {
+            self.track_key = state.track_key.clone();
+            self.plan = None;
+        }
         let snap = state.snap.as_ref();
         if let Some(snap) = snap {
             if self.last_sampled_at != Some(snap.sampled_at) {
@@ -172,13 +205,86 @@ impl eframe::App for App {
             .artwork
             .update(snap.and_then(|s| s.song_id.as_deref()), storefront)
         {
-            self.cover_texture = self.artwork.cover.as_ref().map(|cover| {
+            self.cover_texture = self.artwork.cover.as_ref().map(|c| {
                 ctx.load_texture(
                     "current-cover",
-                    cover.image.clone(),
+                    c.image.clone(),
                     egui::TextureOptions::LINEAR,
                 )
             });
+        }
+        let painter = ui.painter().clone();
+        // Reserve the fixed single-line cover; lyric arrivals never resize it.
+        let available = if self.direction.right {
+            local.x + layout::COVER
+        } else {
+            area.right() - local.x
+        };
+        let desired_width = self
+            .cfg
+            .bubble_width
+            .min((available - layout::COVER - layout::HORIZONTAL - 14.0).max(160.0));
+        let width = if self.drag.is_some() {
+            self.plan.as_ref().map_or(desired_width, Plan::width)
+        } else {
+            desired_width
+        };
+        if let Phase::Ready(lyrics) = &state.phase {
+            if self.plan.as_ref().is_none_or(|p| !p.same_lyrics(lyrics)) {
+                self.plan = Some(Plan::build(
+                    &painter,
+                    lyrics.clone(),
+                    width,
+                    self.direction.right,
+                ));
+            } else if let Some(plan) = &mut self.plan {
+                plan.configure(&painter, width, self.direction.right);
+            }
+        } else {
+            self.plan = None;
+        }
+        let mut scene = if let Some(plan) = &mut self.plan {
+            plan.update(&painter, ms, now, placement, self.reduced)
+        } else {
+            Scene {
+                cover: placement.cover(),
+                surfaces: Vec::new(),
+            }
+        };
+        let mut status = None;
+        if self.plan.is_none() {
+            let message = match state.phase {
+                Phase::NoPlayer => "等待 Apple Music",
+                Phase::SourceUnavailable => "无法读取播放信息",
+                Phase::Fetching => "正在获取歌词",
+                Phase::SessionExpired => "请运行 amlyric login 登录",
+                Phase::Error => "歌词暂时不可用，稍后重试",
+                Phase::NoLyrics => "本曲没有同步歌词",
+                Phase::Ready(_) => "",
+            };
+            let text = layout::shape(
+                &painter,
+                message,
+                16.0,
+                width - layout::HORIZONTAL * 2.0,
+                false,
+                false,
+                self.direction.right,
+            );
+            let bounds = text.rect.union(text.mesh_bounds);
+            let size = Vec2::new(bounds.width() + layout::HORIZONTAL * 2.0, layout::COVER);
+            let x = if self.direction.right {
+                scene.cover.left() - layout::HORIZONTAL - size.x
+            } else {
+                scene.cover.right() + layout::HORIZONTAL
+            };
+            let rect = Rect::from_min_size(Pos2::new(x, scene.cover.top()), size);
+            scene.surfaces.push(layout::Surface {
+                rect,
+                opacity: 1.0,
+                role: Role::Lead,
+            });
+            status = Some((text, rect));
         }
         let palette = self
             .artwork
@@ -186,17 +292,6 @@ impl eframe::App for App {
             .as_ref()
             .map(|c| c.palette)
             .unwrap_or(artwork::NEUTRAL);
-        if let Phase::Ready(lyrics) = &state.phase {
-            if self
-                .plan
-                .as_ref()
-                .is_none_or(|plan| !plan.matches(lyrics, rect.size(), ctx.pixels_per_point()))
-            {
-                self.plan = Some(Plan::build(&painter, lyrics.clone(), rect.size()));
-            }
-        } else {
-            self.plan = None;
-        }
         let audio = self.meter.levels();
         let activity = if playing {
             audio
@@ -206,65 +301,108 @@ impl eframe::App for App {
         } else {
             0.0
         };
-        self.background
-            .paint(&painter, rect, palette, activity, audio.spectrum, playing);
-        let cover = Rect::from_min_size(
-            Pos2::new(rect.left() + PAD, rect.center().y - COVER * 0.5),
-            Vec2::splat(COVER),
+        self.background.update(
+            &painter,
+            palette,
+            activity,
+            audio.spectrum,
+            playing && !self.reduced,
         );
+        let field = Rect::from_center_size(placement.anchor, Vec2::new(1200.0, 1000.0));
+        for surface in &scene.surfaces {
+            self.background.paint_surface(
+                &painter,
+                surface.rect,
+                field,
+                surface.opacity,
+                surface.role != Role::Lead,
+            );
+        }
         if let Some(texture) = &self.cover_texture {
             painter.add(
-                egui::epaint::RectShape::filled(cover, egui::CornerRadius::same(7), Color32::WHITE)
-                    .with_texture(
-                        texture.id(),
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    ),
+                egui::epaint::RectShape::filled(
+                    scene.cover,
+                    egui::CornerRadius::same(layout::RADIUS as u8),
+                    Color32::WHITE,
+                )
+                .with_texture(
+                    texture.id(),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                ),
             );
         } else {
             painter.rect_filled(
-                cover,
-                egui::CornerRadius::same(7),
-                Color32::from_rgb(45, 49, 55),
+                scene.cover,
+                egui::CornerRadius::same(layout::RADIUS as u8),
+                Color32::from_rgb(45, 60, 55),
             );
             painter.circle_stroke(
-                cover.center(),
-                18.0,
-                egui::Stroke::new(1.0, Color32::from_rgb(90, 95, 103)),
+                scene.cover.center(),
+                scene.cover.width() * 0.25,
+                egui::Stroke::new(1.0, Color32::from_rgb(110, 125, 117)),
             );
-            painter.circle_filled(cover.center(), 3.0, Color32::from_rgb(119, 125, 133));
         }
-        if let Some(plan) = &mut self.plan {
-            plan.draw(&painter, rect, ms);
+        if let Some(plan) = &self.plan {
+            plan.draw(&painter, ms, &scene);
+        }
+        if let Some((text, rect)) = status {
+            let bounds = text.rect.union(text.mesh_bounds);
+            let origin = rect.center() - bounds.size() * 0.5 - bounds.min.to_vec2();
+            painter.galley(origin, text, Color32::from_rgb(206, 217, 211));
+        }
+        let mut regions = vec![scene.cover];
+        regions.extend(
+            scene
+                .surfaces
+                .iter()
+                .filter(|s| s.opacity > 0.01)
+                .map(|s| s.rect),
+        );
+        if let Some(hwnd) = hwnd {
+            self.window_shape
+                .apply(hwnd, &regions, scale, layout::RADIUS);
+        }
+        for (i, rect) in regions.iter().enumerate() {
+            let hit = ui.interact(*rect, ui.scope_id().with(("bubble-drag", i)), Sense::DRAG);
+            if hit.hover_pos().is_some_and(|p| scene.hit(p)) {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            if hit.drag_started_by(egui::PointerButton::Primary)
+                && self.drag.is_none()
+                && let Some(cursor) = win::pointer()
+            {
+                self.drag = Some(Drag {
+                    cursor,
+                    anchor: self.anchor.unwrap(),
+                });
+                if let Some(hwnd) = hwnd {
+                    win::capture(hwnd);
+                }
+            }
+        }
+        #[cfg(test)]
+        {
+            self.scene = Some(scene.clone());
+        }
+        ctx.request_repaint_after(Duration::from_millis(if self.drag.is_some() || playing {
+            16
         } else {
-            let message = match &state.phase {
-                Phase::NoPlayer => "等待 Apple Music",
-                Phase::SourceUnavailable => "无法读取播放信息",
-                Phase::Fetching => "正在获取歌词",
-                Phase::SessionExpired => "请运行 amlyric login 登录",
-                Phase::Error => "歌词暂时不可用，稍后重试",
-                Phase::NoLyrics => "本曲没有同步歌词",
-                Phase::Ready(_) => "",
-            };
-            let area = Rect::from_min_max(
-                Pos2::new(cover.right() + GAP, rect.top() + PAD),
-                rect.max - Vec2::splat(PAD),
-            );
-            let text = layout::shape(&painter, message, 16.0, area.width(), false, false);
-            painter.galley(
-                area.center() - text.size() * 0.5,
-                text,
-                Color32::from_rgb(206, 211, 217),
-            );
-        }
-        ctx.request_repaint_after(Duration::from_millis(
-            if playing || self.artwork.cover.is_none() {
-                33
-            } else {
-                100
-            },
-        ));
+            33
+        }));
     }
 }
-
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.drag.is_some() {
+            win::release();
+        }
+        if self.save_config
+            && let Some(anchor) = self.anchor
+        {
+            self.cfg.anchor = Some((anchor[0], anchor[1]));
+            config::save(&self.cfg);
+        }
+    }
+}
 #[cfg(test)]
 mod tests;

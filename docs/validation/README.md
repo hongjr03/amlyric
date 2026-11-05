@@ -4,12 +4,13 @@ Current implementation and build instructions are in the root [README](../../REA
 
 | Area | Current evidence | Scope |
 |---|---|---|
+| Bubble UI / desktop input | [bubbles.md](bubbles.md), [bubbles-desktop.json](bubbles-desktop.json) | Four-corner baseline/height/alignment, independent timed bubbles, actual Rust region passthrough and nonactivating group drag |
 | Rust refactor / Python removal | [refactor.md](refactor.md), [refactor.json](refactor.json) | Module organization, deterministic model tests, actual worker without Python, live reads and desktop smoke checks |
-| Fixed viewport / vocal hierarchy | [fixed-layout.md](fixed-layout.md) | User geometry, independent horizontal tracks, 29px main voice, compressed spacing and smaller backing |
 | Process audio FFT | [spectrum.md](spectrum.md), [spectrum.json](spectrum.json) | RAM-only process capture, calibrated bands, short live observations; not device-switch/long-run acceptance |
 
 Older records remain available as evidence for the implementation at that time:
 
+- [Fixed viewport](fixed-layout.md): former user-sized rectangular window, compressed spacing and horizontal tracks; superseded by bubbles.
 - [External reader](external-reader.json), [status](external-reader-status.jsonl), [close](external-reader-overlay-close.json): previous Python helper, now migrated to Rust.
 - [Initial mesh overlay](mesh-overlay.md): older automatic-height/two-line behavior superseded by fixed layout.
 - [Desktop movement](desktop-drag.json), [corner pixels](desktop-corners.json): original native dragging and clipping fixes.

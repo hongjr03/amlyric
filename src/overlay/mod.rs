@@ -1,4 +1,4 @@
-//! User-sized overlay; presentation owns fonts, artwork and native window interaction.
+//! Cover-anchored lyric bubbles; presentation owns fonts, artwork and native input regions.
 mod app;
 mod artwork;
 mod background;
@@ -19,10 +19,9 @@ pub fn run() -> eframe::Result<()> {
         .with_transparent(true)
         .with_always_on_top()
         .with_taskbar(false)
-        .with_resizable(true)
-        .with_min_inner_size([420.0, 112.0])
+        .with_resizable(false)
         .with_active(false)
-        .with_inner_size([cfg.width, cfg.height]);
+        .with_inner_size([680.0, 220.0]);
     if let Some((x, y)) = cfg.pos {
         vp = vp.with_position([x, y]);
     }

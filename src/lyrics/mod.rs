@@ -82,8 +82,8 @@ impl Lyrics {
         }
     }
 
-    /// All simultaneous lead parts, and the preceding lead in instrumental gaps.
-    /// Background parts are selected separately, so they can outlive their parent.
+    /// Every currently singing lead/background, with independent lifetimes.
+    /// Instrumental gaps intentionally return no historical lyric.
     pub fn active_lines(&self, ms: i64) -> Vec<(&Line, bool)> {
         let mut out: Vec<_> = self
             .lines
@@ -109,14 +109,6 @@ impl Lyrics {
                 out.push((line, true));
             }
             background(line, ms, &mut out);
-        }
-        if out.is_empty()
-            && let Some(line) =
-                self.lines.iter().rev().find(|line| {
-                    !line.is_background && !line.text.is_empty() && line.begin_ms <= ms
-                })
-        {
-            out.push((line, false));
         }
         out
     }

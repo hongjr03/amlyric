@@ -6,141 +6,253 @@ fn context(run: impl FnOnce(&Painter)) {
     let mut out = ctx.run_ui(Default::default(), |ui| run.take().unwrap()(ui.painter()));
     out.textures_delta.clear();
 }
-#[test]
-fn short_text_anchors_left_or_right_never_center() {
-    let r = Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(500.0, 40.0));
-    assert_eq!(anchored_x(r, 70.0, false), 100.0);
-    assert_eq!(anchored_x(r, 70.0, true), 530.0);
+fn fixture() -> Arc<Lyrics> {
+    let mut lyrics=crate::lyrics::parse(r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="7">主唱<span ttm:role="x-bg" begin="2" end="9">伴唱</span></p><p begin="3" end="6" ttm:agent="b">另一主唱</p><p begin="11" end="14">沿着没有名字的街道把远处的灯光带回身旁</p></body></tt>"#).unwrap();
+    lyrics.lines[0].translation = Some("Translation follows the original".into());
+    Arc::new(lyrics)
 }
-#[test]
-fn line_only_pan_holds_ends_without_fabricating_word_time() {
-    let lyrics =
-        crate::lyrics::parse(r#"<tt><body><p begin="1" end="11">long line</p></body></tt>"#)
-            .unwrap();
-    let line = &lyrics.lines[0];
-    assert_eq!(timeline_progress(line, 1000), 0.0);
-    assert_eq!(timeline_progress(line, 11000), 1.0);
-    assert!((timeline_progress(line, 6000) - 0.5).abs() < 0.001);
-}
-#[test]
-fn distant_overlap_never_shrinks_normal_lead_and_translation() {
-    let mut lyrics=crate::lyrics::parse(r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="3">正常主唱</p><p begin="4" end="9">long lead</p><p begin="5" end="8" ttm:agent="b">overlap</p><p begin="6" end="7" ttm:role="x-bg">backing</p></body></tt>"#).unwrap();
-    for line in &mut lyrics.lines {
-        line.translation = Some("translated text".into());
+fn placement(right: bool, bottom: bool) -> Placement {
+    Placement {
+        anchor: Pos2::new(
+            if right { 850.0 } else { 40.0 },
+            if bottom { 700.0 } else { 150.0 },
+        ),
+        direction: Direction { right, bottom },
     }
-    context(|p| {
-        let mut plan = Plan::build(p, Arc::new(lyrics), Vec2::new(536.0, 112.0));
-        plan.prepare(p, 1000);
-        assert_eq!(plan.display.density, 0.0);
-        assert_eq!(plan.display.entries.len(), 1);
-        let original = plan.display.entries[0].original.size();
-        plan.prepare(p, 6500);
-        assert_eq!(plan.display.entries.len(), 3);
-        assert_eq!(plan.display.density, 1.0);
-        assert_eq!(plan.vertical_offset(6000), 0.0);
-        assert!(plan.vertical_offset(7000) > 0.0);
-        for e in &plan.display.entries {
-            if !plan.voices[e.index].background {
-                assert_eq!(e.original.job.sections[0].format.font_id.size, 29.0);
-            }
-            assert_eq!(e.original.rows.len(), 1);
-            assert!(!e.original.elided);
-        }
-        plan.prepare(p, 1000);
-        assert_eq!(plan.display.density, 0.0);
-        assert_eq!(plan.display.entries[0].original.size(), original);
-    });
 }
 #[test]
-fn backing_entering_never_changes_lead_font_or_dominates_it() {
-    let lyrics=crate::lyrics::parse(r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="10">主唱保持字号<span ttm:role="x-bg" begin="3" end="7">伴唱进入</span></p></body></tt>"#).unwrap();
+fn baseline_equal_height_and_common_edges_in_all_four_directions() {
     context(|p| {
-        let mut plan = Plan::build(p, Arc::new(lyrics), Vec2::new(536.0, 112.0));
-        for ms in [1000, 4000, 8000, 4000] {
-            plan.prepare(p, ms);
-            for entry in &plan.display.entries {
-                let font = entry.original.job.sections[0].format.font_id.size;
-                if plan.voices[entry.index].background {
-                    assert!(font <= 21.0);
+        for right in [false, true] {
+            for bottom in [false, true] {
+                let mut plan = Plan::build(p, fixture(), 400.0, right);
+                let now = Instant::now();
+                let scene = plan.update(p, 1000, now, placement(right, bottom), true);
+                let lead = &scene.surfaces[0];
+                let tr = &scene.surfaces[1];
+                assert_eq!(lead.role, Role::Lead);
+                assert_eq!(lead.rect.height(), scene.cover.height());
+                assert_eq!(lead.rect.top(), scene.cover.top());
+                assert_eq!(lead.rect.bottom(), scene.cover.bottom());
+                if bottom {
+                    assert_eq!(tr.rect.top() - lead.rect.bottom(), RELATED_GAP);
                 } else {
-                    assert_eq!(font, 29.0);
+                    assert_eq!(lead.rect.top() - tr.rect.bottom(), RELATED_GAP);
+                }
+                let edge = |r: Rect| if right { r.right() } else { r.left() };
+                assert!((edge(lead.rect) - edge(tr.rect)).abs() < 0.01);
+                let scene = plan.update(
+                    p,
+                    4000,
+                    now + Duration::from_millis(30),
+                    placement(right, bottom),
+                    true,
+                );
+                assert_eq!(
+                    scene
+                        .surfaces
+                        .iter()
+                        .filter(|s| s.role == Role::Lead)
+                        .count(),
+                    2
+                );
+                assert!(
+                    scene
+                        .surfaces
+                        .iter()
+                        .all(|s| (edge(s.rect) - edge(scene.surfaces[0].rect)).abs() < 0.01)
+                );
+                for (i, a) in scene.surfaces.iter().enumerate() {
+                    for b in scene.surfaces.iter().skip(i + 1) {
+                        assert!(!a.rect.intersects(b.rect));
+                    }
                 }
             }
-            assert!(plan.display.height <= 112.0 - plan.display.padding * 2.0 + 0.1);
         }
     });
 }
 #[test]
-fn many_current_voices_stay_separate_and_all_text_scrolls_to_the_end() {
-    let xml = format!(
-        "<tt><body><p begin=\"0\" end=\"10\">{}</p><p begin=\"1\" end=\"9\">second</p><p begin=\"2\" end=\"8\">third</p></body></tt>",
-        "long text ".repeat(40)
-    );
+fn accompaniment_never_resizes_main_text_and_can_outlive_its_parent() {
     context(|p| {
-        let mut plan = Plan::build(
-            p,
-            Arc::new(crate::lyrics::parse(&xml).unwrap()),
-            Vec2::new(420.0, 112.0),
-        );
-        plan.prepare(p, 4000);
-        assert_eq!(plan.display.entries.len(), 3);
-        assert!(plan.display.height <= 112.0 - plan.display.padding * 2.0 + 0.1);
-        let e = &plan.display.entries[0];
-        let v = &plan.voices[e.index];
-        assert_eq!(e.original.job.text, v.line.text);
-        let width = 304.0;
-        assert_eq!(offset(&v.line, &e.original, width, 0, true), 0.0);
-        assert!(
-            (offset(&v.line, &e.original, width, 10000, true) - (e.original.size().x - width))
-                .abs()
-                < 0.1
-        );
+        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let now = Instant::now();
+        plan.update(p, 1000, now, placement(false, true), true);
+        let original = plan.entries[&0].prepared.original.size;
+        for (step, ms) in [2500, 4000, 6500, 7500, 9500, 4000].into_iter().enumerate() {
+            let scene = plan.update(
+                p,
+                ms,
+                now + Duration::from_secs(step as u64 + 1),
+                placement(false, true),
+                true,
+            );
+            for (i, e) in &plan.entries {
+                if !plan.voices[*i].background {
+                    assert_eq!(
+                        e.prepared.original.galley.job.sections[0]
+                            .format
+                            .font_id
+                            .size,
+                        29.0
+                    );
+                }
+                if *i == 0 {
+                    assert_eq!(e.prepared.original.size, original);
+                }
+            }
+            if ms == 7500 {
+                assert_eq!(scene.surfaces.len(), 1);
+                assert_eq!(scene.surfaces[0].role, Role::Backing);
+            }
+            if ms == 9500 {
+                assert!(scene.surfaces.is_empty());
+            }
+        }
     });
 }
 #[test]
-fn word_scroll_holds_gaps_and_is_seek_deterministic() {
-    let xml = format!(
-        "<tt><body><p begin=\"0\" end=\"10\"><span begin=\"0\" end=\"2\">{}</span><span begin=\"5\" end=\"9\">{}</span></p></body></tt>",
-        "first words ".repeat(10),
-        "final words ".repeat(10)
-    );
+fn wrapped_original_stays_complete_above_fixed_single_line_cover_baseline() {
     context(|p| {
-        let mut plan = Plan::build(
-            p,
-            Arc::new(crate::lyrics::parse(&xml).unwrap()),
-            Vec2::new(680.0, 220.0),
-        );
-        plan.prepare(p, 1000);
-        let e = &plan.display.entries[0];
-        let v = &plan.voices[e.index];
-        let at = |ms| offset(&v.line, &e.original, 400.0, ms, true);
-        assert_eq!(at(0), 0.0);
-        assert_eq!(at(2500), at(4500));
-        assert!(at(8000) > at(1000));
-        let saved = at(1000);
-        let _ = at(9000);
-        assert_eq!(at(1000), saved);
-        assert!((at(9000) - (e.original.size().x - 400.0)).abs() < 0.1);
+        let mut plan = Plan::build(p, fixture(), 260.0, false);
+        let scene = plan.update(p, 12000, Instant::now(), placement(false, true), true);
+        let entry = plan.entries.values().next().unwrap();
+        let original = &entry.prepared.original;
+        assert!(original.galley.rows.len() > 1);
+        assert!(!original.galley.elided);
+        assert_eq!(original.galley.job.text, plan.voices[3].line.text);
+        assert_eq!(original.galley.job.sections[0].format.font_id.size, 29.0);
+        assert_eq!(scene.cover.size(), Vec2::splat(COVER));
+        assert!(original.size.y > COVER);
+        assert!(scene.surfaces[0].rect.top() < scene.cover.top());
+        assert_eq!(scene.surfaces[0].rect.bottom(), scene.cover.bottom());
     });
 }
 #[test]
-fn single_lead_translation_uses_full_font_in_short_window() {
-    let mut lyrics =
-        crate::lyrics::parse(r#"<tt><body><p begin="0" end="10">当前主唱</p></body></tt>"#)
-            .unwrap();
-    lyrics.lines[0].translation = Some("Current translation".into());
+fn reflow_is_continuous_and_retiring_entries_hold_their_slot_until_faded() {
     context(|p| {
-        let mut plan = Plan::build(p, Arc::new(lyrics), Vec2::new(536.0, 112.0));
-        plan.prepare(p, 1000);
-        assert_eq!(plan.display.entries.len(), 1);
-        assert_eq!(plan.display.density, 0.0);
+        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let start = Instant::now();
+        let place = placement(false, true);
+        plan.update(p, 2900, start, place, true);
+        let before = plan.entries[&0].position;
+        plan.update(p, 3020, start + Duration::from_millis(120), place, false);
+        let first = &plan.entries[&0];
+        assert_ne!(first.position, first.target);
+        assert!((first.position.y - before.y).abs() < (first.target.y - before.y).abs());
+        plan.update(p, 5990, start + Duration::from_millis(200), place, true);
+        plan.update(p, 6001, start + Duration::from_millis(220), place, false);
+        assert!(plan.entries.contains_key(&2));
+        plan.update(p, 6080, start + Duration::from_millis(300), place, false);
+        assert!(plan.entries[&2].opacity > 0.0 && plan.entries[&2].opacity < 1.0);
+        plan.update(p, 6200, start + Duration::from_millis(420), place, false);
+        assert!(!plan.entries.contains_key(&2));
+        let lead = &plan.entries[&0];
+        assert_ne!(lead.position, lead.target);
+    });
+}
+#[test]
+fn seeking_never_replays_expired_bubbles_and_the_gap_has_no_history() {
+    context(|p| {
+        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let now = Instant::now();
+        let place = placement(false, true);
+        plan.update(p, 4000, now, place, true);
+        assert_eq!(plan.entries.len(), 3);
+        let scene = plan.update(p, 10000, now + Duration::from_millis(16), place, false);
+        assert!(scene.surfaces.is_empty());
+        let scene = plan.update(p, 1000, now + Duration::from_millis(32), place, false);
+        assert_eq!(scene.surfaces.len(), 2);
+        assert!(scene.surfaces.iter().all(|s| s.opacity == 1.0));
+    });
+}
+#[test]
+fn rounded_hit_testing_excludes_corners_and_gaps() {
+    let cover = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::splat(64.0));
+    let bubble = Rect::from_min_size(Pos2::new(98.0, 20.0), Vec2::new(200.0, 64.0));
+    let scene = Scene {
+        cover,
+        surfaces: vec![Surface {
+            rect: bubble,
+            opacity: 1.0,
+            role: Role::Lead,
+        }],
+    };
+    assert!(scene.hit(cover.center()));
+    assert!(scene.hit(bubble.center()));
+    assert!(!scene.hit(Pos2::new(91.0, 50.0)));
+    assert!(!scene.hit(cover.min));
+}
+#[test]
+fn full_sequence_keeps_visible_bubbles_separate_in_every_corner() {
+    context(|p| {
+        for right in [false, true] {
+            for bottom in [false, true] {
+                let mut plan = Plan::build(p, fixture(), 400.0, right);
+                let start = Instant::now();
+                for frame in 0..900 {
+                    let elapsed = Duration::from_secs_f64(frame as f64 / 60.0);
+                    let scene = plan.update(
+                        p,
+                        elapsed.as_millis() as i64,
+                        start + elapsed,
+                        placement(right, bottom),
+                        false,
+                    );
+                    let visible: Vec<_> =
+                        scene.surfaces.iter().filter(|s| s.opacity > 0.5).collect();
+                    for (i, a) in visible.iter().enumerate() {
+                        for b in visible.iter().skip(i + 1) {
+                            assert!(
+                                !a.rect.intersects(b.rect),
+                                "collision at {frame}, {right}/{bottom}: {:?} {:?}",
+                                a,
+                                b
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+#[test]
+fn dragging_translates_every_active_bubble_without_rebuilding_or_resizing_it() {
+    context(|p| {
+        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let now = Instant::now();
+        let place = placement(false, true);
+        let before = plan.update(p, 4000, now, place, true);
+        let shifted = Placement {
+            anchor: place.anchor + Vec2::new(80.0, -40.0),
+            ..place
+        };
+        let after = plan.update(p, 4000, now + Duration::from_millis(16), shifted, false);
+        for (a, b) in before.surfaces.iter().zip(&after.surfaces) {
+            assert_eq!(a.rect.size(), b.rect.size());
+            assert!((b.rect.min - a.rect.min - Vec2::new(80.0, -40.0)).length() < 0.01);
+        }
+    });
+}
+#[test]
+fn wrapped_highlighting_uses_real_ttml_time_and_seek_is_deterministic() {
+    let lyrics=crate::lyrics::parse(r#"<tt><body><p begin="0" end="8"><span begin="0" end="3">穿过城市的灯火</span><span begin="5" end="8">慢慢走向远方</span></p></body></tt>"#).unwrap();
+    context(|p| {
+        let line = &lyrics.lines[0];
+        let g = shape(p, &line.text, 29.0, 150.0, false, true, false);
+        assert!(g.rows.len() > 1);
         assert_eq!(
-            plan.display.entries[0].original.job.sections[0]
-                .format
-                .font_id
-                .size,
-            29.0
+            highlight_rects(line, &g, 3500),
+            highlight_rects(line, &g, 4500)
         );
-        assert!(plan.display.height <= 72.0);
+        let early = highlight_rects(line, &g, 1000);
+        let late = highlight_rects(line, &g, 7000);
+        let area = |rs: Vec<Rect>| rs.iter().map(|r| r.width() * r.height()).sum::<f32>();
+        assert!(area(late) > area(early.clone()));
+        assert_eq!(early, highlight_rects(line, &g, 1000));
+        assert!(
+            line.syllables
+                .iter()
+                .all(|s| line.text.get(s.start_byte..s.end_byte) == Some(s.text.as_str()))
+        );
     });
 }

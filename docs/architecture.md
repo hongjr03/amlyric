@@ -8,7 +8,7 @@
 | `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency | `Client::start()`, `sample()`, `Observation`; internal worker entry |
 | `lyrics` | Timed lyric model, validation, active voices/highlighting, TTML parsing, v3 cache | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality` |
 | `apple` | DPAPI session, WebView login, authenticated catalog/token/lyric access | `session`, `login()`, `catalog` |
-| `overlay` | Window startup, presentation state, fixed viewport layout, artwork, background, fonts/config/native window handling | `run()` |
+| `overlay` | Window startup, presentation state, animated bubble layout, artwork, background, fonts/config/native window handling | `run()` |
 | `audio` | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT | `Meter`, `Levels`, `Bands` |
 | `cli` | Public command parsing, structure-only status/probe diagnostics | `run()` |
 | `paths` | Application data directory | `data_dir()` |
@@ -38,9 +38,11 @@ The internal worker protocol contains TTML in memory and pipes, never in command
 
 ## Presentation invariants
 
-User dimensions never change in response to playback. Current active parts own independent one-line tracks and translations. Main voice font stays at 29, secondary vocals remain smaller/dimmer, agent parity determines left/right anchoring, and genuine word ranges preserve original UTF-8 indices. Compression affects spacing first and subordinate fonts next. Extreme vertical overflow pans inside the viewport.
+Only active voices appear. Each original and translation has its own bubble; backing parts keep independent lifetimes and can outlive parents. Main voice font stays at 29, secondary vocals remain smaller/dimmer, and genuine word ranges preserve original UTF-8 indices. Text wraps at a stable width. The cover stays 64×64 logical pixels regardless of wrapping or vocal count. Single-line main originals are equally high. Top placement anchors the original's top to the cover's top, puts translation above it and grows downwards; bottom placement anchors the original's bottom to the cover's bottom, puts translation below it and grows upwards. A single side determines horizontal alignment for every voice, with agent identity retained for color rather than anchoring. Exiting bubbles hold their slot during a 180ms fade, then remaining bubbles approach their new positions continuously. Seeks clear expired presentation state; no instrumental-gap history is selected by the lyric model.
 
-Native cached position remains the timing source. FFT drives decoration only. No audio-derived timing correction, identity substitution or manual offset exists.
+The native canvas covers one monitor's working area, while its HWND region is the union of visible rounded bubbles and cover. Unused space passes input to other processes. `app` owns physical cover-anchor persistence and drag state; `layout` owns text preparation, active/retiring entries and geometry; `window` owns monitor coordinates, pointer capture and GDI region lifetimes. Dragging shifts every entry as a group, and release selects the horizontal alignment and growth direction. The old fixed dimensions and edge resizing have been superseded by this design.
+
+The native cached position remains the timing source. FFT drives decoration only. No audio-derived timing correction, identity substitution or manual offset exists.
 
 ## Project evidence
 

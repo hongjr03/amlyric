@@ -2,7 +2,7 @@
 
 Current behavior is described by the root [README](../README.md).
 
-- [Bubble motion study](design/bubbles/README.md): interactive proposal and Windows input-region experiment; separate from the current production UI.
+- [Bubble motion study](design/bubbles/README.md): interactive reference for the shipped bubble layout; [Rust integration evidence](validation/bubbles.md).
 - [Architecture](architecture.md): module ownership, data flow, worker and presentation invariants.
 - [Development](../CONTRIBUTING.md): automated and interactive checks, evidence conventions.
 - [Validation index](validation/README.md): current results and clearly labeled historical records.

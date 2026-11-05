@@ -48,6 +48,7 @@ const path = require("node:path");
               originalTop: original.top - desktop.top,
               originalBottom: original.bottom - desktop.top,
               translationTop: tr ? tr.top - desktop.top : null,
+              translationBottom: tr ? tr.bottom - desktop.top : null,
               alignedToGroupEdge:
                 Math.abs(
                   right ? original.right - r.right : original.left - r.left,
@@ -93,25 +94,26 @@ const path = require("node:path");
         const coverRect = document
           .getElementById("cover")
           .getBoundingClientRect();
-        const baseline = coverRect.bottom - desktop.top;
+        const baseline =
+          (bottom ? coverRect.bottom : coverRect.top) - desktop.top;
         return {
           baseline,
           coverHeight: coverRect.height,
-          primaryHeightError:
-            nearest && nearest.role === "lead"
-              ? nearest.originalHeight - coverRect.height
-              : 0,
-          primaryTopError:
-            nearest && nearest.role === "lead"
+          coverHeightError: coverRect.height - 64,
+          coverWidthError: coverRect.width - 64,
+          singleLineTopError:
+            nearest && nearest.role === "lead" && nearest.originalHeight <= 64.1
               ? nearest.originalTop - (coverRect.top - desktop.top)
               : 0,
           originalBaselineError: nearest
-            ? nearest.originalBottom - baseline
+            ? (bottom ? nearest.originalBottom : nearest.originalTop) - baseline
             : 0,
-          rootTranslationBelowBaseline:
+          rootTranslationOutsideBaseline:
             !nearest ||
             nearest.translationTop === null ||
-            nearest.translationTop > baseline,
+            (bottom
+              ? nearest.translationTop > baseline
+              : nearest.translationBottom < baseline),
           commonEdgeAligned:
             nodes.every((n) => n.alignedToGroupEdge) &&
             (nodes.length === 0 ||
@@ -136,9 +138,10 @@ const path = require("node:path");
         report.overlaps.length ||
         report.bodyOverflow ||
         Math.abs(report.originalBaselineError) > 0.1 ||
-        Math.abs(report.primaryHeightError) > 0.1 ||
-        Math.abs(report.primaryTopError) > 0.1 ||
-        !report.rootTranslationBelowBaseline ||
+        Math.abs(report.coverHeightError) > 0.1 ||
+        Math.abs(report.coverWidthError) > 0.1 ||
+        Math.abs(report.singleLineTopError) > 0.1 ||
+        !report.rootTranslationOutsideBaseline ||
         !report.commonEdgeAligned
       )
         throw new Error(JSON.stringify(report));

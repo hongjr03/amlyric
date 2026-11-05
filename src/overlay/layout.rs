@@ -1,15 +1,44 @@
-//! Fixed viewport, active vocal blocks and independent horizontal overflow.
+//! Active lyric bubbles, stable text geometry and continuous entrance/exit/reflow.
 use crate::lyrics::{Line, Lyrics};
 use egui::{Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Vec2};
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-pub const PAD: f32 = 20.0;
-pub const COVER: f32 = 56.0;
-pub const GAP: f32 = 20.0;
-const DIM: Color32 = Color32::from_rgb(196, 201, 207);
-const WHITE: Color32 = Color32::from_rgb(250, 250, 248);
-const SECOND: Color32 = Color32::from_rgb(226, 237, 249);
-const TRANSLATION: Color32 = Color32::from_rgb(206, 211, 217);
+pub const COVER: f32 = 64.0;
+pub const RADIUS: f32 = 14.0;
+pub const HORIZONTAL: f32 = 14.0;
+pub const VERTICAL: f32 = 8.0;
+pub const RELATED_GAP: f32 = 4.0;
+pub const GROUP_GAP: f32 = 10.0;
+const EXIT: Duration = Duration::from_millis(180);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Direction {
+    pub right: bool,
+    pub bottom: bool,
+}
+impl Direction {
+    pub fn at(point: Pos2, area: Rect) -> Self {
+        Self {
+            right: point.x > area.center().x,
+            bottom: point.y > area.center().y,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Placement {
+    /// Reference 64px cover's top-left. Its bottom and outer edge remain fixed.
+    pub anchor: Pos2,
+    pub direction: Direction,
+}
+impl Placement {
+    pub fn cover(self) -> Rect {
+        Rect::from_min_size(self.anchor, Vec2::splat(COVER))
+    }
+}
 
 pub fn shape(
     painter: &Painter,
@@ -18,17 +47,7 @@ pub fn shape(
     width: f32,
     hant: bool,
     bold: bool,
-) -> Arc<Galley> {
-    text_shape(painter, text, size, width, hant, bold, true)
-}
-fn text_shape(
-    painter: &Painter,
-    text: &str,
-    size: f32,
-    width: f32,
-    hant: bool,
-    bold: bool,
-    wrap: bool,
+    right: bool,
 ) -> Arc<Galley> {
     let family = match (bold, hant) {
         (true, true) => "amlyric-display-hant",
@@ -43,10 +62,18 @@ fn text_shape(
         width,
     );
     job.sections[0].format.line_height = Some(size * 1.4);
-    job.break_on_newline = wrap;
+    job.halign = if right {
+        egui::Align::RIGHT
+    } else {
+        egui::Align::LEFT
+    };
     painter.layout_job(job)
 }
-/// Byte ranges always refer to the untouched original text.
+fn text_bounds(g: &Galley) -> Rect {
+    g.rect.union(g.mesh_bounds)
+}
+
+/// Byte ranges are those of the original TTML text, including wrapped whitespace.
 pub fn highlight_rects(line: &Line, galley: &Galley, ms: i64) -> Vec<Rect> {
     let (start, end, progress) = line.highlight_at(ms);
     let start = line.text[..start].chars().count();
@@ -71,359 +98,489 @@ pub fn highlight_rects(line: &Line, galley: &Galley, ms: i64) -> Vec<Rect> {
         })
         .collect()
 }
-/// Display schedule for untimed words/translations; never a fabricated word clock.
-fn timeline_progress(line: &Line, ms: i64) -> f32 {
-    interval_progress(line.begin_ms, line.end_ms, ms)
-}
-fn interval_progress(begin: i64, end: i64, ms: i64) -> f32 {
-    let duration = (end - begin).max(1) as f32;
-    let hold = (duration * 0.12).min(900.0);
-    ((ms.saturating_sub(begin) as f32 - hold) / (duration - 2.0 * hold).max(1.0)).clamp(0.0, 1.0)
-}
-fn offset(line: &Line, galley: &Galley, width: f32, ms: i64, word_timed: bool) -> f32 {
-    let overflow = (galley.size().x - width).max(0.0);
-    if overflow == 0.0 {
-        return 0.0;
-    }
-    if word_timed && !line.syllables.is_empty() {
-        let cursor = highlight_rects(line, galley, ms)
-            .iter()
-            .map(|r| r.right())
-            .fold(0.0, f32::max);
-        (cursor - width * 0.68).clamp(0.0, overflow)
-    } else {
-        timeline_progress(line, ms) * overflow
-    }
-}
-fn anchored_x(area: Rect, text_width: f32, right: bool) -> f32 {
-    if right && text_width < area.width() {
-        area.right() - text_width
-    } else {
-        area.left()
-    }
-}
-fn condensed_text(
-    painter: &Painter,
-    text: &str,
-    size: f32,
-    hant: bool,
-    bold: bool,
-    leading: f32,
-) -> Arc<Galley> {
-    let g = text_shape(painter, text, size, f32::INFINITY, hant, bold, false);
-    let mut job = (*g.job).clone();
-    job.sections[0].format.line_height = Some(size * leading);
-    painter.layout_job(job)
-}
-fn text_bounds(g: &Galley) -> Rect {
-    g.rect.union(g.mesh_bounds)
-}
+
 struct Voice {
+    source: usize,
     line: Line,
     background: bool,
-    right: bool,
+    parent: Option<usize>,
+    alternate: bool,
+}
+struct Text {
+    galley: Arc<Galley>,
+    size: Vec2,
+}
+impl Text {
+    fn new(galley: Arc<Galley>, minimum: f32) -> Self {
+        let bounds = text_bounds(&galley);
+        let size = Vec2::new(
+            (bounds.width() + HORIZONTAL * 2.0).ceil(),
+            (bounds.height() + VERTICAL * 2.0).ceil().max(minimum),
+        );
+        Self { galley, size }
+    }
 }
 struct Prepared {
-    index: usize,
-    original: Arc<Galley>,
-    translation: Option<Arc<Galley>>,
-    gap: f32,
+    original: Text,
+    translation: Option<Text>,
+    size: Vec2,
 }
 impl Prepared {
-    fn height(&self) -> f32 {
-        text_bounds(&self.original).height()
-            + self
-                .translation
-                .as_ref()
-                .map_or(0.0, |tr| text_bounds(tr).height() + self.gap)
+    fn new(painter: &Painter, voice: &Voice, lyrics: &Lyrics, width: f32, right: bool) -> Self {
+        let mut langs = lyrics.lang.split('+');
+        let hant = langs.next().unwrap_or("").contains("Hant");
+        let tr_hant = langs.next().unwrap_or("").contains("Hant");
+        let original = Text::new(
+            shape(
+                painter,
+                &voice.line.text,
+                if voice.background { 18.0 } else { 29.0 },
+                width - 2.0 * HORIZONTAL,
+                hant,
+                !voice.background,
+                right,
+            ),
+            if voice.background { 0.0 } else { COVER },
+        );
+        let translation = voice
+            .line
+            .translation
+            .as_ref()
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                Text::new(
+                    shape(
+                        painter,
+                        s,
+                        if voice.background { 12.0 } else { 14.0 },
+                        width - 2.0 * HORIZONTAL,
+                        tr_hant,
+                        false,
+                        right,
+                    ),
+                    0.0,
+                )
+            });
+        let size = Vec2::new(
+            original
+                .size
+                .x
+                .max(translation.as_ref().map_or(0.0, |t| t.size.x)),
+            original.size.y + translation.as_ref().map_or(0.0, |t| t.size.y + RELATED_GAP),
+        );
+        Self {
+            original,
+            translation,
+            size,
+        }
     }
 }
-#[derive(Default)]
-struct Display {
-    active: Vec<usize>,
-    entries: Vec<Prepared>,
-    height: f32,
-    density: f32,
-    padding: f32,
-    lane_gap: f32,
-    top: f32,
+struct Entry {
+    prepared: Prepared,
+    position: Pos2,
+    target: Pos2,
+    appeared: Instant,
+    retired: Option<Instant>,
+    opacity: f32,
 }
+#[derive(Clone, Copy, Debug)]
+pub struct Surface {
+    pub rect: Rect,
+    pub opacity: f32,
+    pub role: Role,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Lead,
+    Backing,
+    Translation,
+}
+#[derive(Clone)]
+pub struct Scene {
+    pub cover: Rect,
+    pub surfaces: Vec<Surface>,
+}
+impl Scene {
+    pub fn hit(&self, point: Pos2) -> bool {
+        rounded_contains(self.cover, point)
+            || self
+                .surfaces
+                .iter()
+                .any(|s| s.opacity > 0.01 && rounded_contains(s.rect, point))
+    }
+}
+fn rounded_contains(rect: Rect, point: Pos2) -> bool {
+    if !rect.contains(point) {
+        return false;
+    }
+    let r = RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let center = Pos2::new(
+        point.x.clamp(rect.left() + r, rect.right() - r),
+        point.y.clamp(rect.top() + r, rect.bottom() - r),
+    );
+    point.distance_sq(center) <= r * r
+}
+
 pub struct Plan {
     lyrics: Arc<Lyrics>,
-    size: Vec2,
-    pixels_per_point: f32,
     voices: Vec<Voice>,
-    lookup: HashMap<usize, usize>,
-    display: Display,
+    entries: BTreeMap<usize, Entry>,
+    width: f32,
+    right: bool,
+    ppp: f32,
+    last_ms: Option<i64>,
     frame_at: Instant,
+    last_anchor: Option<Pos2>,
+}
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 impl Plan {
-    pub fn matches(&self, lyrics: &Arc<Lyrics>, size: Vec2, ppp: f32) -> bool {
-        Arc::ptr_eq(&self.lyrics, lyrics) && self.size == size && self.pixels_per_point == ppp
+    pub fn same_lyrics(&self, lyrics: &Arc<Lyrics>) -> bool {
+        Arc::ptr_eq(&self.lyrics, lyrics)
     }
-    pub fn build(painter: &Painter, lyrics: Arc<Lyrics>, size: Vec2) -> Self {
-        fn collect<'a>(lines: &'a [Line], bg: bool, out: &mut Vec<(&'a Line, bool)>) {
-            for line in lines {
-                if !line.text.is_empty() {
-                    out.push((line, bg || line.is_background));
-                }
-                collect(&line.background, true, out);
-            }
-        }
-        let mut flat = Vec::new();
-        collect(&lyrics.lines, false, &mut flat);
-        let lookup = flat
-            .iter()
-            .enumerate()
-            .map(|(i, (line, _))| (*line as *const Line as usize, i))
-            .collect();
-        let voices = flat
-            .into_iter()
-            .map(|(line, bg)| Voice {
-                line: line.clone(),
-                background: bg,
-                right: !lyrics.agent_lane(line).is_multiple_of(2),
-            })
-            .collect();
-        Self {
-            lyrics,
-            size,
-            pixels_per_point: painter.ctx().pixels_per_point(),
-            voices,
-            lookup,
-            display: Display::default(),
-            frame_at: Instant::now(),
-        }
+    pub fn width(&self) -> f32 {
+        self.width
     }
-    fn active(&self, ms: i64) -> Vec<usize> {
-        let mut active: Vec<_> = self
-            .lyrics
-            .active_lines(ms)
-            .iter()
-            .filter_map(|(line, _)| self.lookup.get(&(*line as *const Line as usize)).copied())
-            .collect();
-        active.sort_by_key(|i| {
-            let v = &self.voices[*i];
-            (v.background, v.line.begin_ms, v.right)
-        });
-        active
-    }
-    fn prepare(&mut self, painter: &Painter, ms: i64) {
-        let active = self.active(ms);
-        if active == self.display.active {
+    pub fn configure(&mut self, painter: &Painter, width: f32, right: bool) {
+        if self.width == width
+            && self.right == right
+            && self.ppp == painter.ctx().pixels_per_point()
+        {
             return;
         }
-        let mut padding = PAD;
-        let hant = self
-            .lyrics
-            .lang
-            .split('+')
-            .next()
-            .unwrap_or("")
-            .contains("Hant");
-        let tr_hant = self
-            .lyrics
-            .lang
-            .split('+')
-            .nth(1)
-            .unwrap_or("")
-            .contains("Hant");
-        let mut density = 0.0;
-        let mut entries = Vec::new();
-        let mut height = 0.0;
-        let mut lane_gap = 10.0;
-        // Lead font is invariant. Crowding compresses leading/spacing before
-        // reducing subordinate text; future overlaps reserve no space.
-        for step in 0..=20 {
-            density = step as f32 / 20.0;
-            let spacing = (density * 2.0).min(1.0);
-            let auxiliary = (density * 2.0 - 1.0).max(0.0);
-            let leading = 1.4 - 0.4 * spacing;
-            padding = PAD - 17.0 * spacing;
-            lane_gap = 10.0 - 9.5 * spacing;
-            entries = active
-                .iter()
-                .map(|i| {
-                    let v = &self.voices[*i];
-                    Prepared {
-                        index: *i,
-                        original: condensed_text(
-                            painter,
-                            &v.line.text,
-                            if v.background {
-                                21.0 - 9.0 * auxiliary
-                            } else {
-                                29.0
-                            },
-                            hant,
-                            !v.background,
-                            leading,
-                        ),
-                        translation: v.line.translation.as_ref().filter(|s| !s.is_empty()).map(
-                            |s| {
-                                condensed_text(
-                                    painter,
-                                    s,
-                                    if v.background {
-                                        13.0 - 4.0 * auxiliary
-                                    } else {
-                                        15.0 - 4.0 * auxiliary
-                                    },
-                                    tr_hant,
-                                    false,
-                                    leading,
-                                )
-                            },
-                        ),
-                        gap: 4.0 - 3.5 * spacing,
-                    }
-                })
-                .collect();
-            height = entries.iter().map(Prepared::height).sum::<f32>()
-                + entries.len().saturating_sub(1) as f32 * lane_gap;
-            if height <= self.size.y - padding * 2.0 + 0.1 {
-                break;
+        self.width = width;
+        self.right = right;
+        self.ppp = painter.ctx().pixels_per_point();
+        for (i, entry) in &mut self.entries {
+            entry.prepared = Prepared::new(painter, &self.voices[*i], &self.lyrics, width, right);
+        }
+    }
+    pub fn build(painter: &Painter, lyrics: Arc<Lyrics>, width: f32, right: bool) -> Self {
+        fn collect(
+            lines: &[Line],
+            parent: Option<usize>,
+            bg: bool,
+            lyrics: &Lyrics,
+            out: &mut Vec<Voice>,
+        ) {
+            for line in lines {
+                let background = bg || line.is_background;
+                let index = out.len();
+                out.push(Voice {
+                    source: line as *const Line as usize,
+                    line: line.clone(),
+                    background,
+                    parent,
+                    alternate: !lyrics.agent_lane(line).is_multiple_of(2),
+                });
+                collect(
+                    &line.background,
+                    if background { parent } else { Some(index) },
+                    true,
+                    lyrics,
+                    out,
+                );
             }
         }
-        let available = (self.size.y - padding * 2.0).max(1.0);
-        let old_top = self.display.top.clamp(0.0, (available - height).max(0.0));
-        let first = self.display.entries.is_empty();
-        self.display = Display {
-            active,
-            entries,
-            height,
-            density,
-            padding,
-            lane_gap,
-            top: if first {
-                ((available - height) * 0.5).max(0.0)
-            } else {
-                old_top
-            },
-        };
+        let mut voices = Vec::new();
+        collect(&lyrics.lines, None, false, &lyrics, &mut voices);
+        Self {
+            lyrics,
+            voices,
+            entries: BTreeMap::new(),
+            width,
+            right,
+            ppp: painter.ctx().pixels_per_point(),
+            last_ms: None,
+            frame_at: Instant::now(),
+            last_anchor: None,
+        }
     }
-    fn vertical_offset(&self, ms: i64) -> f32 {
-        let overflow = (self.display.height - (self.size.y - self.display.padding * 2.0)).max(0.0);
-        let begin = self
-            .display
-            .active
-            .iter()
-            .map(|i| self.voices[*i].line.begin_ms)
-            .max()
-            .unwrap_or(0);
-        let end = self
-            .display
-            .active
-            .iter()
-            .map(|i| self.voices[*i].line.end_ms)
-            .min()
-            .unwrap_or(0);
-        overflow * interval_progress(begin, end, ms)
+    fn order(&self) -> Vec<usize> {
+        let mut leads: Vec<_> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|i| !self.voices[*i].background)
+            .collect();
+        leads.sort_by_key(|i| std::cmp::Reverse((self.voices[*i].line.begin_ms, *i)));
+        let mut ordered = Vec::new();
+        for lead in leads {
+            ordered.push(lead);
+            ordered.extend(
+                self.entries
+                    .keys()
+                    .copied()
+                    .filter(|i| self.voices[*i].parent == Some(lead)),
+            );
+        }
+        for i in self.entries.keys() {
+            if !ordered.contains(i) {
+                ordered.push(*i);
+            }
+        }
+        ordered
     }
     pub fn activity(&self, ms: i64) -> f32 {
-        self.active(ms)
+        self.voices
             .iter()
-            .map(|i| {
-                let v = &self.voices[*i];
-                let pulse = v
-                    .line
-                    .syllables
-                    .iter()
-                    .find(|s| s.begin_ms <= ms && ms < s.end_ms)
-                    .map(|s| {
-                        let p = (ms - s.begin_ms) as f32 / (s.end_ms - s.begin_ms) as f32;
-                        (std::f32::consts::PI * p).sin()
-                    })
-                    .unwrap_or(if ms < v.line.end_ms { 0.3 } else { 0.0 });
-                pulse * if v.background { 0.25 } else { 0.7 }
-            })
+            .filter(|v| v.line.begin_ms <= ms && ms < v.line.end_ms)
+            .map(|v| if v.background { 0.12 } else { 0.3 })
             .sum::<f32>()
             .min(1.0)
     }
-    pub fn draw(&mut self, painter: &Painter, rect: Rect, ms: i64) {
-        self.prepare(painter, ms);
-        debug_assert!((0.0..=1.0).contains(&self.display.density));
-        let now = Instant::now();
+    pub fn update(
+        &mut self,
+        painter: &Painter,
+        ms: i64,
+        now: Instant,
+        placement: Placement,
+        reduced: bool,
+    ) -> Scene {
+        if let Some(previous) = self.last_anchor {
+            let delta = placement.anchor - previous;
+            for entry in self.entries.values_mut() {
+                entry.position += delta;
+                entry.target += delta;
+            }
+        }
+        self.last_anchor = Some(placement.anchor);
         let dt = now
             .saturating_duration_since(self.frame_at)
             .as_secs_f32()
             .min(0.1);
         self.frame_at = now;
-        let target =
-            ((self.size.y - self.display.padding * 2.0 - self.display.height) * 0.5).max(0.0);
-        self.display.top += (target - self.display.top) * (1.0 - (-dt * 15.0).exp());
-        if (target - self.display.top).abs() > 0.1 {
-            painter.ctx().request_repaint();
+        let seek = self
+            .last_ms
+            .is_some_and(|last| ms < last - 100 || (ms - last) as f32 > dt * 1000.0 + 500.0);
+        self.last_ms = Some(ms);
+        if seek {
+            self.entries.clear();
         }
-        let area = Rect::from_min_max(
-            Pos2::new(
-                rect.left() + PAD + COVER + GAP,
-                rect.top() + self.display.padding,
-            ),
-            Pos2::new(rect.right() - PAD, rect.bottom() - self.display.padding),
-        );
-        let painter = painter.with_clip_rect(area.intersect(painter.clip_rect()));
-        let mut y = area.top() + self.display.top - self.vertical_offset(ms);
-        for prepared in &self.display.entries {
-            let voice = &self.voices[prepared.index];
-            let (left, width) = (area.left(), area.width());
-            let lane = Rect::from_min_size(
-                Pos2::new(left, y),
-                Vec2::new(width, text_bounds(&prepared.original).height()),
-            );
-            draw_text(&painter, &prepared.original, lane, voice, ms, true);
-            if let Some(tr) = &prepared.translation {
-                let lane = Rect::from_min_size(
-                    Pos2::new(left, lane.bottom() + prepared.gap),
-                    Vec2::new(width, text_bounds(tr).height()),
-                );
-                draw_text(&painter, tr, lane, voice, ms, false);
+        let active: HashSet<_> = self
+            .lyrics
+            .active_lines(ms)
+            .into_iter()
+            .map(|(line, _)| line as *const Line as usize)
+            .collect();
+        for (i, voice) in self.voices.iter().enumerate() {
+            if !voice.line.text.is_empty() && active.contains(&voice.source) {
+                self.entries.entry(i).or_insert_with(|| Entry {
+                    prepared: Prepared::new(painter, voice, &self.lyrics, self.width, self.right),
+                    position: Pos2::ZERO,
+                    target: Pos2::ZERO,
+                    appeared: if seek || reduced {
+                        now - Duration::from_secs(1)
+                    } else {
+                        now
+                    },
+                    retired: None,
+                    opacity: 0.0,
+                });
+                self.entries.get_mut(&i).unwrap().retired = None;
+            } else if let Some(entry) = self.entries.get_mut(&i) {
+                entry.retired.get_or_insert(now);
             }
-            y += prepared.height() + self.display.lane_gap;
+        }
+        self.entries.retain(|_, e| {
+            e.retired
+                .is_none_or(|at| !reduced && now.saturating_duration_since(at) < EXIT)
+        });
+        let ordered = self.order();
+        let response = if seek || reduced {
+            1.0
+        } else {
+            1.0 - (-dt * 20.0).exp()
+        };
+        let target_rect = placement.cover();
+        let edge = if self.right {
+            target_rect.left() - HORIZONTAL
+        } else {
+            target_rect.right() + HORIZONTAL
+        };
+        let baseline = placement.anchor.y
+            + if placement.direction.bottom {
+                COVER
+            } else {
+                0.0
+            };
+        let mut cursor = None;
+        let mut surfaces = Vec::new();
+        for (slot, i) in ordered.iter().enumerate() {
+            let entry = self.entries.get_mut(i).unwrap();
+            let size = entry.prepared.size;
+            let x = if self.right { edge - size.x } else { edge };
+            let translation_height = entry
+                .prepared
+                .translation
+                .as_ref()
+                .map_or(0.0, |tr| tr.size.y + RELATED_GAP);
+            let y = match cursor {
+                None if placement.direction.bottom => baseline - entry.prepared.original.size.y,
+                None => baseline - translation_height,
+                Some(cursor) if placement.direction.bottom => cursor - size.y,
+                Some(cursor) => cursor,
+            };
+            entry.target = Pos2::new(x, y);
+            let leave = entry.retired.map_or(0.0, |at| {
+                ease(now.saturating_duration_since(at).as_secs_f32() / EXIT.as_secs_f32())
+            });
+            entry.target.y += if placement.direction.bottom {
+                -9.0
+            } else {
+                9.0
+            } * leave;
+            let fresh = entry.position == Pos2::ZERO;
+            if fresh {
+                entry.position =
+                    entry.target + Vec2::new(if self.right { 14.0 } else { -14.0 }, 0.0);
+            }
+            if seek || reduced {
+                entry.position = entry.target;
+            } else {
+                entry.position += (entry.target - entry.position) * response;
+            }
+            entry.opacity = if entry.retired.is_some() {
+                1.0 - leave
+            } else {
+                ease(now.saturating_duration_since(entry.appeared).as_secs_f32() / 0.24)
+            };
+            let original = &entry.prepared.original;
+            let ox = if self.right {
+                size.x - original.size.x
+            } else {
+                0.0
+            };
+            let original_y = if placement.direction.bottom {
+                0.0
+            } else {
+                translation_height
+            };
+            surfaces.push(Surface {
+                rect: Rect::from_min_size(
+                    entry.position + Vec2::new(ox, original_y),
+                    original.size,
+                ),
+                opacity: entry.opacity,
+                role: if self.voices[*i].background {
+                    Role::Backing
+                } else {
+                    Role::Lead
+                },
+            });
+            if let Some(tr) = &entry.prepared.translation {
+                let tx = if self.right { size.x - tr.size.x } else { 0.0 };
+                surfaces.push(Surface {
+                    rect: Rect::from_min_size(
+                        entry.position
+                            + Vec2::new(
+                                tx,
+                                if placement.direction.bottom {
+                                    original.size.y + RELATED_GAP
+                                } else {
+                                    0.0
+                                },
+                            ),
+                        tr.size,
+                    ),
+                    opacity: entry.opacity,
+                    role: Role::Translation,
+                });
+            }
+            let next = ordered.get(slot + 1).map(|i| &self.voices[*i]);
+            let voice = &self.voices[*i];
+            let related = next.is_some_and(|n| {
+                n.parent == Some(*i) || (voice.parent.is_some() && voice.parent == n.parent)
+            });
+            let gap = if related { RELATED_GAP } else { GROUP_GAP };
+            cursor = Some(if placement.direction.bottom {
+                y - gap
+            } else {
+                y + size.y + gap
+            });
+        }
+        Scene {
+            cover: placement.cover(),
+            surfaces,
+        }
+    }
+    pub fn draw(&self, painter: &Painter, ms: i64, scene: &Scene) {
+        let mut surfaces = scene.surfaces.iter();
+        for i in self.order() {
+            let entry = &self.entries[&i];
+            let voice = &self.voices[i];
+            let original = surfaces.next().unwrap();
+            draw_text(
+                painter,
+                &entry.prepared.original,
+                original,
+                Some(&voice.line),
+                ms,
+                self.right,
+                [
+                    if voice.background {
+                        Color32::from_rgb(174, 191, 178)
+                    } else {
+                        Color32::from_rgb(190, 204, 197)
+                    },
+                    if voice.background {
+                        Color32::from_rgb(227, 236, 228)
+                    } else if voice.alternate {
+                        Color32::from_rgb(240, 246, 249)
+                    } else {
+                        Color32::from_rgb(250, 246, 238)
+                    },
+                ],
+            );
+            if let Some(tr) = &entry.prepared.translation {
+                draw_text(
+                    painter,
+                    tr,
+                    surfaces.next().unwrap(),
+                    None,
+                    ms,
+                    self.right,
+                    [Color32::from_rgb(199, 210, 201), Color32::WHITE],
+                );
+            }
         }
     }
 }
 fn draw_text(
     painter: &Painter,
-    text: &Arc<Galley>,
-    lane: Rect,
-    voice: &Voice,
+    text: &Text,
+    surface: &Surface,
+    line: Option<&Line>,
     ms: i64,
-    original: bool,
+    right: bool,
+    colors: [Color32; 2],
 ) {
-    let x = anchored_x(lane, text.size().x, voice.right)
-        - offset(&voice.line, text, lane.width(), ms, original);
-    let origin = Pos2::new(x, lane.top() - text_bounds(text).top());
-    let painter = painter.with_clip_rect(lane.intersect(painter.clip_rect()));
-    painter.galley(
-        origin,
-        text.clone(),
-        if !original {
-            TRANSLATION
-        } else if voice.background {
-            Color32::from_rgb(161, 171, 185)
-        } else {
-            DIM
-        },
+    let [dim, bright] = colors;
+    let mut painter = painter.clone();
+    painter.multiply_opacity(surface.opacity);
+    let bounds = text_bounds(&text.galley);
+    let x = if right {
+        surface.rect.right() - HORIZONTAL - bounds.width()
+    } else {
+        surface.rect.left() + HORIZONTAL
+    };
+    let origin = Pos2::new(
+        x - bounds.left(),
+        surface.rect.center().y - bounds.height() * 0.5 - bounds.top(),
     );
-    if original {
-        let bright = if voice.background {
-            Color32::from_rgb(209, 219, 230)
-        } else if voice.right {
-            SECOND
-        } else {
-            WHITE
-        };
-        for rect in highlight_rects(&voice.line, text, ms) {
+    painter.galley(origin, text.galley.clone(), dim);
+    if let Some(line) = line {
+        for rect in highlight_rects(line, &text.galley, ms) {
             painter
                 .with_clip_rect(
                     rect.translate(origin.to_vec2())
                         .intersect(painter.clip_rect()),
                 )
-                .galley(origin, text.clone(), bright);
+                .galley(origin, text.galley.clone(), bright);
         }
     }
 }
-
 #[cfg(test)]
 mod tests;

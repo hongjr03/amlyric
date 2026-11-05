@@ -1,20 +1,7 @@
 use super::*;
 use std::sync::Arc;
 #[test]
-fn edges_resize_but_the_cover_and_text_move_the_window() {
-    use winit::window::ResizeDirection::*;
-    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(680.0, 220.0));
-    assert_eq!(resize_direction(rect, Pos2::new(678.0, 100.0)), Some(East));
-    assert_eq!(resize_direction(rect, Pos2::new(670.0, 217.0)), Some(South));
-    assert_eq!(
-        resize_direction(rect, Pos2::new(675.0, 215.0)),
-        Some(SouthEast)
-    );
-    assert_eq!(resize_direction(rect, Pos2::new(48.0, 110.0)), None);
-    assert_eq!(resize_direction(rect, Pos2::new(240.0, 110.0)), None);
-}
-#[test]
-#[ignore = "opens synthetic fixed-size preview windows"]
+#[ignore = "opens synthetic bubble preview windows"]
 fn visual_fixture() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     struct Preview {
@@ -22,6 +9,7 @@ fn visual_fixture() {
         started: Instant,
         requested: bool,
         path: std::path::PathBuf,
+        hold_ms: u64,
     }
     impl eframe::App for Preview {
         fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
@@ -32,6 +20,15 @@ fn visual_fixture() {
             if !self.requested && self.started.elapsed() > Duration::from_secs(2) {
                 self.requested = true;
                 let path = self.path.clone();
+                if let Some(scene) = &self.app.scene {
+                    let meta = serde_json::json!({"ui_rect":[ui.max_rect().left(),ui.max_rect().top(),ui.max_rect().width(),ui.max_rect().height()],"scale":ui.ctx().pixels_per_point(),"cover":[scene.cover.left(),scene.cover.top(),scene.cover.width(),scene.cover.height()],"surfaces":scene.surfaces.iter().map(|s|serde_json::json!({"role":format!("{:?}",s.role),"rect":[s.rect.left(),s.rect.top(),s.rect.width(),s.rect.height()],"opacity":s.opacity})).collect::<Vec<_>>()});
+                    std::fs::write(
+                        path.with_extension("json"),
+                        serde_json::to_vec_pretty(&meta).unwrap(),
+                    )
+                    .unwrap();
+                }
+                let close = self.hold_ms == 0;
                 let ctx = ui.ctx().clone();
                 ui.ctx().request_screenshot(move |capture| {
                     let rgba: Vec<u8> = capture
@@ -47,10 +44,13 @@ fn visual_fixture() {
                         image::ColorType::Rgba8,
                     )
                     .unwrap();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    std::fs::write(path.with_extension("ready"), b"ready").unwrap();
+                    if close {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 });
             }
-            if self.started.elapsed() > Duration::from_secs(8) {
+            if self.started.elapsed() > Duration::from_millis(self.hold_ms.max(8000)) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ui.ctx().request_repaint_after(Duration::from_millis(50));
@@ -84,8 +84,8 @@ fn visual_fixture() {
         storefront: "cn".into(),
     });
     let cfg = Config::default();
-    let width = cfg.width;
-    let height = cfg.height;
+    let width = 680.0;
+    let height = 220.0;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("amlyric synthetic preview")
@@ -102,16 +102,33 @@ fn visual_fixture() {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    let path = std::env::temp_dir().join(format!("amlyric-fixed-{scene}.png"));
+    let path = std::env::temp_dir().join(format!("amlyric-bubbles-{scene}.png"));
     let check = path.clone();
     eframe::run_native(
         "amlyric synthetic preview",
         options,
         Box::new(move |cc| {
             crate::overlay::fonts::install(&cc.egui_ctx);
+            let mut cfg = cfg;
+            let desktop = win::Desktop::at([0, 0]).unwrap();
+            let scale = cc.egui_ctx.pixels_per_point();
+            let anchor = std::env::var("AMLYRIC_UI_ANCHOR").unwrap_or_else(|_| "bl".into());
+            cfg.anchor = Some((
+                desktop.left
+                    + if anchor.ends_with('r') {
+                        desktop.width as i32 - (112.0 * scale) as i32
+                    } else {
+                        (48.0 * scale) as i32
+                    },
+                desktop.top
+                    + if anchor.starts_with('b') {
+                        desktop.height as i32 - (164.0 * scale) as i32
+                    } else {
+                        (164.0 * scale) as i32
+                    },
+            ));
             let mut app = App::new(shared, cfg);
-            app.saved = Instant::now() + Duration::from_secs(60);
-            app.placed = true;
+            app.save_config = false;
             let palette = [
                 [0.19, 0.09, 0.12],
                 [0.12, 0.18, 0.24],
@@ -135,6 +152,10 @@ fn visual_fixture() {
                 app,
                 started: Instant::now(),
                 requested: false,
+                hold_ms: std::env::var("AMLYRIC_UI_HOLD_MS")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0),
                 path,
             }))
         }),

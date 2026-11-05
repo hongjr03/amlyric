@@ -24,14 +24,12 @@ cargo test --locked live_spectrum -- --ignored --nocapture
 
 `AMLYRIC_UI_SCENE=duet`, `translation` or `short` selects another synthetic visual fixture. Generated screenshots go to the temporary directory. Generation and geometry assertions are not human visual acceptance.
 
-Optional desktop checks require Python's standard library and exactly one live overlay. They briefly send real mouse input, preserve foreground focus and restore cursor/window geometry; they send no playback controls:
+Optional desktop checks require Python's standard library. The bubble check launches six synthetic Rust fixtures and briefly sends real mouse input, preserves foreground focus and restores cursor/config; it sends no playback controls. Former fixed-window `corners.py`, `drag.py` and `resize.py` are historical checks; the current renderer uses:
 
 ```powershell
-python tests/desktop/corners.py
-python tests/desktop/drag.py
-python tests/desktop/resize.py
+python tests/desktop/bubbles.py
 ```
 
 Store validation summaries under `docs/validation/`; log identities, timings, counts and outcomes only. Do not commit credentials, raw TTML or PCM. Keep historical research evidence distinct from current behavior. Profile updates must establish the new package/hash/layout before adding support; copying offsets into a permissive fallback is not validation.
 
-Keep changes within the owning module. Lyrics have no UI/Windows dependencies; audio never selects a song or drives the lyric clock; overlay never resizes itself to fit content. Preserve 29px main vocals, independent concurrent parts, left/right singer anchoring, fixed user geometry and no-activate dragging.
+Keep changes within the owning module. Lyrics have no UI/Windows dependencies; audio never selects a song or drives the lyric clock. Preserve 29px main vocals, independent concurrent parts, real word timing, common side alignment, cover baseline and nonactivating whole-group dragging. Fixed viewport dimensions, singer-based side assignment and edge resizing are historical behavior superseded by the approved bubble design. Native input regions must follow the animated visible surfaces; empty space must pass input through to other applications.
