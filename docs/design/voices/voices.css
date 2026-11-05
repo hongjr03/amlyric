@@ -1,0 +1,135 @@
+.scenario-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #d5d8cd;
+}
+.scenario-controls button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #667160;
+}
+.scenario-controls button[aria-pressed="true"] {
+  border-color: #a9b8a4;
+  color: #344938;
+}
+.desktop {
+  height: 620px;
+}
+.desktop.monochrome {
+  filter: grayscale(1);
+}
+.cover {
+  pointer-events: none;
+}
+.bubble-group {
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.desktop.reduced .bubble-group {
+  transition: none;
+}
+.bubble-group .bubble {
+  pointer-events: none;
+  cursor: default;
+}
+.desktop .bubble-group .bubble,
+.desktop .translation {
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+.desktop.reduced .bubble-group .bubble,
+.desktop.reduced .translation {
+  transition: none;
+}
+.desktop[data-mode="identity"] .bubble {
+  background: var(--voice-bg, #31403d);
+  color: #faf6ee;
+}
+.desktop[data-mode="identity"] .translation {
+  background: var(--translation-bg, #3e514c);
+  color: #d5dfd8;
+}
+.identity-marks {
+  position: absolute;
+  inset-inline-start: 5px;
+  top: 7px;
+  bottom: 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  color: var(--voice-mark, #c6d9cc);
+  pointer-events: none;
+}
+.desktop[data-anchor$="r"] .identity-marks {
+  inset-inline-start: auto;
+  inset-inline-end: 5px;
+}
+.identity-marks > span {
+  display: flex;
+  align-items: center;
+  height: 7px;
+  flex: 0 0 7px;
+  line-height: 0;
+}
+.identity-marks svg {
+  width: 6px;
+  height: 7px;
+  flex: 0 0 auto;
+  fill: currentColor;
+  overflow: visible;
+}
+.desktop[data-mode="current"] .identity-marks {
+  display: none;
+}
+.desktop[data-mode="current"] .bubble {
+  color: #faf6ee;
+  background: #263a35;
+}
+.desktop[data-mode="current"] .bubble-group[data-parity="1"] .bubble {
+  color: #f0f6f9;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #586c5e;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.legend svg {
+  width: 7px;
+  height: 9px;
+  fill: currentColor;
+}
+.explanation {
+  max-width: 68ch;
+  color: #58675b;
+  line-height: 1.8;
+  margin: 20px 0 0;
+}
+button:active {
+  transform: translateY(1px);
+}
+@media (max-width: 640px) {
+  .desktop {
+    height: 790px;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .desktop-caption {
+    font-size: 9px;
+  }
+  .desktop-caption span:last-child {
+    display: none;
+  }
+}

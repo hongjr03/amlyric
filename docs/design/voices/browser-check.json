@@ -1,0 +1,115 @@
+{
+  "desktop_cases": [
+    {
+      "scenario": "same",
+      "anchor": "tl",
+      "passed": true
+    },
+    {
+      "scenario": "same",
+      "anchor": "tr",
+      "passed": true
+    },
+    {
+      "scenario": "same",
+      "anchor": "bl",
+      "passed": true
+    },
+    {
+      "scenario": "same",
+      "anchor": "br",
+      "passed": true
+    },
+    {
+      "scenario": "mixed",
+      "anchor": "tl",
+      "passed": true
+    },
+    {
+      "scenario": "mixed",
+      "anchor": "tr",
+      "passed": true
+    },
+    {
+      "scenario": "mixed",
+      "anchor": "bl",
+      "passed": true
+    },
+    {
+      "scenario": "mixed",
+      "anchor": "br",
+      "passed": true
+    },
+    {
+      "scenario": "six",
+      "anchor": "tl",
+      "passed": true
+    },
+    {
+      "scenario": "six",
+      "anchor": "tr",
+      "passed": true
+    },
+    {
+      "scenario": "six",
+      "anchor": "bl",
+      "passed": true
+    },
+    {
+      "scenario": "six",
+      "anchor": "br",
+      "passed": true
+    },
+    {
+      "scenario": "joint",
+      "anchor": "tl",
+      "passed": true
+    },
+    {
+      "scenario": "joint",
+      "anchor": "tr",
+      "passed": true
+    },
+    {
+      "scenario": "joint",
+      "anchor": "bl",
+      "passed": true
+    },
+    {
+      "scenario": "joint",
+      "anchor": "br",
+      "passed": true
+    },
+    {
+      "scenario": "unknown",
+      "anchor": "tl",
+      "passed": true
+    },
+    {
+      "scenario": "unknown",
+      "anchor": "tr",
+      "passed": true
+    },
+    {
+      "scenario": "unknown",
+      "anchor": "bl",
+      "passed": true
+    },
+    {
+      "scenario": "unknown",
+      "anchor": "br",
+      "passed": true
+    }
+  ],
+  "mobile_cases": 20,
+  "fixed_main_font_px": 29,
+  "fixed_cover_px": 64,
+  "same_agent_stable_across_nonadjacent_lines": true,
+  "six_distinct_shapes": true,
+  "joint_and_unknown_preserved": true,
+  "comparison_text_unchanged": true,
+  "monochrome_shapes_present": true,
+  "external_network_requests": 0,
+  "errors": [],
+  "human_visual_acceptance": false
+}

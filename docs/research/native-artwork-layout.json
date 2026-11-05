@@ -1,0 +1,1216 @@
+{
+  "scope": "version-gated read-only research",
+  "utc": "2026-11-05T10:17:42Z",
+  "discovery_completed": true,
+  "song_id": "1507812024",
+  "queue_id": "23375",
+  "package": "AppleInc.AppleMusicWin_1.1792.39682.0_x64__nzyj5cx40ttqa",
+  "amp_services_sha256": "88bd4325f9b9878d8fd83f14cc3a0ba393ec5e46260dd859768b5807644f5ce4",
+  "factory_candidates": 1,
+  "scanned_bytes": 533102708,
+  "item_artwork_field": "0xd0",
+  "get_artwork_rva": "0x2eaedc",
+  "get_artwork_instructions": [
+    {
+      "rva": "0x2eaedc",
+      "op": "mov qword ptr [rsp + 0x10], rbx"
+    },
+    {
+      "rva": "0x2eaee1",
+      "op": "push rdi"
+    },
+    {
+      "rva": "0x2eaee2",
+      "op": "sub rsp, 0x20"
+    },
+    {
+      "rva": "0x2eaee6",
+      "op": "mov rdi, rdx"
+    },
+    {
+      "rva": "0x2eaee9",
+      "op": "mov qword ptr [rdx], 0"
+    },
+    {
+      "rva": "0x2eaef0",
+      "op": "lea rax, [rcx + 0xd0]"
+    },
+    {
+      "rva": "0x2eaef7",
+      "op": "mov edx, 0xe0"
+    },
+    {
+      "rva": "0x2eaefc",
+      "op": "test rcx, rcx"
+    },
+    {
+      "rva": "0x2eaeff",
+      "op": "cmove rax, rdx"
+    },
+    {
+      "rva": "0x2eaf03",
+      "op": "mov rbx, qword ptr [rax]"
+    },
+    {
+      "rva": "0x2eaf06",
+      "op": "test rbx, rbx"
+    },
+    {
+      "rva": "0x2eaf09",
+      "op": "je 0x1802eaf14"
+    },
+    {
+      "rva": "0x2eaf0b",
+      "op": "mov rax, qword ptr [rbx]"
+    },
+    {
+      "rva": "0x2eaf0e",
+      "op": "mov rcx, rbx"
+    },
+    {
+      "rva": "0x2eaf11",
+      "op": "call qword ptr [rax + 8]"
+    },
+    {
+      "rva": "0x2eaf14",
+      "op": "mov qword ptr [rdi], rbx"
+    },
+    {
+      "rva": "0x2eaf17",
+      "op": "xor eax, eax"
+    },
+    {
+      "rva": "0x2eaf19",
+      "op": "jmp 0x1802eaf1f"
+    }
+  ],
+  "artwork_present": true,
+  "artwork_vtable_rva": "0xb11450",
+  "candidate_interface_methods": [
+    {
+      "slot": 10,
+      "name": "get_Format",
+      "rva": "0x20c530",
+      "instructions": [
+        {
+          "rva": "0x20c530",
+          "op": "push rbx"
+        },
+        {
+          "rva": "0x20c532",
+          "op": "sub rsp, 0x30"
+        },
+        {
+          "rva": "0x20c536",
+          "op": "mov rbx, rdx"
+        },
+        {
+          "rva": "0x20c539",
+          "op": "mov rax, rcx"
+        },
+        {
+          "rva": "0x20c53c",
+          "op": "mov qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x20c543",
+          "op": "add rcx, 0x20"
+        },
+        {
+          "rva": "0x20c547",
+          "op": "mov edx, 0x30"
+        },
+        {
+          "rva": "0x20c54c",
+          "op": "test rax, rax"
+        },
+        {
+          "rva": "0x20c54f",
+          "op": "cmove rcx, rdx"
+        },
+        {
+          "rva": "0x20c553",
+          "op": "mov rcx, qword ptr [rcx]"
+        },
+        {
+          "rva": "0x20c556",
+          "op": "call 0x180134bfc"
+        },
+        {
+          "rva": "0x20c55b",
+          "op": "nop "
+        },
+        {
+          "rva": "0x20c55c",
+          "op": "mov qword ptr [rbx], rax"
+        },
+        {
+          "rva": "0x20c55f",
+          "op": "xor eax, eax"
+        },
+        {
+          "rva": "0x20c561",
+          "op": "jmp 0x18020c567"
+        },
+        {
+          "rva": "0x20c563",
+          "op": "mov eax, dword ptr [rsp + 0x20]"
+        },
+        {
+          "rva": "0x20c567",
+          "op": "add rsp, 0x30"
+        },
+        {
+          "rva": "0x20c56b",
+          "op": "pop rbx"
+        }
+      ]
+    },
+    {
+      "slot": 12,
+      "name": "get_Height",
+      "rva": "0x20c7a0",
+      "instructions": [
+        {
+          "rva": "0x20c7a0",
+          "op": "sub rsp, 0x28"
+        },
+        {
+          "rva": "0x20c7a4",
+          "op": "lea rax, [rcx + 0x28]"
+        },
+        {
+          "rva": "0x20c7a8",
+          "op": "mov r8d, 0x38"
+        },
+        {
+          "rva": "0x20c7ae",
+          "op": "test rcx, rcx"
+        },
+        {
+          "rva": "0x20c7b1",
+          "op": "cmove rax, r8"
+        },
+        {
+          "rva": "0x20c7b5",
+          "op": "mov rax, qword ptr [rax]"
+        },
+        {
+          "rva": "0x20c7b8",
+          "op": "mov qword ptr [rdx], rax"
+        },
+        {
+          "rva": "0x20c7bb",
+          "op": "xor eax, eax"
+        },
+        {
+          "rva": "0x20c7bd",
+          "op": "jmp 0x18020c7c3"
+        },
+        {
+          "rva": "0x20c7bf",
+          "op": "mov eax, dword ptr [rsp + 0x30]"
+        },
+        {
+          "rva": "0x20c7c3",
+          "op": "add rsp, 0x28"
+        },
+        {
+          "rva": "0x20c7c7",
+          "op": "ret "
+        },
+        {
+          "rva": "0x20c7c8",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20c7c9",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20c7ca",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20c7cb",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20c7cc",
+          "op": "push rbx"
+        },
+        {
+          "rva": "0x20c7ce",
+          "op": "sub rsp, 0x30"
+        }
+      ]
+    },
+    {
+      "slot": 14,
+      "name": "get_Width",
+      "rva": "0x20d154",
+      "instructions": [
+        {
+          "rva": "0x20d154",
+          "op": "sub rsp, 0x28"
+        },
+        {
+          "rva": "0x20d158",
+          "op": "lea rax, [rcx + 0x30]"
+        },
+        {
+          "rva": "0x20d15c",
+          "op": "mov r8d, 0x40"
+        },
+        {
+          "rva": "0x20d162",
+          "op": "test rcx, rcx"
+        },
+        {
+          "rva": "0x20d165",
+          "op": "cmove rax, r8"
+        },
+        {
+          "rva": "0x20d169",
+          "op": "mov rax, qword ptr [rax]"
+        },
+        {
+          "rva": "0x20d16c",
+          "op": "mov qword ptr [rdx], rax"
+        },
+        {
+          "rva": "0x20d16f",
+          "op": "xor eax, eax"
+        },
+        {
+          "rva": "0x20d171",
+          "op": "jmp 0x18020d177"
+        },
+        {
+          "rva": "0x20d173",
+          "op": "mov eax, dword ptr [rsp + 0x30]"
+        },
+        {
+          "rva": "0x20d177",
+          "op": "add rsp, 0x28"
+        },
+        {
+          "rva": "0x20d17b",
+          "op": "ret "
+        },
+        {
+          "rva": "0x20d17c",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20d17d",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20d17e",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20d17f",
+          "op": "int3 "
+        },
+        {
+          "rva": "0x20d180",
+          "op": "lea rax, [rip + 0x906249]"
+        },
+        {
+          "rva": "0x20d187",
+          "op": "mov dword ptr [rdx], 8"
+        }
+      ]
+    },
+    {
+      "slot": 16,
+      "name": "get_Uri",
+      "rva": "0x20d0bc",
+      "instructions": [
+        {
+          "rva": "0x20d0bc",
+          "op": "mov qword ptr [rsp + 0x10], rbx"
+        },
+        {
+          "rva": "0x20d0c1",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x20d0c2",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x20d0c6",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x20d0c9",
+          "op": "mov qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x20d0d0",
+          "op": "lea rax, [rcx + 0x38]"
+        },
+        {
+          "rva": "0x20d0d4",
+          "op": "mov edx, 0x48"
+        },
+        {
+          "rva": "0x20d0d9",
+          "op": "test rcx, rcx"
+        },
+        {
+          "rva": "0x20d0dc",
+          "op": "cmove rax, rdx"
+        },
+        {
+          "rva": "0x20d0e0",
+          "op": "mov rbx, qword ptr [rax]"
+        },
+        {
+          "rva": "0x20d0e3",
+          "op": "test rbx, rbx"
+        },
+        {
+          "rva": "0x20d0e6",
+          "op": "je 0x18020d0f1"
+        },
+        {
+          "rva": "0x20d0e8",
+          "op": "mov rax, qword ptr [rbx]"
+        },
+        {
+          "rva": "0x20d0eb",
+          "op": "mov rcx, rbx"
+        },
+        {
+          "rva": "0x20d0ee",
+          "op": "call qword ptr [rax + 8]"
+        },
+        {
+          "rva": "0x20d0f1",
+          "op": "mov qword ptr [rdi], rbx"
+        },
+        {
+          "rva": "0x20d0f4",
+          "op": "xor eax, eax"
+        },
+        {
+          "rva": "0x20d0f6",
+          "op": "jmp 0x18020d0fc"
+        }
+      ]
+    }
+  ],
+  "uri_interface_methods": [
+    {
+      "slot": 6,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x43b90",
+      "instructions": [
+        {
+          "rva": "0x43b90",
+          "op": "mov qword ptr [rsp + 0x18], rbx"
+        },
+        {
+          "rva": "0x43b95",
+          "op": "push rbp"
+        },
+        {
+          "rva": "0x43b96",
+          "op": "push rsi"
+        },
+        {
+          "rva": "0x43b97",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x43b98",
+          "op": "sub rsp, 0x30"
+        },
+        {
+          "rva": "0x43b9c",
+          "op": "xor ebp, ebp"
+        },
+        {
+          "rva": "0x43b9e",
+          "op": "mov rdi, rcx"
+        },
+        {
+          "rva": "0x43ba1",
+          "op": "mov qword ptr [rdx], rbp"
+        },
+        {
+          "rva": "0x43ba4",
+          "op": "mov rsi, rdx"
+        },
+        {
+          "rva": "0x43ba7",
+          "op": "mov rcx, qword ptr [rcx + 0x58]"
+        },
+        {
+          "rva": "0x43bab",
+          "op": "test rcx, rcx"
+        },
+        {
+          "rva": "0x43bae",
+          "op": "je 0x180043c78"
+        },
+        {
+          "rva": "0x43bb4",
+          "op": "mov ebx, ebp"
+        },
+        {
+          "rva": "0x43bb6",
+          "op": "cmp qword ptr [rdi + 0x80], rbp"
+        },
+        {
+          "rva": "0x43bbd",
+          "op": "jne 0x180043c48"
+        },
+        {
+          "rva": "0x43bc3",
+          "op": "mov qword ptr [rsp + 0x58], rbp"
+        },
+        {
+          "rva": "0x43bc8",
+          "op": "lea r9d, [rbp + 8]"
+        },
+        {
+          "rva": "0x43bcc",
+          "op": "mov rax, qword ptr [rcx]"
+        },
+        {
+          "rva": "0x43bcf",
+          "op": "lea r8, [rsp + 0x58]"
+        },
+        {
+          "rva": "0x43bd4",
+          "op": "xor edx, edx"
+        },
+        {
+          "rva": "0x43bd6",
+          "op": "mov rax, qword ptr [rax + 0x18]"
+        },
+        {
+          "rva": "0x43bda",
+          "op": "call 0x18008a010"
+        },
+        {
+          "rva": "0x43bdf",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x43be1",
+          "op": "test eax, eax"
+        }
+      ]
+    },
+    {
+      "slot": 7,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x59930",
+      "instructions": [
+        {
+          "rva": "0x59930",
+          "op": "mov qword ptr [rsp + 8], rbx"
+        },
+        {
+          "rva": "0x59935",
+          "op": "mov qword ptr [rsp + 0x10], rsi"
+        },
+        {
+          "rva": "0x5993a",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x5993b",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x5993f",
+          "op": "and qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x59943",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x59946",
+          "op": "cmp qword ptr [rcx + 0x58], 0"
+        },
+        {
+          "rva": "0x5994b",
+          "op": "jne 0x180059954"
+        },
+        {
+          "rva": "0x5994d",
+          "op": "mov ebx, 0x8000ffff"
+        },
+        {
+          "rva": "0x59952",
+          "op": "jmp 0x18005998a"
+        },
+        {
+          "rva": "0x59954",
+          "op": "mov edx, 2"
+        },
+        {
+          "rva": "0x59959",
+          "op": "lea rsi, [rcx + 0x88]"
+        },
+        {
+          "rva": "0x59960",
+          "op": "mov r9, rsi"
+        },
+        {
+          "rva": "0x59963",
+          "op": "lea r8d, [rdx + 6]"
+        },
+        {
+          "rva": "0x59967",
+          "op": "call 0x18003c070"
+        },
+        {
+          "rva": "0x5996c",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x5996e",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x59970",
+          "op": "js 0x18005998a"
+        },
+        {
+          "rva": "0x59972",
+          "op": "mov rcx, qword ptr [rsi]"
+        },
+        {
+          "rva": "0x59975",
+          "op": "mov rdx, rdi"
+        },
+        {
+          "rva": "0x59978",
+          "op": "call qword ptr [rip + 0x24d921]"
+        },
+        {
+          "rva": "0x5997f",
+          "op": "nop dword ptr [rax + rax]"
+        },
+        {
+          "rva": "0x59984",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x59986",
+          "op": "test eax, eax"
+        }
+      ]
+    },
+    {
+      "slot": 8,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x3bb80",
+      "instructions": [
+        {
+          "rva": "0x3bb80",
+          "op": "mov qword ptr [rsp + 8], rbx"
+        },
+        {
+          "rva": "0x3bb85",
+          "op": "mov qword ptr [rsp + 0x10], rsi"
+        },
+        {
+          "rva": "0x3bb8a",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x3bb8b",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x3bb8f",
+          "op": "and qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x3bb93",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x3bb96",
+          "op": "cmp qword ptr [rcx + 0x58], 0"
+        },
+        {
+          "rva": "0x3bb9b",
+          "op": "je 0x18003bbe6"
+        },
+        {
+          "rva": "0x3bb9d",
+          "op": "mov edx, 3"
+        },
+        {
+          "rva": "0x3bba2",
+          "op": "lea rsi, [rcx + 0x90]"
+        },
+        {
+          "rva": "0x3bba9",
+          "op": "mov r9, rsi"
+        },
+        {
+          "rva": "0x3bbac",
+          "op": "lea r8d, [rdx + 5]"
+        },
+        {
+          "rva": "0x3bbb0",
+          "op": "call 0x18003c070"
+        },
+        {
+          "rva": "0x3bbb5",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bbb7",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bbb9",
+          "op": "js 0x18003bbeb"
+        },
+        {
+          "rva": "0x3bbbb",
+          "op": "mov rcx, qword ptr [rsi]"
+        },
+        {
+          "rva": "0x3bbbe",
+          "op": "mov rdx, rdi"
+        },
+        {
+          "rva": "0x3bbc1",
+          "op": "call qword ptr [rip + 0x26b6d8]"
+        },
+        {
+          "rva": "0x3bbc8",
+          "op": "nop dword ptr [rax + rax]"
+        },
+        {
+          "rva": "0x3bbcd",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bbcf",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bbd1",
+          "op": "js 0x18003bbeb"
+        },
+        {
+          "rva": "0x3bbd3",
+          "op": "mov rsi, qword ptr [rsp + 0x38]"
+        }
+      ]
+    },
+    {
+      "slot": 11,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x3bf70",
+      "instructions": [
+        {
+          "rva": "0x3bf70",
+          "op": "mov qword ptr [rsp + 8], rbx"
+        },
+        {
+          "rva": "0x3bf75",
+          "op": "mov qword ptr [rsp + 0x10], rsi"
+        },
+        {
+          "rva": "0x3bf7a",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x3bf7b",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x3bf7f",
+          "op": "and qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x3bf83",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x3bf86",
+          "op": "cmp qword ptr [rcx + 0x58], 0"
+        },
+        {
+          "rva": "0x3bf8b",
+          "op": "je 0x18003bfd6"
+        },
+        {
+          "rva": "0x3bf8d",
+          "op": "mov edx, 6"
+        },
+        {
+          "rva": "0x3bf92",
+          "op": "lea rsi, [rcx + 0x98]"
+        },
+        {
+          "rva": "0x3bf99",
+          "op": "mov r9, rsi"
+        },
+        {
+          "rva": "0x3bf9c",
+          "op": "lea r8d, [rdx + 2]"
+        },
+        {
+          "rva": "0x3bfa0",
+          "op": "call 0x18003c070"
+        },
+        {
+          "rva": "0x3bfa5",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bfa7",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bfa9",
+          "op": "js 0x18003bfdb"
+        },
+        {
+          "rva": "0x3bfab",
+          "op": "mov rcx, qword ptr [rsi]"
+        },
+        {
+          "rva": "0x3bfae",
+          "op": "mov rdx, rdi"
+        },
+        {
+          "rva": "0x3bfb1",
+          "op": "call qword ptr [rip + 0x26b2e8]"
+        },
+        {
+          "rva": "0x3bfb8",
+          "op": "nop dword ptr [rax + rax]"
+        },
+        {
+          "rva": "0x3bfbd",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bfbf",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bfc1",
+          "op": "js 0x18003bfdb"
+        },
+        {
+          "rva": "0x3bfc3",
+          "op": "mov rsi, qword ptr [rsp + 0x38]"
+        }
+      ]
+    },
+    {
+      "slot": 13,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x3bef0",
+      "instructions": [
+        {
+          "rva": "0x3bef0",
+          "op": "mov qword ptr [rsp + 8], rbx"
+        },
+        {
+          "rva": "0x3bef5",
+          "op": "mov qword ptr [rsp + 0x10], rsi"
+        },
+        {
+          "rva": "0x3befa",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x3befb",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x3beff",
+          "op": "and qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x3bf03",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x3bf06",
+          "op": "cmp qword ptr [rcx + 0x58], 0"
+        },
+        {
+          "rva": "0x3bf0b",
+          "op": "je 0x18003bf54"
+        },
+        {
+          "rva": "0x3bf0d",
+          "op": "xor r8d, r8d"
+        },
+        {
+          "rva": "0x3bf10",
+          "op": "lea rsi, [rcx + 0xc0]"
+        },
+        {
+          "rva": "0x3bf17",
+          "op": "mov r9, rsi"
+        },
+        {
+          "rva": "0x3bf1a",
+          "op": "lea edx, [r8 + 8]"
+        },
+        {
+          "rva": "0x3bf1e",
+          "op": "call 0x18003c070"
+        },
+        {
+          "rva": "0x3bf23",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bf25",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bf27",
+          "op": "js 0x18003bf59"
+        },
+        {
+          "rva": "0x3bf29",
+          "op": "mov rcx, qword ptr [rsi]"
+        },
+        {
+          "rva": "0x3bf2c",
+          "op": "mov rdx, rdi"
+        },
+        {
+          "rva": "0x3bf2f",
+          "op": "call qword ptr [rip + 0x26b36a]"
+        },
+        {
+          "rva": "0x3bf36",
+          "op": "nop dword ptr [rax + rax]"
+        },
+        {
+          "rva": "0x3bf3b",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3bf3d",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3bf3f",
+          "op": "js 0x18003bf59"
+        },
+        {
+          "rva": "0x3bf41",
+          "op": "mov rsi, qword ptr [rsp + 0x38]"
+        }
+      ]
+    },
+    {
+      "slot": 16,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x41760",
+      "instructions": [
+        {
+          "rva": "0x41760",
+          "op": "mov qword ptr [rsp + 0x18], rbx"
+        },
+        {
+          "rva": "0x41765",
+          "op": "push rbp"
+        },
+        {
+          "rva": "0x41766",
+          "op": "push rsi"
+        },
+        {
+          "rva": "0x41767",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x41768",
+          "op": "sub rsp, 0x30"
+        },
+        {
+          "rva": "0x4176c",
+          "op": "xor ebp, ebp"
+        },
+        {
+          "rva": "0x4176e",
+          "op": "mov rdi, rcx"
+        },
+        {
+          "rva": "0x41771",
+          "op": "mov qword ptr [rdx], rbp"
+        },
+        {
+          "rva": "0x41774",
+          "op": "mov rsi, rdx"
+        },
+        {
+          "rva": "0x41777",
+          "op": "mov rcx, qword ptr [rcx + 0x58]"
+        },
+        {
+          "rva": "0x4177b",
+          "op": "test rcx, rcx"
+        },
+        {
+          "rva": "0x4177e",
+          "op": "je 0x18004183f"
+        },
+        {
+          "rva": "0x41784",
+          "op": "mov ebx, ebp"
+        },
+        {
+          "rva": "0x41786",
+          "op": "cmp qword ptr [rdi + 0x78], rbp"
+        },
+        {
+          "rva": "0x4178a",
+          "op": "jne 0x180041812"
+        },
+        {
+          "rva": "0x41790",
+          "op": "mov qword ptr [rsp + 0x58], rbp"
+        },
+        {
+          "rva": "0x41795",
+          "op": "lea r8, [rsp + 0x58]"
+        },
+        {
+          "rva": "0x4179a",
+          "op": "mov rax, qword ptr [rcx]"
+        },
+        {
+          "rva": "0x4179d",
+          "op": "lea edx, [rbp + 0xb]"
+        },
+        {
+          "rva": "0x417a0",
+          "op": "xor r9d, r9d"
+        },
+        {
+          "rva": "0x417a3",
+          "op": "mov rax, qword ptr [rax + 0x18]"
+        },
+        {
+          "rva": "0x417a7",
+          "op": "call 0x18008a010"
+        },
+        {
+          "rva": "0x417ac",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x417ae",
+          "op": "test eax, eax"
+        }
+      ]
+    },
+    {
+      "slot": 17,
+      "module": "iertutil.dll",
+      "module_sha256": "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a",
+      "rva": "0x3bff0",
+      "instructions": [
+        {
+          "rva": "0x3bff0",
+          "op": "mov qword ptr [rsp + 8], rbx"
+        },
+        {
+          "rva": "0x3bff5",
+          "op": "mov qword ptr [rsp + 0x10], rsi"
+        },
+        {
+          "rva": "0x3bffa",
+          "op": "push rdi"
+        },
+        {
+          "rva": "0x3bffb",
+          "op": "sub rsp, 0x20"
+        },
+        {
+          "rva": "0x3bfff",
+          "op": "and qword ptr [rdx], 0"
+        },
+        {
+          "rva": "0x3c003",
+          "op": "mov rdi, rdx"
+        },
+        {
+          "rva": "0x3c006",
+          "op": "cmp qword ptr [rcx + 0x58], 0"
+        },
+        {
+          "rva": "0x3c00b",
+          "op": "je 0x18003c054"
+        },
+        {
+          "rva": "0x3c00d",
+          "op": "xor r8d, r8d"
+        },
+        {
+          "rva": "0x3c010",
+          "op": "lea rsi, [rcx + 0xd0]"
+        },
+        {
+          "rva": "0x3c017",
+          "op": "mov r9, rsi"
+        },
+        {
+          "rva": "0x3c01a",
+          "op": "lea edx, [r8 + 0xc]"
+        },
+        {
+          "rva": "0x3c01e",
+          "op": "call 0x18003c070"
+        },
+        {
+          "rva": "0x3c023",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3c025",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3c027",
+          "op": "js 0x18003c059"
+        },
+        {
+          "rva": "0x3c029",
+          "op": "mov rcx, qword ptr [rsi]"
+        },
+        {
+          "rva": "0x3c02c",
+          "op": "mov rdx, rdi"
+        },
+        {
+          "rva": "0x3c02f",
+          "op": "call qword ptr [rip + 0x26b26a]"
+        },
+        {
+          "rva": "0x3c036",
+          "op": "nop dword ptr [rax + rax]"
+        },
+        {
+          "rva": "0x3c03b",
+          "op": "mov ebx, eax"
+        },
+        {
+          "rva": "0x3c03d",
+          "op": "test eax, eax"
+        },
+        {
+          "rva": "0x3c03f",
+          "op": "js 0x18003c059"
+        },
+        {
+          "rva": "0x3c041",
+          "op": "mov rsi, qword ptr [rsp + 0x38]"
+        }
+      ]
+    }
+  ],
+  "uri_cached_hstring_offset": "0x78",
+  "absolute_uri_cached": false,
+  "raw_uri_cached": true,
+  "cached_native_uri": {
+    "scheme": "amp-artwork-id",
+    "host": "2472523948121972822.dbid",
+    "sha256_utf8": "d7183e0bf68c9e43114d81dc8b91c7f9be5e109d282c3f3de069cd3ddfeabb3b",
+    "query_present": false,
+    "path_extension": ".1"
+  },
+  "native_artwork_uri_path": "/874F2145-5D3F-47ED-81AC-797D092DC321_1.1",
+  "uri_numeric_components": [
+    2472523948121972822
+  ],
+  "uri_artwork_token_lookup": [
+    {
+      "database": "Radio_2",
+      "candidate_artwork_id": "874F2145-5D3F-47ED-81AC-797D092DC321",
+      "matches": []
+    },
+    {
+      "database": "Store_1",
+      "candidate_artwork_id": "874F2145-5D3F-47ED-81AC-797D092DC321",
+      "matches": []
+    },
+    {
+      "database": "Apple Music Library.musiclibrary",
+      "candidate_artwork_id": "874F2145-5D3F-47ED-81AC-797D092DC321",
+      "matches": [
+        {
+          "size_kind": 1,
+          "extension": "jpeg",
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_exists": true,
+          "index_hash_matches": true
+        }
+      ]
+    }
+  ],
+  "uri_numeric_cache_lookup": [
+    {
+      "database": "Radio_2",
+      "rows": []
+    },
+    {
+      "database": "Store_1",
+      "rows": []
+    },
+    {
+      "database": "Apple Music Library.musiclibrary",
+      "rows": []
+    }
+  ],
+  "native_uri_exact_location_lookup": [
+    {
+      "database": "Radio_2",
+      "exact_uri_matches": 0,
+      "files": []
+    },
+    {
+      "database": "Store_1",
+      "exact_uri_matches": 0,
+      "files": []
+    },
+    {
+      "database": "Apple Music Library.musiclibrary",
+      "exact_uri_matches": 0,
+      "files": []
+    }
+  ],
+  "uri_and_cached_hstring_unchanged": true,
+  "native_identity_fields_unchanged": true,
+  "item_pointer_unchanged": true,
+  "artwork_pointer_unchanged": true,
+  "network_requests_sent": false,
+  "playback_controls_sent": false,
+  "target_writes_or_calls": false
+}

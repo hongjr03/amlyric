@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>amlyric · 主唱身份对照</title>
+    <link rel="stylesheet" href="../bubbles/prototype.css" />
+    <link rel="stylesheet" href="voices.css" />
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">AMLYRIC / VOICE IDENTITY STUDY</p>
+          <h1>同一个声音，保留同一个记号。</h1>
+          <p class="intro">
+            句子可以重叠，演唱者的标识不随句子和出场次序改变。
+          </p>
+        </div>
+        <span class="prototype-label"
+          >交互对照 · 合成歌词 · 未接入正式窗口</span
+        >
+      </header>
+      <section class="study" aria-label="同一主唱与不同主唱的视觉对照">
+        <div class="toolbar">
+          <div class="anchor-picker" role="group" aria-label="展示方式">
+            <button data-mode="current" aria-pressed="false">当前效果</button>
+            <button data-mode="identity" aria-pressed="true">
+              稳定声部标识
+            </button>
+          </div>
+          <div class="display-options">
+            <label><input id="monochrome" type="checkbox" /> 单色检查</label>
+            <label><input id="motion" type="checkbox" /> 减少动态</label>
+          </div>
+        </div>
+        <div class="scenario-controls" role="group" aria-label="演唱情形">
+          <button data-scenario="same" aria-pressed="false">
+            一位主唱 · 三句重叠
+          </button>
+          <button data-scenario="mixed" aria-pressed="true">
+            两位主唱 · 交错出现
+          </button>
+          <button data-scenario="six" aria-pressed="false">六位主唱</button>
+          <button data-scenario="joint" aria-pressed="false">
+            多人共同演唱一句
+          </button>
+          <button data-scenario="unknown" aria-pressed="false">
+            未提供演唱者标注
+          </button>
+        </div>
+        <div id="desktop" class="desktop" data-anchor="bl" data-mode="identity">
+          <div class="wallpaper" aria-hidden="true">
+            <div class="landscape landscape-far"></div>
+            <div class="landscape landscape-near"></div>
+            <div class="sun"></div>
+          </div>
+          <div class="desktop-caption">
+            <span>相同歌词 / 相同时间 / 只改变演唱者归属</span
+            ><span id="mode-caption">稳定声部标识</span>
+          </div>
+          <div class="overlay">
+            <div id="cover" class="cover">
+              <img
+                src="../bubbles/cover.svg"
+                alt="合成专辑封面"
+                draggable="false"
+              />
+            </div>
+            <div id="bubbles"></div>
+          </div>
+          <div class="desktop-bottom">
+            <span>封面固定 64 px · 主唱固定 29 px</span
+            ><span>保持共同对齐边</span>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="anchor-picker" role="group" aria-label="封面位置">
+            <button data-anchor="tl" aria-pressed="false">左上</button
+            ><button data-anchor="tr" aria-pressed="false">右上</button
+            ><button data-anchor="bl" aria-pressed="true">左下</button
+            ><button data-anchor="br" aria-pressed="false">右下</button>
+          </div>
+          <div id="legend" class="legend" aria-label="演唱者标识"></div>
+        </div>
+      </section>
+      <p id="explanation" class="explanation" aria-live="polite"></p>
+      <footer class="notes">
+        <p>
+          <span class="note-number">01 / 身份</span
+          >颜色与小形状来自同一首歌内稳定的声部归属。不会把“下一句”当成“下一个人”。
+        </p>
+        <p>
+          <span class="note-number">02 / 排版</span>全部主唱保留 29
+          px、同一圆角和对齐边；相同主唱连续句间隔 4 px，不同主唱间隔 10
+          px。标记位于既有内边距，不额外缩进。
+        </p>
+        <p>
+          <span class="note-number">03 / 证据</span
+          >多人共唱保留多个标识，缺失标注就保持中性。此处不推断真人姓名，也不把多人主唱当作伴唱。
+        </p>
+      </footer>
+    </main>
+    <script src="voices.js" defer></script>
+  </body>
+</html>
