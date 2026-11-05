@@ -16,12 +16,16 @@ fn visual_fixture() {
             [0.0; 4]
         }
         fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+            self.app.probe_opacity = std::env::var("AMLYRIC_FADE_PROBE")
+                .ok()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|s| s.parse().ok());
             self.app.ui(ui, frame);
             if !self.requested && self.started.elapsed() > Duration::from_secs(2) {
                 self.requested = true;
                 let path = self.path.clone();
                 if let Some(scene) = &self.app.scene {
-                    let meta = serde_json::json!({"ui_rect":[ui.max_rect().left(),ui.max_rect().top(),ui.max_rect().width(),ui.max_rect().height()],"scale":ui.ctx().pixels_per_point(),"cover":[scene.cover.left(),scene.cover.top(),scene.cover.width(),scene.cover.height()],"surfaces":scene.surfaces.iter().map(|s|serde_json::json!({"role":format!("{:?}",s.role),"rect":[s.rect.left(),s.rect.top(),s.rect.width(),s.rect.height()],"opacity":s.opacity})).collect::<Vec<_>>()});
+                    let meta = serde_json::json!({"gpu": frame.wgpu_render_state().map(|state| format!("{:?}",state.adapter.get_info().backend)),"ui_rect":[ui.max_rect().left(),ui.max_rect().top(),ui.max_rect().width(),ui.max_rect().height()],"scale":ui.ctx().pixels_per_point(),"cover":[scene.cover.left(),scene.cover.top(),scene.cover.width(),scene.cover.height()],"surfaces":scene.surfaces.iter().map(|s|serde_json::json!({"role":format!("{:?}",s.role),"rect":[s.rect.left(),s.rect.top(),s.rect.width(),s.rect.height()],"opacity":s.opacity})).collect::<Vec<_>>()});
                     std::fs::write(
                         path.with_extension("json"),
                         serde_json::to_vec_pretty(&meta).unwrap(),
@@ -30,25 +34,29 @@ fn visual_fixture() {
                 }
                 let close = self.hold_ms == 0;
                 let ctx = ui.ctx().clone();
-                ui.ctx().request_screenshot(move |capture| {
-                    let rgba: Vec<u8> = capture
-                        .pixels
-                        .iter()
-                        .flat_map(|p| p.to_srgba_unmultiplied())
-                        .collect();
-                    image::save_buffer(
-                        &path,
-                        &rgba,
-                        capture.size[0] as u32,
-                        capture.size[1] as u32,
-                        image::ColorType::Rgba8,
-                    )
-                    .unwrap();
+                if self.app.probe_opacity.is_some() {
                     std::fs::write(path.with_extension("ready"), b"ready").unwrap();
-                    if close {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                });
+                } else {
+                    ui.ctx().request_screenshot(move |capture| {
+                        let rgba: Vec<u8> = capture
+                            .pixels
+                            .iter()
+                            .flat_map(|p| p.to_srgba_unmultiplied())
+                            .collect();
+                        image::save_buffer(
+                            &path,
+                            &rgba,
+                            capture.size[0] as u32,
+                            capture.size[1] as u32,
+                            image::ColorType::Rgba8,
+                        )
+                        .unwrap();
+                        std::fs::write(path.with_extension("ready"), b"ready").unwrap();
+                        if close {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                }
             }
             if self.started.elapsed() > Duration::from_millis(self.hold_ms.max(8000)) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -99,8 +107,7 @@ fn visual_fixture() {
         event_loop_builder: Some(Box::new(|b| {
             b.with_any_thread(true);
         })),
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
+        ..crate::overlay::graphics()
     };
     let path = std::env::temp_dir().join(format!("amlyric-bubbles-{scene}.png"));
     let check = path.clone();
@@ -161,5 +168,5 @@ fn visual_fixture() {
         }),
     )
     .unwrap();
-    assert!(check.exists());
+    assert!(check.exists() || std::env::var_os("AMLYRIC_FADE_PROBE").is_some());
 }

@@ -13,6 +13,7 @@ pub const HORIZONTAL: f32 = 14.0;
 pub const VERTICAL: f32 = 8.0;
 pub const RELATED_GAP: f32 = 4.0;
 pub const GROUP_GAP: f32 = 10.0;
+const HOLD: Duration = Duration::from_millis(240);
 const EXIT: Duration = Duration::from_millis(180);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -381,12 +382,17 @@ impl Plan {
                 });
                 self.entries.get_mut(&i).unwrap().retired = None;
             } else if let Some(entry) = self.entries.get_mut(&i) {
-                entry.retired.get_or_insert(now);
+                entry.retired.get_or_insert_with(|| {
+                    now - Duration::from_millis(ms.saturating_sub(voice.line.end_ms).max(0) as u64)
+                        .min(HOLD + EXIT)
+                });
             }
         }
         self.entries.retain(|_, e| {
-            e.retired
-                .is_none_or(|at| !reduced && now.saturating_duration_since(at) < EXIT)
+            e.retired.is_none_or(|at| {
+                now.saturating_duration_since(at)
+                    < HOLD + if reduced { Duration::ZERO } else { EXIT }
+            })
         });
         let ordered = self.order();
         let response = if seek || reduced {
@@ -425,7 +431,12 @@ impl Plan {
             };
             entry.target = Pos2::new(x, y);
             let leave = entry.retired.map_or(0.0, |at| {
-                ease(now.saturating_duration_since(at).as_secs_f32() / EXIT.as_secs_f32())
+                ease(
+                    now.saturating_duration_since(at)
+                        .saturating_sub(HOLD)
+                        .as_secs_f32()
+                        / EXIT.as_secs_f32(),
+                )
             });
             entry.target.y += if placement.direction.bottom {
                 -9.0

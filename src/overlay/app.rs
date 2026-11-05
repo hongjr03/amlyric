@@ -37,6 +37,8 @@ pub struct App {
     reduced: bool,
     #[cfg(test)]
     scene: Option<Scene>,
+    #[cfg(test)]
+    probe_opacity: Option<f32>,
 }
 impl App {
     pub fn new(shared: playback::Shared, cfg: Config) -> Self {
@@ -63,6 +65,8 @@ impl App {
             reduced: win::reduced_motion(),
             #[cfg(test)]
             scene: None,
+            #[cfg(test)]
+            probe_opacity: None,
         }
     }
 }
@@ -79,7 +83,7 @@ impl eframe::App for App {
             _ => None,
         });
         if let Some(hwnd) = hwnd {
-            win::enable_per_pixel_alpha(hwnd);
+            win::configure_window(hwnd);
         }
         if !self.hwnd_done {
             win::disable_window_shadow(frame);
@@ -285,6 +289,12 @@ impl eframe::App for App {
                 role: Role::Lead,
             });
             status = Some((text, rect));
+        }
+        #[cfg(test)]
+        if let Some(opacity) = self.probe_opacity {
+            for surface in &mut scene.surfaces {
+                surface.opacity = opacity;
+            }
         }
         let palette = self
             .artwork

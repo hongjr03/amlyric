@@ -143,11 +143,74 @@ fn reflow_is_continuous_and_retiring_entries_hold_their_slot_until_faded() {
         plan.update(p, 6001, start + Duration::from_millis(220), place, false);
         assert!(plan.entries.contains_key(&2));
         plan.update(p, 6080, start + Duration::from_millis(300), place, false);
+        assert_eq!(plan.entries[&2].opacity, 1.0);
+        plan.update(p, 6320, start + Duration::from_millis(540), place, false);
         assert!(plan.entries[&2].opacity > 0.0 && plan.entries[&2].opacity < 1.0);
-        plan.update(p, 6200, start + Duration::from_millis(420), place, false);
+        plan.update(p, 6420, start + Duration::from_millis(640), place, false);
         assert!(!plan.entries.contains_key(&2));
         let lead = &plan.entries[&0];
         assert_ne!(lead.position, lead.target);
+    });
+}
+#[test]
+fn hold_ends_on_schedule_with_reduced_motion_and_does_not_delay_other_voices() {
+    context(|p| {
+        for reduced in [false, true] {
+            let mut plan = Plan::build(p, fixture(), 400.0, false);
+            let start = Instant::now();
+            let place = placement(false, true);
+            plan.update(p, 5990, start, place, true);
+            // The first end frame arrives 100 ms late; it consumes that part of the hold.
+            plan.update(p, 6100, start + Duration::from_millis(110), place, reduced);
+            assert_eq!(plan.entries[&2].opacity, 1.0);
+            plan.update(p, 6239, start + Duration::from_millis(249), place, reduced);
+            assert_eq!(plan.entries[&2].opacity, 1.0);
+            plan.update(p, 6240, start + Duration::from_millis(250), place, reduced);
+            assert_eq!(plan.entries.contains_key(&2), !reduced);
+            if !reduced {
+                plan.update(p, 6330, start + Duration::from_millis(340), place, reduced);
+                assert!((plan.entries[&2].opacity - 0.5).abs() < 0.01);
+                // Paused playback does not resurrect an expired bubble; exit motion can settle.
+                plan.update(p, 6330, start + Duration::from_millis(440), place, reduced);
+                assert!(!plan.entries.contains_key(&2));
+            }
+            assert!(plan.entries.contains_key(&0));
+            assert!(plan.entries.contains_key(&1));
+        }
+        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let start = Instant::now();
+        let place = placement(false, true);
+        plan.update(p, 6900, start, place, true);
+        plan.update(p, 7100, start + Duration::from_millis(200), place, false);
+        assert!(plan.entries.contains_key(&0)); // parent is holding
+        assert!(plan.entries.contains_key(&1)); // backing continues singing
+        plan.update(p, 7500, start + Duration::from_millis(600), place, false);
+        assert!(!plan.entries.contains_key(&0));
+        assert!(plan.entries.contains_key(&1));
+    });
+}
+#[test]
+fn next_line_enters_on_its_ttml_start_while_previous_line_holds() {
+    context(|p| {
+        let lyrics = Arc::new(crate::lyrics::parse(
+            r#"<tt><body><p begin="0" end="1">First</p><p begin="1" end="2">Next</p></body></tt>"#,
+        ).unwrap());
+        let mut plan = Plan::build(p, lyrics, 400.0, false);
+        let start = Instant::now();
+        let place = placement(false, true);
+        plan.update(p, 990, start, place, true);
+        plan.update(p, 1000, start + Duration::from_millis(10), place, false);
+        assert_eq!(plan.entries.len(), 2);
+        assert_eq!(plan.entries[&0].opacity, 1.0);
+        assert_eq!(plan.entries[&1].appeared, start + Duration::from_millis(10));
+        plan.update(p, 1200, start + Duration::from_millis(210), place, false);
+        assert_eq!(plan.entries[&0].opacity, 1.0);
+        assert!(plan.entries[&1].opacity > 0.9);
+        // A seek even into the hold interval rebuilds from active vocals only.
+        plan.update(p, 1800, start + Duration::from_millis(226), place, false);
+        plan.update(p, 1100, start + Duration::from_millis(242), place, false);
+        assert!(!plan.entries.contains_key(&0));
+        assert!(plan.entries.contains_key(&1));
     });
 }
 #[test]

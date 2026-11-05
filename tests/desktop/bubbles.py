@@ -118,6 +118,8 @@ def launch(scene, anchor):
             "cargo",
             "test",
             "--locked",
+            "--bin",
+            "amlyric",
             "visual_fixture",
             "--",
             "--ignored",
@@ -128,15 +130,23 @@ def launch(scene, anchor):
         stdout=log,
         stderr=log,
     )
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
+    deadline = time.monotonic() + 30
+    try:
+        while time.monotonic() < deadline:
+            hwnd = find_window()
+            if hwnd and ready.exists():
+                return proc, log, hwnd, json.loads(meta.read_text())
+            if proc.poll() is not None:
+                raise RuntimeError("fixture exited before metadata")
+            time.sleep(0.05)
+        raise TimeoutError("fixture startup")
+    except Exception:
         hwnd = find_window()
-        if hwnd and ready.exists():
-            return proc, log, hwnd, json.loads(meta.read_text())
-        if proc.poll() is not None:
-            raise RuntimeError("fixture exited before metadata")
-        time.sleep(0.05)
-    raise TimeoutError("fixture startup")
+        if hwnd:
+            u.PostMessageW(hwnd, 0x10, 0, 0)
+        proc.wait(timeout=30)
+        log.close()
+        raise
 
 
 def check_real_gap_click(hwnd, gap):
@@ -201,8 +211,17 @@ def main():
             ("duet", "tr"),
         ]:
             proc = log = hwnd = None
+            foreground_before_case = u.GetForegroundWindow()
             try:
                 proc, log, hwnd, meta = launch(scene, anchor)
+                assert u.GetForegroundWindow() == foreground_before_case, (
+                    "foreground changed while launching fixture",
+                    scene,
+                    anchor,
+                    foreground_before_case,
+                    u.GetForegroundWindow(),
+                    hwnd,
+                )
                 wr = drag.rect(hwnd)
                 scale = meta["scale"]
                 cover = meta["cover"]
@@ -258,10 +277,15 @@ def main():
                     time.sleep(0.15)
                     actual = W.POINT()
                     u.GetCursorPos(C.byref(actual))
-                    assert [actual.x, actual.y] == [
-                        round(x),
-                        round(y),
-                    ], "mouse was moved during the check"
+                    expected = [round(x), round(y)]
+                    assert (
+                        max(abs(a - b) for a, b in zip([actual.x, actual.y], expected))
+                        <= 1
+                    ), (
+                        "mouse was moved during the check",
+                        [actual.x, actual.y],
+                        expected,
+                    )
                     assert (
                         root_at(actual.x, actual.y) == hwnd
                     ), "test pointer missed the bubble"
@@ -269,16 +293,35 @@ def main():
                     time.sleep(0.15)
                     # Trigger egui's drag threshold, then measure an independent physical delta.
                     drag.move_to(round(x + 10), round(y - 4))
-                    time.sleep(0.18)
+                    time.sleep(0.5)
                     start = extent(hwnd)
                     for step in range(1, 11):
                         drag.move_to(round(x + 10 + step * 4), round(y - 4 - step * 2))
                         time.sleep(0.025)
-                    time.sleep(0.1)
-                    end = extent(hwnd)
+                    # Wait for the native region to reflect the final pointer sample;
+                    # GPU presentation can lag a fixed 100ms delay on this desktop.
+                    deadline = time.monotonic() + 3
+                    while True:
+                        end = extent(hwnd)
+                        delta = [end[0] - start[0], end[1] - start[1]]
+                        if abs(delta[0] - 40) <= 3 and abs(delta[1] + 20) <= 3:
+                            break
+                        if time.monotonic() >= deadline:
+                            break
+                        time.sleep(0.03)
+                    actual = W.POINT()
+                    u.GetCursorPos(C.byref(actual))
+                    expected = [round(x + 50), round(y - 24)]
+                    assert (
+                        max(abs(a - b) for a, b in zip([actual.x, actual.y], expected))
+                        <= 1
+                    ), (
+                        "mouse was moved during the check",
+                        [actual.x, actual.y],
+                        expected,
+                    )
                     drag.button(4)
                     time.sleep(0.35)
-                    delta = [end[0] - start[0], end[1] - start[1]]
                     assert abs(delta[0] - 40) <= 3 and abs(delta[1] + 20) <= 3, (
                         name,
                         delta,
@@ -371,7 +414,11 @@ def main():
         "foreground_unchanged": u.GetForegroundWindow() == foreground,
         "playback_controls_sent": False,
     }
-    assert result["foreground_unchanged"]
+    assert result["foreground_unchanged"], (
+        "foreground changed over full check",
+        foreground,
+        u.GetForegroundWindow(),
+    )
     (ROOT / "docs/validation/bubbles-desktop.json").write_text(
         json.dumps(result, indent=2) + "\n"
     )

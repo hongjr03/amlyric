@@ -178,7 +178,7 @@
       "rootTranslationOutsideBaseline": true,
       "commonEdgeAligned": true,
       "anchor": "tl",
-      "time": 9.35,
+      "time": 9.5,
       "nodes": [
         {
           "originalHeight": 42.09375,
@@ -426,7 +426,7 @@
       "rootTranslationOutsideBaseline": true,
       "commonEdgeAligned": true,
       "anchor": "tr",
-      "time": 9.35,
+      "time": 9.5,
       "nodes": [
         {
           "originalHeight": 42.09375,
@@ -674,7 +674,7 @@
       "rootTranslationOutsideBaseline": true,
       "commonEdgeAligned": true,
       "anchor": "bl",
-      "time": 9.35,
+      "time": 9.5,
       "nodes": [
         {
           "originalHeight": 42.09375,
@@ -922,7 +922,7 @@
       "rootTranslationOutsideBaseline": true,
       "commonEdgeAligned": true,
       "anchor": "br",
-      "time": 9.35,
+      "time": 9.5,
       "nodes": [
         {
           "originalHeight": 42.09375,
@@ -1008,62 +1008,62 @@
   },
   "motion_samples": [
     {
-      "t": 2.95,
+      "t": 2.9589999998569496,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 2.9958,
+      "t": 3.0257999998569485,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.0458000000000003,
+      "t": 3.075699999856949,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.0791,
+      "t": 3.1257999998569486,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.1291,
+      "t": 3.1923999998569488,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.1791000000000005,
+      "t": 3.2424999998569493,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.2293000000000003,
+      "t": 3.2923999998569493,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.2791000000000006,
+      "t": 3.342299999856949,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.3124,
+      "t": 3.392399999856949,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.3625000000000003,
+      "t": 3.4423999998569488,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.4125,
+      "t": 3.5092999998569483,
       "y": 736.09375,
       "font": "29px"
     },
     {
-      "t": 3.4625,
+      "t": 3.559099999856948,
       "y": 736.09375,
       "font": "29px"
     }
@@ -1092,9 +1092,9 @@
   "continuous_motion": {
     "tl": {
       "anchor": "tl",
-      "frames": 866,
+      "frames": 865,
       "collision_frames_above_half_opacity": 0,
-      "max_visible_vertical_frame_step_px": 32.93798828125,
+      "max_visible_vertical_frame_step_px": 33.269012451171875,
       "collision_examples": []
     },
     "tr": {
@@ -1118,5 +1118,8 @@
       "max_visible_vertical_frame_step_px": 32.93798828125,
       "collision_examples": []
     }
-  }
+  },
+  "post_vocal_hold_ms": 240,
+  "fade_ms": 180,
+  "reduced_motion_hold_checked": true
 }

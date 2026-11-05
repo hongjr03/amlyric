@@ -25,7 +25,7 @@ const path = require("node:path");
   const reports = [];
   for (const anchor of ["tl", "tr", "bl", "br"]) {
     await page.locator(`button[data-anchor=${anchor}]`).click();
-    for (const t of [1.5, 3.5, 5.8, 9.35, 11.6, 14.5]) {
+    for (const t of [1.5, 3.5, 5.8, 9.5, 11.6, 14.5]) {
       await page.evaluate((t) => window.bubbleStudy.seek(t), t);
       await page.waitForTimeout(100);
       const report = await page.evaluate(() => {
@@ -190,8 +190,11 @@ const path = require("node:path");
   await page.locator("#play").click();
   await page.locator("#motion").check();
   await page.evaluate(() => window.bubbleStudy.seek(9.05));
+  if ((await page.locator(".bubble-group[data-id=third]").count()) !== 1)
+    throw Error("post-vocal hold missing in reduced motion");
+  await page.evaluate(() => window.bubbleStudy.seek(9.25));
   if (await page.locator(".bubble-group[data-id=third]").count())
-    throw Error("ended lead retained in reduced motion");
+    throw Error("ended lead retained after hold in reduced motion");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);
   await page.locator("button[data-anchor=bl]").click();
@@ -225,6 +228,9 @@ const path = require("node:path");
     JSON.stringify(
       {
         errors,
+        post_vocal_hold_ms: 240,
+        fade_ms: 180,
+        reduced_motion_hold_checked: true,
         cases: reports,
         lead_dimensions_stable: { before, after },
         motion_samples: motion,

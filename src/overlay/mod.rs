@@ -8,6 +8,25 @@ mod layout;
 mod window;
 use crate::playback;
 
+pub(crate) fn graphics() -> eframe::NativeOptions {
+    use eframe::{egui_wgpu::WgpuSetup, wgpu};
+    let mut options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    if let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        // HWND swapchains discard alpha on Windows. Let wgpu own a DirectComposition
+        // visual instead, so its premultiplied surface reaches the desktop compositor.
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        setup
+            .instance_descriptor
+            .backend_options
+            .dx12
+            .presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    options
+}
+
 pub fn run() -> eframe::Result<()> {
     let cfg = config::load();
     let shared = playback::shared();
@@ -28,8 +47,7 @@ pub fn run() -> eframe::Result<()> {
 
     let opts = eframe::NativeOptions {
         viewport: vp,
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
+        ..graphics()
     };
 
     let app_cfg = cfg.clone();

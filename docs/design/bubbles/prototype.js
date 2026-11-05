@@ -91,6 +91,7 @@
   let wasPlayingBeforeSeek = false;
   let reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   controls.motion.checked = reduced;
+  const hold = 0.24;
   const fade = 0.18;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const ease = (x) => {
@@ -181,7 +182,8 @@
   }
   function visibleLines() {
     return lines.filter(
-      (line) => time >= line.begin && time < line.end + (reduced ? 0 : fade),
+      (line) =>
+        time >= line.begin && time < line.end + hold + (reduced ? 0 : fade),
     );
   }
   function order(linesInView) {
@@ -227,11 +229,11 @@
       // Text dimensions are fixed for a line until an explicit viewport/translation setting change.
       node.width = fixedWidth;
       node.height = node.group.offsetHeight;
-      const exiting = time >= line.end;
+      const exiting = time >= line.end + hold;
       const leave = exiting
         ? reduced
           ? 1
-          : ease((time - line.end) / fade)
+          : ease((time - line.end - hold) / fade)
         : 0;
       node.opacity = exiting
         ? 1 - leave
@@ -245,7 +247,9 @@
         cursor === null
           ? isBottom()
             ? baseline - node.bubble.offsetHeight
-            : baseline - (node.group.getBoundingClientRect().height-node.bubble.getBoundingClientRect().height)
+            : baseline -
+              (node.group.getBoundingClientRect().height -
+                node.bubble.getBoundingClientRect().height)
           : isBottom()
             ? cursor - node.height
             : cursor;

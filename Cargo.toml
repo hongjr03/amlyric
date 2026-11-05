@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# The overlay uses Glow and bundled fonts; WGPU/system-font integrations are unused.
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+# WGPU presents premultiplied alpha to the Windows desktop compositor.
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts"] }
 egui = "0.37"
 quick-xml = "0.42.0"
 serde = { version = "1.0.229", features = ["derive"] }

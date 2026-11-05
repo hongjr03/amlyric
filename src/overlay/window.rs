@@ -1,27 +1,25 @@
 //! Native desktop canvas, nonactivating pointer capture and rounded input islands.
 use egui::{Pos2, Rect};
 use windows::Win32::{
-    Foundation::{COLORREF, HWND, POINT},
+    Foundation::{HWND, POINT},
     Graphics::Gdi::*,
     UI::WindowsAndMessaging::*,
 };
 fn handle(hwnd: isize) -> HWND {
     HWND(hwnd as *mut _)
 }
-pub fn enable_per_pixel_alpha(hwnd: isize) {
+pub fn configure_window(hwnd: isize) {
     unsafe {
         let h = handle(hwnd);
         let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let required = (WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
-        if ex & required == required && ex & WS_EX_APPWINDOW.0 as isize == 0 {
+        let required = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+        let removed = (WS_EX_APPWINDOW.0 | WS_EX_LAYERED.0) as isize;
+        if ex & required == required && ex & removed == 0 {
             return;
         }
         ex |= required;
-        ex &= !(WS_EX_APPWINDOW.0 as isize);
+        ex &= !removed;
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-        if let Err(e) = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA) {
-            eprintln!("[amlyric] 无法设置窗口透明度: {e}");
-        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

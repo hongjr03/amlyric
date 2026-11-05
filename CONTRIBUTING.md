@@ -1,6 +1,6 @@
 # Development
 
-Build on Windows x64 with stable Rust. Runtime uses Windows curl and WebView2 for login; it does not require Python. See [architecture](docs/architecture.md) for ownership and [README](README.md) for product behavior.
+Build on Windows x64 with stable Rust and a DX12-capable adapter. Runtime uses Windows curl and WebView2 for login; it does not require Python. See [architecture](docs/architecture.md) for ownership and [README](README.md) for product behavior.
 
 Run the normal checks before committing:
 
@@ -28,7 +28,10 @@ Optional desktop checks require Python's standard library. The bubble check laun
 
 ```powershell
 python tests/desktop/bubbles.py
+python tests/desktop/bubble_alpha.py
 ```
+
+The alpha check samples actual desktop pixels over an independent-process backdrop at six opacities. It verifies the production WGPU DX12 DirectComposition path; rendered screenshot alpha and hit-test regions alone cannot establish correct desktop fades. Run desktop checks sequentially, close an overlapping live overlay normally, and avoid moving the mouse during the drag check. The alpha probe overrides only test-fixture surfaces and never writes user config.
 
 Store validation summaries under `docs/validation/`; log identities, timings, counts and outcomes only. Do not commit credentials, raw TTML or PCM. Keep historical research evidence distinct from current behavior. Profile updates must establish the new package/hash/layout before adding support; copying offsets into a permissive fallback is not validation.
 
