@@ -67,12 +67,32 @@
     "config_preserved": true
   },
   "limits": [
-    "no warm-up while any client window is visible",
-    "ui automation id or window shape change makes warm-up skip silently",
+    "client window visible: lyrics panel briefly appears then closes",
+    "ui automation id change makes warm-up skip silently",
     "client fully quit leaves nothing to warm",
     "cache eviction or single documents over 1 MiB count as misses"
   ],
   "playback_controls_sent": false,
   "lyrics_or_credentials_or_audio_saved": false,
-  "utc": "2026-11-06T09:00:52+00:00"
+  "utc": "2026-11-06T09:00:52+00:00",
+  "warmup_policy": {
+    "deadline_seconds": 6,
+    "ready_check_ms": 100,
+    "attempts_seconds": [
+      0,
+      6,
+      15
+    ],
+    "visible_client_window": "warm anyway; panel may flash briefly",
+    "cache_poll_seconds": {
+      "first_minute": 5,
+      "later": 15
+    }
+  },
+  "measured_track_change_latency_seconds": [
+    0.0,
+    1.5,
+    1.0,
+    1.0
+  ]
 }
