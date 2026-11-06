@@ -1,0 +1,61 @@
+# 取舍：Windows 版的各种 trick 在 macOS 上怎么办
+
+Windows 版为了拿到**官方客户端手里的逐字歌词**，做了大量逆向。有些是必要的工程判断，有些是为了绕过 Windows 平台缺少公开接口而付出的代价。macOS 的脚本接口、窗口模型和缓存布局完全不同，所以这里不移植 hack，而是逐条判断：**哪些思想要留，哪些实现要换掉，哪些直接删掉**。
+
+## 判断表
+
+| Windows 版做法 | 判断 | macOS 版做法 |
+| --- | --- | --- |
+| 固定包哈希 + `AMP.Services.dll` 固定 RVA + `ReadProcessMemory` 扫描约 500 MiB 内存找工厂，沿 vtable 取 AdamId / 位置 / TTML / Artwork URI | **删** | 官方 AppleScript 字典：`player position`、`player state`、`current track` 及其属性、`artwork 1` 的 `data`。身份的精确 ID 来自曲目自身 MP4 文件的标准 `cnID` atom。 |
+| 进程外 worker（`current_exe --native-worker`）+ 匿名管道 + 快照前后指针复核 + PID 变化退避 | **删** | 单个进程内一条串行 observation queue。worker 存在的原因是只读句柄的进程隔离，这里没有跨进程读取，自然不需要协议、超时和生命周期管理。 |
+| UI Automation 找 `LyricsToggleButton`，把歌词开关切到开、等资产出现再切回（用户窗口可见时会闪一下） | **删** | 不自动改动客户端界面。只读客户端**自己已经抓取**的歌词资产；没有就只显示封面，状态栏说明原因，菜单里告诉用户如何在「音乐」里打开歌词。 |
+| 扫 `INetCache` 的 `syllable-lyrics[n].json` 文件名，核对 `playParams.catalogId`，按写入时间取最新 | **留思想，换实现** | 读 `~/Library/Caches/com.apple.Music/fsCachedData` 里的 JSON **正文**：`data[].id` / `playParams.catalogId` 精确匹配，必要时用歌名+艺人+专辑+时长四字段严格校验且要求唯一命中。不依赖文件名、不读 `Cache.db` 的私有 schema、不联网、不碰凭据。 |
+| `artwork.sqlite` + 资料库文件头 `hfma` + 图片 SHA-256 + 三个缓存根目录路由 | **删** | `data of artwork 1 of current track` 直接给 JPEG，系统 API 已经替我们做了身份绑定。 |
+| 封面四色流动网格（四个旋转各向异性高斯**加权平均** + 正弦 warp + 一张 1200×1000 共享场按 UV 取样） | **留（移植）** | `MeshRenderer` 用同一套公式生成一张共享纹理，每个气泡把自己那块 clip 出来，所以相邻气泡背景连续。不是「每个气泡画四个径向渐变」——那个写法会糊成一片刺眼的线性色带。 |
+| WASAPI 进程树回环 + 48 kHz 双声道 4096 点 Hann FFT 驱动网格背景 | **删频段项** | flow 由歌词活动驱动（Windows 版本来就有这个 fallback），公式里的 `bands` 项恒为 0。macOS 的公开进程音频 tap 需要录音授权，为纯装饰索要权限不划算；不采集、不保存任何音频。 |
+| WGPU DX12 + `DxgiFromVisual` DirectComposition 视觉，才能让预乘 alpha 正确合成淡出 | **删** | 原生 `NSWindow` + `NSView` 就是透明合成；淡出直接设 `NSWindow.alphaValue`，由 WindowServer 合成。 |
+| 覆盖整个工作区的透明 HWND + GDI 圆角 region 做"输入岛"，空白穿透 | **删，换成更彻底的做法** | **每个气泡就是一个独立小 `NSPanel`**。窗口本身就等于可见区域，气泡之间的空隙根本没有窗口覆盖，点击天然落到下层应用；不需要全屏画布、不需要 region、不需要全局鼠标监听、不需要切换 `ignoresMouseEvents`。 |
+| 非激活鼠标捕获、不抢前台焦点、整组拖动 | **留** | `.nonactivatingPanel` + `canBecomeKey = false`。但**不用**阻塞式 `nextEvent(... .eventTracking)` 拖循环：它会让 default 模式的 60fps Timer 停摆，窗口只在 mouseUp 时跳过去。改为标准 `mouseDragged`/`mouseUp` 覆写 + 逐事件直接平移窗口，Timer 挂到 `.common` 模式。 |
+| 窗口不占任务栏 | **改** | Windows 的「不占任务栏」在 macOS 上等价于 `.accessory` + `LSUIElement`，结果连 Dock 和 ⌘Tab 都找不到程序、也不好退出。默认改为 `.regular`（有 Dock 图标、⌘Q 可退），`--background` 才恢复无 Dock 模式；气泡窗口本身仍然不抢焦点。 |
+| 缓存位置 + 本地单调时钟插值、暂停/seek 重锚、连续 3 秒无进度即停止外推 | **留并改进** | 官方 `player position` 是活值而非陈旧缓存字段；另外把 Apple Event 往返**中点**作为采样时刻，减少事件延迟带来的偏差。停滞保护与重锚规则照搬。 |
+| TTML 模型：混合文本、词间空格、真实逐字时间、agents、翻译、伴唱独立生命周期、不虚报质量 | **留（移植）** | Swift 版用 `LyricPart` 列表 + UTF-16 进度替代 UTF-8 字节偏移；高亮用**逐字着色**（只改颜色，不改排版），因此不会出现重排或字形测量误差。 |
+| 气泡布局：64pt 封面锚点、29/18/14 字号、共同边对齐、上下生长、240 ms 停留 + 180 ms 淡出、reduced motion、seek 重建 | **留（移植）** | 纯 `LayoutEngine` 输出 `Scene`，`WindowPool` 按稳定 id 对账窗口。布局和窗口彻底解耦，可以脱离桌面跑检查。 |
+| 封面派生多声部固定色调（CIEDE2000 精确 max-min 搜索，近纯色封面用明度阶梯 + 网格尺度） | **留思想，简化实现** | OKLab + 贪心 max-min；仍然只在**真正共现**的声部之间求区分，仍然固定不随 A/B/A 变化，单声部仍保持原封面网格。用 80 行替代 500 行。 |
+| 内嵌 IBM Plex Sans / SC / TC，并给 CJK 加 `y_offset_factor = 0.495` 基线 hack | **删** | 系统字体 + CoreText 原生 CJK 回退与基线对齐；不强制 `lineHeight = 1.4×字号`（固定行框会把空白塞在字形下方，实测墨迹中心偏 4.2pt），改用自然行高 + 适度行距。 |
+| 按 `galley.rect ∪ mesh_bounds`（**字形墨迹**边界）居中文字 | **留（等价实现）** | `TextRenderer` 用 AppKit 自然排版 + 墨迹对齐的居中；离屏像素断言保证墨迹中心落在气泡中心 ±2pt。 |
+| 不登录、不联网、不读凭据、不注入、不写目标内存、不保存歌词正文 | **留** | 全部只读；不发起网络请求；不解析 token / cookie；歌词 TTML 只在内存里，诊断只输出结构计数。 |
+| 没有歌词时不显示"暂无歌词"气泡，只留封面 | **留** | 气泡区保持干净；原因放到状态栏和 `status` 诊断里，不假装成歌词。 |
+| 配置只存封面锚点和气泡宽度，忽略旧固定窗口字段 | **留** | 锚点改成**全局 AppKit 坐标**，跨屏拖动不会把气泡绑死在主显示器上；不需要迁移旧窗口位置。 |
+
+## 为什么歌词仍然来自客户端缓存
+
+macOS 上并没有公开的逐字歌词接口：
+
+- AppleScript 的 `lyrics` 属性是纯文本，且流媒体曲目为空；
+- `MusicKit` 只暴露 `hasLyrics`，不返回 TTML；
+- `amp-api.music.apple.com/v1/catalog/.../syllable-lyrics` 需要 developer token（实测无 token 返回 401），抓 token 等于把网页私有接口和凭据链条重新引入；
+- `MediaRemote` 是私有框架，也不提供歌词。
+
+而「音乐」自己的歌词视图会把 `songs?...&include=syllable-lyrics` 的响应（含 `ttmlLocalizations`）写进它的 `NSURLCache`。所以**沿用 Windows 版最正确的那个判断：歌词资产由客户端自己负责获取，我们只读它已经拿到的那一份**。区别是 macOS 的响应正文自带精确 ID 和元数据，不再需要按文件名猜、不再需要校验二进制哈希。
+
+代价必须说清楚：**客户端没抓过歌词时，这里只有封面**。我们没有复刻 Windows 那种偷偷点按钮的预热，也拒绝了抓 token 联网补词。菜单里的「歌词没有出现？」会解释如何让客户端准备歌词；一旦客户端写入缓存，悬浮窗会在几次轮询内自动出现，不需要重启。
+
+## 已知边界
+
+- 流媒体曲目没有本地文件，`cnID` 不可用；此时用四字段严格校验 + 唯一性判定，**不做模糊搜索、不用 ISRC/时长单独识曲**。Apple 自己的请求用 `filter[equivalents]`，因此即使 `cnID` 存在，也可能与响应 ID 不同；精确 ID 未命中时仍允许严格元数据兜底。
+- 时间来自 AppleScript 轮询 + 本地插值，不是播放器内部时钟；不承诺毫秒级可听同步。
+- 圆角外的四个小方角仍属于窗口矩形：`NSView.hitTest` 在那里返回 `nil` 不接受点击，但 AppKit 没有 HWND region 的等价物，这几个角不会把点击继续传给下层应用。这是相对 Windows 版唯一的交互退化。
+- Apple Events 需要自动化授权；打包成 `.app` 时 `Info.plist` 带 `NSAppleEventsUsageDescription`。从终端直接运行时继承终端的授权。
+- 背景动画不跟随音频频谱；它跟随歌词活动，暂停时冻结。
+- 没有菜单/快捷键控制播放、没有锁定状态、没有手动延迟调整，与 Windows 版一致。
+
+## 结构
+
+```
+Sources/AmlyricCore/     平台无关：TTML、时钟、缓存、身份、布局、色调、文本、配置
+Sources/AmlyricApp/      AppKit：窗口池、绘制、拖动、状态栏、CLI
+Sources/AmlyricChecks/   一组不依赖 XCTest 的断言，供 selftest 与 swift test 共用
+Tests/AmlyricCoreTests/  标准 XCTest 包装（需要完整 Xcode）
+```
+
+`AmlyricCore` 不依赖窗口；`LayoutEngine` 输出纯 `Scene`；`WindowPool` 把 `Scene` 对账成窗口。这样布局、时钟、解析、缓存都能在无桌面的环境下验证。

@@ -2,6 +2,8 @@
 
 Apple Music for Windows 的桌面歌词悬浮窗。正式运行链路全部使用 Rust，不需要 Python；通过进程外只读方式获取官方客户端现有的歌曲身份、状态、缓存位置和 TTML。
 
+**macOS 版见 [`macos/`](macos/README.md)**：用官方 AppleScript 字典、客户端自己的歌词缓存和独立的透明 `NSPanel` 气泡重写，不移植内存读取、UI Automation 预热、DirectComposition 或回环 FFT 这些 Windows 平台 hack。逐条取舍见 [`macos/DESIGN.md`](macos/DESIGN.md)。
+
 ## 构建与运行
 
 需要 Windows x64、支持 DX12 的显卡和 Rust。程序无需额外登录，也不依赖 curl、WebView2 或 Python；Apple Music 客户端自己负责账号与资源获取。

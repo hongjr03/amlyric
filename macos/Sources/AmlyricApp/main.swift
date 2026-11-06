@@ -1,0 +1,122 @@
+import AppKit
+import AmlyricChecks
+
+let rawArguments = Array(CommandLine.arguments.dropFirst())
+let hideStatusItem = rawArguments.contains("--no-status-item")
+let backgroundMode = rawArguments.contains("--background")
+let arguments = rawArguments.filter { $0 != "--no-status-item" && $0 != "--background" }
+// Captured before NSApplication exists: the app that was frontmost before launch.
+let previousFrontmost = NSWorkspace.shared.frontmostApplication
+
+func usage() {
+    print("""
+    用法:
+      amlyric                          悬浮歌词窗
+      amlyric status [--seconds 8]     只读诊断（身份、状态、歌词结构）
+      amlyric demo                     合成场景预览，不读取「音乐」
+      amlyric pipeline                 用固定假源跑完整链路（桌面验证）
+      amlyric render [路径]            离屏渲染一张真实气泡预览 PNG
+      amlyric cache                    只读审计客户端已缓存的歌词结构
+      amlyric selftest                 无需 Xcode 的内置检查
+      amlyric help                     显示本说明
+
+    选项:
+      --background                     无 Dock 图标、无菜单栏激活（旧行为）
+      --no-status-item                 隐藏菜单栏图标（⌘Q 或 Dock 菜单退出）
+    """)
+}
+
+func invalid() -> Never {
+    fputs("未知命令或参数。运行 amlyric help 查看用法。\n", stderr)
+    exit(2)
+}
+
+/// A second overlay would stack bubbles on top of each other and race on the
+/// config file. Only applies to a real .app bundle; CLI diagnostics are free.
+func anotherInstanceRunning() -> Bool {
+    guard ProcessInfo.processInfo.environment["AMLYRIC_ALLOW_MULTIPLE"] == nil,
+          let bundleID = Bundle.main.bundleIdentifier else { return false }
+    let me = ProcessInfo.processInfo.processIdentifier
+    return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .contains { $0.processIdentifier != me }
+}
+
+func runWindowApp(_ mode: AppMode) -> Never {
+    if anotherInstanceRunning() {
+        fputs("amlyric 已在运行；请先退出已有实例（菜单栏「退出 amlyric」）。\n", stderr)
+        exit(0)
+    }
+    let app = NSApplication.shared
+    // NSApplication.delegate is weak: keep a strong reference for the whole
+    // run loop, otherwise applicationDidFinishLaunching is never delivered.
+    let delegate = AppDelegate(mode: mode, showStatusItem: !hideStatusItem,
+                               showDock: !backgroundMode,
+                               previousFrontmost: previousFrontmost)
+    app.delegate = delegate
+    withExtendedLifetime(delegate) { app.run() }
+    exit(0)
+}
+
+switch arguments.first {
+case "selftest":
+    let results = Checks.runAll()
+    for result in results {
+        if result.passed { print("ok   \(result.name)") }
+        else { print("FAIL \(result.name): \(result.failure ?? "")") }
+    }
+    let failed = results.filter { !$0.passed }.count
+    print("\(results.count - failed)/\(results.count) checks passed")
+    exit(failed == 0 ? 0 : 1)
+
+case "status":
+    let rest = Array(arguments.dropFirst())
+    let seconds: Int
+    if rest.isEmpty {
+        seconds = 8
+    } else if rest.count == 2, rest[0] == "--seconds",
+              let value = Int(rest[1]), (1...120).contains(value) {
+        seconds = value
+    } else {
+        invalid()
+    }
+    StatusCommand.run(seconds: seconds)
+
+case "cache":
+    CacheCommand.run()
+
+case "render":
+    RenderCommand.run(path: arguments.dropFirst().first ?? "/tmp/amlyric-preview.png")
+
+case "display":
+    let resolver = DisplayResolver(savedAnchor: Config.load().anchor)
+    let payload: [String: Any] = [
+        "screens": NSScreen.screens.map { [
+            "frame": "\($0.frame)", "visible": "\($0.visibleFrame)",
+        ] },
+        "anchor_global": [resolver.anchorGlobal.x, resolver.anchorGlobal.y],
+        "selected_screen": resolver.screen().map { "\($0.frame)" } as Any? ?? NSNull(),
+        "visible": "\(resolver.visible)",
+        "area": "\(resolver.area)",
+        "local_anchor": "\(resolver.localAnchor)",
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload,
+                                             options: [.sortedKeys, .prettyPrinted]),
+       let text = String(data: data, encoding: .utf8) {
+        FileHandle.standardOutput.write(Data((text + "\n").utf8))
+    }
+
+case "help", "-h", "--help":
+    usage()
+
+case "pipeline":
+    runWindowApp(.pipeline)
+
+case "demo":
+    runWindowApp(.demo)
+
+case nil:
+    runWindowApp(.live)
+
+default:
+    invalid()
+}

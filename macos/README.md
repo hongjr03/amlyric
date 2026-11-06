@@ -1,0 +1,76 @@
+# amlyric for macOS
+
+Apple Music（「音乐」）的桌面歌词悬浮窗 macOS 实现。**完全只读**：不登录、不联网、不读取凭据、不注入、不修改客户端界面、不采集音频。歌词来自「音乐」自己已经抓取并缓存的 TTML；播放状态与封面来自它的官方 AppleScript 字典。
+
+与 Windows 版逐条对照的取舍见 [DESIGN.md](DESIGN.md)，验证记录见 [docs/validation.md](docs/validation.md)。
+
+## 构建与运行
+
+只需要 macOS 13+ 和 Swift 工具链（CommandLineTools 即可，不需要完整 Xcode）：
+
+```bash
+cd macos
+swift build                       # 或者 swift build -c release
+./.build/debug/amlyric             # 悬浮窗
+./.build/debug/amlyric status --seconds 8
+```
+
+打成可双击运行的 app（带自动化权限说明、`LSUIElement`）：
+
+```bash
+./Scripts/make-app.sh
+open dist/Amlyric.app
+```
+
+首次使用会请求「自动化 → 音乐」授权。从终端运行则继承终端的授权。Info.plist 里已声明 `NSAppleEventsUsageDescription`。
+
+## 命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `amlyric` | 悬浮歌词窗 |
+| `amlyric status [--seconds 8]` | 只读诊断：身份、播放位置、歌词结构与来源（JSON 行，无歌词正文） |
+| `amlyric cache` | 审计客户端已缓存的歌词资产，只输出 ID／名称／时长／行数／时间单元数 |
+| `amlyric display` | 打印屏幕列表、全局锚点、选中屏幕与局部锚点（多屏排查） |
+| `amlyric demo` | 合成场景预览，完全不读取「音乐」 |
+| `amlyric pipeline` | 用固定假源跑完整链路（缓存 → TTML → 布局 → 窗口），用于桌面验证 |
+| `amlyric render [路径]` | 离屏渲染真实气泡预览 PNG（同时导出 `-mesh.png` 网格纹理），不需要屏幕录制权限 |
+| `amlyric selftest` | 28 项内置检查，无需 Xcode/XCTest |
+| `amlyric help` | 用法 |
+| `--no-status-item` | 隐藏菜单栏图标 |
+
+检查：
+
+```bash
+./.build/debug/amlyric selftest                  # CommandLineTools 即可
+swift test                                     # 需要完整 Xcode（同一个断言套件）
+```
+
+配置保存在 `~/Library/Application Support/amlyric/config.json`，只有两项：封面锚点（全局 AppKit 坐标）和气泡宽度。`AMLYRIC_CACHE_DIR` 可把缓存读取指向别的目录，`AMLYRIC_ALLOW_MULTIPLE=1` 可绕过单实例检查，`AMLYRIC_RENDER_LIVE_COVER=1` 让 `render` 用「音乐」当前封面配色，三者仅用于诊断，生产环境不要设置。
+
+同一时间只允许一个悬浮窗实例；第二次启动 `.app` 会提示退出，避免双层气泡互相覆盖配置。
+
+**Dock 图标**：默认就是普通 macOS app（`.regular`），Dock 和 ⌘Tab 里都能看到，⌘Q 或 Dock 菜单可退出；所有气泡仍是 `.nonactivatingPanel`，正常使用不会抢焦点。启动时会把前台应用还回去一次。需要完全后台、无 Dock 图标时加 `--background`（对应 Windows 版「不占任务栏」的行为）。
+
+拖动封面或任一气泡可整组移动，松手后重新判定方向并保存锚点；拖动是逐鼠标事件平移窗口，不依赖定时器重排。
+
+## 歌词从哪来
+
+1. `AppleScriptMusicSource` 用官方字典取 `player position` / `player state` / `current track` 元数据 / 封面数据。
+2. 曲目有本地文件时，从其 MP4 `cnID` atom 读出精确 Adam ID；流媒体曲目没有文件。
+3. `ClientCache` 读 `~/Library/Caches/com.apple.Music/fsCachedData` 中客户端自己的 `syllable-lyrics` 响应 JSON，先按精确 ID 匹配；未命中（含 `filter[equivalents]` 造成的等价 ID）时，用歌名＋艺人＋专辑＋时长四字段严格校验且要求唯一。
+4. `TTML.parse` 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。
+5. `PlaybackClock` 在两次 Apple Event 之间用单调时钟插值，暂停/seek 重锚，进度停滞 3 秒后停止外推。
+6. `LayoutEngine` 产出气泡几何，`WindowPool` 把每个气泡变成独立的小 `NSPanel`。
+
+**重要**：macOS 没有公开的逐字歌词 API。客户端没抓过歌词时，悬浮窗只显示封面，不会编造、不会联网补词、也不会偷偷点开客户端的歌词按钮。在「音乐」里打开「窗口 → 歌词」后，客户端会把资产写入自己的缓存，这里会在几次轮询内自动显示。菜单栏的「歌词没有出现？」有同样说明。
+
+## 界面行为
+
+与 Windows 版保持一致：封面固定 64×64、主唱 29pt / 伴唱 18pt / 翻译 14pt；每组以封面为锚点，共同一侧对齐，上方向下生长、下方向上生长；唱完先完整停留 240 ms 再 180 ms 淡出，淡出后才让位；拖动封面或任一气泡可整组移动，松手重新判定方向；遵守「减少动态效果」；跳转不会补播已结束的句子。每个声部有封面派生的固定色调。
+
+点击穿透不是靠区域裁剪实现的：每个气泡是一个独立窗口，空隙处根本没有窗口。淡出用 `NSWindow.alphaValue`，不需要自定义合成器。窗口使用 `.nonactivatingPanel`，不抢焦点、`canJoinAllSpaces`、`fullScreenAuxiliary`。
+
+## 技术栈
+
+Swift 5.9 / SwiftPM，AppKit + CoreGraphics + Foundation + CoreText（经 AppKit）+ Foundation 的 `XMLParser`。没有第三方依赖，没有 Rust/Python/WebView/网络客户端，也没有 SQLite 依赖（缓存正文是纯 JSON 文件）。
