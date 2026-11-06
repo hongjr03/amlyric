@@ -1,115 +1,298 @@
 {
-  "desktop_cases": [
+  "desktop_cases": 80,
+  "mobile_cases": 20,
+  "covers": [
     {
-      "scenario": "same",
-      "anchor": "tl",
-      "passed": true
+      "cover": "warm",
+      "minimum_text_contrast_at_palette_corners": 7.2356748900557575,
+      "minimum_six_voice_oklab_distance": 0.09954903821148108,
+      "all_colors_in_srgb": true,
+      "neutral_cover": false,
+      "sources": [
+        "cover",
+        "cover",
+        "companion",
+        "companion",
+        "cover",
+        "cover"
+      ],
+      "field": [
+        [
+          0.31672478864009584,
+          0.20161297266995365,
+          0.1597920966041246
+        ],
+        [
+          0.314615330666982,
+          0.20936855670181742,
+          0.15793517742888497
+        ],
+        [
+          0.1889570726560172,
+          0.22035331529731017,
+          0.20429008579151842
+        ],
+        [
+          0.22580314466541324,
+          0.20907134730236643,
+          0.19476156446047985
+        ]
+      ],
+      "tones": [
+        [
+          0.2988764366624944,
+          0.11645344229334981,
+          0.05778004741266405
+        ],
+        [
+          0.06336379855740754,
+          0.33638833439586713,
+          0.3133638667755052
+        ],
+        [
+          0.39374356799573396,
+          0.22558955310798234,
+          0.34649938003025404
+        ],
+        [
+          0.1483495607337192,
+          0.15867728335457687,
+          0.32345944688039346
+        ],
+        [
+          0.005727887903734444,
+          0.2203211404949429,
+          0.10602941922669096
+        ],
+        [
+          0.39280358832898066,
+          0.25986860915066723,
+          0.08599860762065825
+        ]
+      ]
     },
     {
-      "scenario": "same",
-      "anchor": "tr",
-      "passed": true
+      "cover": "cool",
+      "minimum_text_contrast_at_palette_corners": 7.232208182543736,
+      "minimum_six_voice_oklab_distance": 0.08534264259675903,
+      "all_colors_in_srgb": true,
+      "neutral_cover": false,
+      "sources": [
+        "cover",
+        "companion",
+        "cover",
+        "companion",
+        "companion",
+        "companion"
+      ],
+      "field": [
+        [
+          0.16025597200271322,
+          0.2199762287390284,
+          0.25044442198078953
+        ],
+        [
+          0.19685341090697356,
+          0.24472966394609408,
+          0.2554994711004279
+        ],
+        [
+          0.1625123730253264,
+          0.22163325029214448,
+          0.22480812587715604
+        ],
+        [
+          0.17591165467224784,
+          0.23613014402785898,
+          0.2370601519586581
+        ]
+      ],
+      "tones": [
+        [
+          0.033001924995102676,
+          0.19956994827789915,
+          0.25541552646510735
+        ],
+        [
+          0.42150120605461316,
+          0.23614388767954309,
+          0.14839572536866166
+        ],
+        [
+          0.13909804813955118,
+          0.33806287362016085,
+          0.21958899485009548
+        ],
+        [
+          0.27697848821577625,
+          0.2660644391262806,
+          0.4440634114942157
+        ],
+        [
+          0.29516514402590377,
+          0.12202525124844199,
+          0.029804393283841577
+        ],
+        [
+          0.34641319397735254,
+          0.17070114585913493,
+          0.27366017079317473
+        ]
+      ]
     },
     {
-      "scenario": "same",
-      "anchor": "bl",
-      "passed": true
+      "cover": "mono",
+      "minimum_text_contrast_at_palette_corners": 7.356562876531518,
+      "minimum_six_voice_oklab_distance": 0.06495620710205935,
+      "all_colors_in_srgb": true,
+      "neutral_cover": true,
+      "sources": [
+        "companion",
+        "companion",
+        "companion",
+        "companion",
+        "companion",
+        "companion"
+      ],
+      "field": [
+        [
+          0.19477491583765397,
+          0.20996620485932616,
+          0.202548933789175
+        ],
+        [
+          0.22611219157300927,
+          0.23689493370340836,
+          0.22653906709957594
+        ],
+        [
+          0.19514703547486967,
+          0.21306253676429082,
+          0.20279365829278834
+        ],
+        [
+          0.20507385106775045,
+          0.22227862851069263,
+          0.21202224594197405
+        ]
+      ],
+      "tones": [
+        [
+          0.2532578595768306,
+          0.15025438758022155,
+          0.10297403700249938
+        ],
+        [
+          0.18067809219578584,
+          0.31239792404555483,
+          0.36434132443628015
+        ],
+        [
+          0.37359124678684663,
+          0.26169856614416287,
+          0.21126615861472026
+        ],
+        [
+          0.06313737592520455,
+          0.19776330243998053,
+          0.24640275878969797
+        ],
+        [
+          0.30742077183778405,
+          0.20189724503224438,
+          0.26041030419272204
+        ],
+        [
+          0.25254702045727856,
+          0.24531086799483548,
+          0.13254019421927554
+        ]
+      ]
     },
     {
-      "scenario": "same",
-      "anchor": "br",
-      "passed": true
-    },
-    {
-      "scenario": "mixed",
-      "anchor": "tl",
-      "passed": true
-    },
-    {
-      "scenario": "mixed",
-      "anchor": "tr",
-      "passed": true
-    },
-    {
-      "scenario": "mixed",
-      "anchor": "bl",
-      "passed": true
-    },
-    {
-      "scenario": "mixed",
-      "anchor": "br",
-      "passed": true
-    },
-    {
-      "scenario": "six",
-      "anchor": "tl",
-      "passed": true
-    },
-    {
-      "scenario": "six",
-      "anchor": "tr",
-      "passed": true
-    },
-    {
-      "scenario": "six",
-      "anchor": "bl",
-      "passed": true
-    },
-    {
-      "scenario": "six",
-      "anchor": "br",
-      "passed": true
-    },
-    {
-      "scenario": "joint",
-      "anchor": "tl",
-      "passed": true
-    },
-    {
-      "scenario": "joint",
-      "anchor": "tr",
-      "passed": true
-    },
-    {
-      "scenario": "joint",
-      "anchor": "bl",
-      "passed": true
-    },
-    {
-      "scenario": "joint",
-      "anchor": "br",
-      "passed": true
-    },
-    {
-      "scenario": "unknown",
-      "anchor": "tl",
-      "passed": true
-    },
-    {
-      "scenario": "unknown",
-      "anchor": "tr",
-      "passed": true
-    },
-    {
-      "scenario": "unknown",
-      "anchor": "bl",
-      "passed": true
-    },
-    {
-      "scenario": "unknown",
-      "anchor": "br",
-      "passed": true
+      "cover": "light",
+      "minimum_text_contrast_at_palette_corners": 7.345457407832374,
+      "minimum_six_voice_oklab_distance": 0.06492097773217055,
+      "all_colors_in_srgb": true,
+      "neutral_cover": true,
+      "sources": [
+        "companion",
+        "companion",
+        "companion",
+        "companion",
+        "companion",
+        "companion"
+      ],
+      "field": [
+        [
+          0.29670536223533495,
+          0.27922453257253965,
+          0.2525785105889132
+        ],
+        [
+          0.3078915834504023,
+          0.27550809571724005,
+          0.24787186177526171
+        ],
+        [
+          0.2735733145581397,
+          0.28046106149462324,
+          0.25568810971076233
+        ],
+        [
+          0.27772069611526845,
+          0.27424384160640247,
+          0.24800923849019324
+        ]
+      ],
+      "tones": [
+        [
+          0.21736953729071884,
+          0.15056310742079387,
+          0.23654070932776733
+        ],
+        [
+          0.24353071305042417,
+          0.31534763428705564,
+          0.22201982754766303
+        ],
+        [
+          0.13375630927760582,
+          0.2009288495538769,
+          0.11325305106292816
+        ],
+        [
+          0.3330671846953853,
+          0.26145957115331137,
+          0.3537497203792035
+        ],
+        [
+          0.11057775645521015,
+          0.26806972173019983,
+          0.27381767378000843
+        ],
+        [
+          0.29022510943723173,
+          0.22855289315117056,
+          0.1289948907671874
+        ]
+      ]
     }
   ],
-  "mobile_cases": 20,
-  "fixed_main_font_px": 29,
-  "fixed_cover_px": 64,
-  "same_agent_stable_across_nonadjacent_lines": true,
-  "six_distinct_shapes": true,
-  "joint_and_unknown_preserved": true,
-  "comparison_text_unchanged": true,
-  "monochrome_shapes_present": true,
+  "single_voice_retains_cover_mesh": true,
+  "same_agent_color_stable": true,
+  "remaining_voice_color_unchanged_on_other_exit": true,
+  "no_symbol_markers": true,
+  "joint_agent_fields_preserved": true,
+  "mesh_flows_and_reduced_motion_freezes": true,
+  "transition": {
+    "samples": 20,
+    "maximum_frame_oklab_step": 0.017797053086170595,
+    "phase_frozen_with_flow_off": true,
+    "end_matches_target": true
+  },
   "external_network_requests": 0,
   "errors": [],
-  "human_visual_acceptance": false
+  "human_visual_acceptance": false,
+  "color_vision_distinguishability_proven": false
 }

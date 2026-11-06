@@ -8,7 +8,7 @@ This is a standalone research probe, not a production resource resolver.
 import argparse
 import ctypes as C
 from ctypes import wintypes as W
-import struct, time, json, os, hashlib
+import struct, time, json, os, hashlib, re
 from pathlib import Path
 import pefile, capstone
 
@@ -140,6 +140,50 @@ def read(address, size):
 
 def num(address):
     return struct.unpack("<Q", read(address, 8))[0]
+
+
+def library_authority_check(db, authority):
+    """Bounded header observation, not a general private-library parser."""
+    headers = []
+    for name in ("Library.musicdb", "Library Preferences.musicdb"):
+        file = db.parent / name
+        if not file.is_file():
+            continue
+        before = file.stat()
+        with file.open("rb") as source:
+            header = source.read(0xA0)
+        after = file.stat()
+        valid = (
+            len(header) == 0xA0
+            and header[:4] == b"hfma"
+            and struct.unpack_from("<I", header, 4)[0] == 0xA0
+        )
+        stable = (before.st_size, before.st_mtime_ns) == (
+            after.st_size,
+            after.st_mtime_ns,
+        )
+        database_id = struct.unpack_from("<Q", header, 0x30)[0] if valid else None
+        headers.append(
+            {
+                "file": name,
+                "header_shape_recognized": valid,
+                "file_state_unchanged_during_read": stable,
+                "header_sha256": hashlib.sha256(header).hexdigest(),
+                "observed_id_offset": "0x30" if valid else None,
+                "observed_id_le_u64": database_id,
+                "equals_native_uri_authority": valid
+                and stable
+                and database_id == authority,
+                "client_version_text": (
+                    header[0x10:0x20]
+                    .split(b"\0", 1)[0]
+                    .decode("ascii", errors="replace")
+                    if valid
+                    else None
+                ),
+            }
+        )
+    return {"database": db.parent.name, "headers": headers}
 
 
 def checked_image_hash(path, root):
@@ -336,9 +380,11 @@ try:
                     "query_present": bool(parsed.query),
                     "path_extension": Path(parsed.path).suffix,
                 }
-                if parsed.scheme == "amp-artwork-id" and not parsed.query:
+                if parsed.scheme == "amp-artwork-id":
+                    assert (
+                        not parsed.query and not parsed.fragment
+                    ), "unsupported artwork URI suffix"
                     result["native_artwork_uri_path"] = parsed.path
-                    import re
 
                     numeric_ids = re.findall(
                         r"(\d+)\.(?:pid|dbid)", (parsed.hostname or "") + parsed.path
@@ -362,12 +408,50 @@ try:
                     Path(os.environ["USERPROFILE"])
                     / "Music/Apple Music/Apple Music Library.musiclibrary/artwork.sqlite"
                 ]
+                authority_match = (
+                    re.fullmatch(r"([0-9]+)\.dbid", parsed.hostname or "")
+                    if parsed.scheme == "amp-artwork-id"
+                    else None
+                )
+                authority = (
+                    int(authority_match[1])
+                    if authority_match and int(authority_match[1]) < 2**64
+                    else None
+                )
+                result["library_header_checks"] = [
+                    library_authority_check(db, authority) for db in dbs
+                ]
+                # Observe only this noncredential field; locale is not a storefront.
+                preferences = (
+                    package
+                    / "LocalCache/Roaming/Apple Computer/Preferences/com.apple.amp.mediasharingd.plist"
+                )
+                if preferences.is_file() and preferences.stat().st_size <= 2 * 1024**2:
+                    import plistlib
+
+                    before = preferences.stat()
+                    shared_id = plistlib.loads(preferences.read_bytes()).get(
+                        "shared-library-id"
+                    )
+                    after = preferences.stat()
+                    result["shared_library_preference_check"] = {
+                        "field": "shared-library-id",
+                        "id": shared_id if isinstance(shared_id, int) else None,
+                        "equals_native_uri_authority": isinstance(shared_id, int)
+                        and shared_id == authority,
+                        "file_state_unchanged_during_read": (
+                            before.st_size,
+                            before.st_mtime_ns,
+                        )
+                        == (after.st_size, after.st_mtime_ns),
+                    }
                 matches = []
                 for db in dbs:
                     with sqlite3.connect(
                         db.as_uri() + "?mode=ro", uri=True, timeout=0.3
                     ) as connection:
                         connection.execute("pragma query_only=ON")
+                        connection.execute("pragma trusted_schema=OFF")
                         rows = connection.execute(
                             "select artwork_id from artwork_source where location=?",
                             (uri_text,),

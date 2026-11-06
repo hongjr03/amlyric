@@ -5,178 +5,299 @@ const { chromium } = require(
       "amlyric-design-tools/node_modules/playwright-core",
     ),
 );
-const fs = require("node:fs");
-const path = require("node:path");
+const fs = require("node:fs"),
+  path = require("node:path");
 (async () => {
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   try {
     const page = await browser.newPage({
-      viewport: { width: 1440, height: 1080 },
+      viewport: { width: 1440, height: 1160 },
     });
     const errors = [],
       requests = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("request", (request) => {
-      if (request.url().startsWith("http")) requests.push(request.url());
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (r.url().startsWith("http")) requests.push(r.url());
     });
     await page.goto(
       require("node:url").pathToFileURL(path.join(__dirname, "index.html"))
         .href,
     );
-    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => window.voiceStudy?.ready);
     await page.locator("#motion").check();
-    const cases = [];
-    for (const scenario of ["same", "mixed", "six", "joint", "unknown"]) {
-      await page.locator(`button[data-scenario=${scenario}]`).click();
-      for (const anchor of ["tl", "tr", "bl", "br"]) {
-        await page.locator(`button[data-anchor=${anchor}]`).click();
-        const result = await page.evaluate(() => {
-          const desktop = document
-            .getElementById("desktop")
-            .getBoundingClientRect();
-          const cover = document
-            .getElementById("cover")
-            .getBoundingClientRect();
-          const right = document
-            .getElementById("desktop")
-            .dataset.anchor.endsWith("r");
-          const nodes = [...document.querySelectorAll(".bubble-group")].map(
-            (group) => {
-              const bubble = group.querySelector(".bubble"),
-                translation = group.querySelector(".translation");
-              const original = bubble.getBoundingClientRect(),
-                rect = group.getBoundingClientRect();
-              const style = getComputedStyle(bubble);
-              return {
-                agents: group.dataset.agents,
-                x: rect.left,
-                y: rect.top,
-                right: rect.right,
-                bottom: rect.bottom,
-                original_top: original.top,
-                original_bottom: original.bottom,
-                font: parseFloat(style.fontSize),
-                mark_shapes: [
-                  ...group.querySelectorAll(".identity-marks svg"),
-                ].map((svg) => svg.innerHTML),
-                markers_inside_original: [
-                  ...group.querySelectorAll(".identity-marks svg"),
-                ].every((svg) => {
-                  const mark = svg.getBoundingClientRect();
-                  return (
-                    mark.left >= original.left &&
-                    mark.right <= original.right &&
-                    mark.top >= original.top &&
-                    mark.bottom <= original.bottom
-                  );
-                }),
-                background: style.backgroundColor,
-                within_desktop:
-                  rect.left >= desktop.left - 1 &&
-                  rect.right <= desktop.right + 1 &&
-                  rect.top >= desktop.top - 1 &&
-                  rect.bottom <= desktop.bottom + 1,
-                original_translation_common_edge:
-                  translation.hidden ||
-                  Math.abs(
-                    (right ? original.right : original.left) -
-                      (right
-                        ? translation.getBoundingClientRect().right
-                        : translation.getBoundingClientRect().left),
-                  ) < 0.1,
-                text_inset: style.paddingInlineStart,
-              };
-            },
-          );
-          const collisions = nodes.flatMap((a, i) =>
-            nodes
-              .slice(i + 1)
-              .filter(
-                (b) =>
-                  a.x < b.right &&
-                  b.x < a.right &&
-                  a.y < b.bottom &&
-                  b.y < a.bottom,
-              ),
-          );
-          const bottom = document
-            .getElementById("desktop")
-            .dataset.anchor.startsWith("b");
-          return {
-            nodes,
-            collisions: collisions.length,
-            cover_size: [cover.width, cover.height],
-            original_edge_matches_cover:
-              Math.abs(
-                (bottom ? nodes[0].original_bottom : nodes[0].original_top) -
-                  (bottom ? cover.bottom : cover.top),
-              ) < 0.1,
-          };
-        });
-        if (
-          result.collisions ||
-          !result.original_edge_matches_cover ||
-          result.nodes.some(
-            (node) =>
-              !node.within_desktop ||
-              node.font !== 29 ||
-              !node.original_translation_common_edge ||
-              !node.markers_inside_original ||
-              node.text_inset !== "14px",
+    const covers = [],
+      cases = [];
+    for (const cover of ["warm", "cool", "mono", "light"]) {
+      await page.locator("#cover-choice").selectOption(cover);
+      await page.waitForTimeout(120);
+      const stats = await page.evaluate(() => {
+        const { palette } = voiceStudy.state,
+          P = VoicePalette;
+        const text = [250 / 255, 246 / 255, 238 / 255];
+        const fields = [palette.field, ...palette.voices.map((v) => v.field)];
+        const minContrast = Math.min(
+          ...fields.flatMap((f) => f.map((rgb) => P.contrast(rgb, text))),
+        );
+        const centers = palette.voices.map((v) =>
+          P.toLab(P.sample(v.field, 0.5, 0.5)),
+        );
+        const pairDistance = Math.min(
+          ...centers.flatMap((a, i) =>
+            centers.slice(i + 1).map((b) => P.distance(a, b)),
+          ),
+        );
+        const inGamut = fields
+          .flat(2)
+          .every((v) => Number.isFinite(v) && v >= 0 && v <= 1);
+        return {
+          minimum_text_contrast_at_palette_corners: minContrast,
+          minimum_six_voice_oklab_distance: pairDistance,
+          all_colors_in_srgb: inGamut,
+          neutral_cover: palette.neutralCover,
+          sources: palette.voices.map((v) => v.source),
+          field: palette.field,
+          tones: palette.voices.map((v) => v.center),
+        };
+      });
+      if (
+        stats.minimum_text_contrast_at_palette_corners < 7 ||
+        stats.minimum_six_voice_oklab_distance < 0.06 ||
+        !stats.all_colors_in_srgb
+      )
+        throw Error(JSON.stringify({ cover, stats }));
+      covers.push({ cover, ...stats });
+      for (const scenario of ["same", "mixed", "six", "joint", "unknown"]) {
+        await page.locator(`button[data-scenario=${scenario}]`).click();
+        for (const anchor of ["tl", "tr", "bl", "br"]) {
+          await page.locator(`button[data-anchor=${anchor}]`).click();
+          const result = await page.evaluate(() => {
+            const d = document
+                .getElementById("desktop")
+                .getBoundingClientRect(),
+              c = document.getElementById("cover").getBoundingClientRect();
+            const anchor = document.getElementById("desktop").dataset.anchor,
+              right = anchor.endsWith("r"),
+              bottom = anchor.startsWith("b");
+            const nodes = [...document.querySelectorAll(".bubble-group")]
+              .filter((g) => !g.hidden)
+              .map((g) => {
+                const b = g.querySelector(".bubble"),
+                  t = g.querySelector(".translation"),
+                  r = g.getBoundingClientRect(),
+                  o = b.getBoundingClientRect(),
+                  tr = t.getBoundingClientRect();
+                return {
+                  x: r.left,
+                  y: r.top,
+                  right: r.right,
+                  bottom: r.bottom,
+                  font: parseFloat(getComputedStyle(b).fontSize),
+                  inset: getComputedStyle(b).paddingInlineStart,
+                  bounded:
+                    r.left >= d.left - 1 &&
+                    r.right <= d.right + 1 &&
+                    r.top >= d.top - 1 &&
+                    r.bottom <= d.bottom + 1,
+                  edge:
+                    t.hidden ||
+                    Math.abs(
+                      (right ? o.right : o.left) - (right ? tr.right : tr.left),
+                    ) < 0.1,
+                  originalEdge: bottom ? o.bottom : o.top,
+                };
+              });
+            const collision = nodes.some((a, i) =>
+              nodes
+                .slice(i + 1)
+                .some(
+                  (b) =>
+                    a.x < b.right &&
+                    b.x < a.right &&
+                    a.y < b.bottom &&
+                    b.y < a.bottom,
+                ),
+            );
+            const { rows, palette, scenario } = voiceStudy.state;
+            const fields = rows.map((r) => JSON.stringify(r.target));
+            const single = JSON.stringify(palette.field);
+            return {
+              nodes,
+              collision,
+              coverFixed: c.width === 64 && c.height === 64,
+              baseline:
+                Math.abs(nodes[0].originalEdge - (bottom ? c.bottom : c.top)) <
+                0.1,
+              noSymbolMarkers:
+                document.querySelectorAll(".identity-marks, .bubble svg")
+                  .length === 0,
+              fields,
+              single,
+              scenario,
+            };
+          });
+          if (
+            result.collision ||
+            !result.coverFixed ||
+            !result.baseline ||
+            !result.noSymbolMarkers ||
+            result.nodes.some(
+              (n) =>
+                !n.bounded || !n.edge || n.font !== 29 || n.inset !== "14px",
+            )
           )
-        )
-          throw Error(JSON.stringify({ scenario, anchor, result }));
-        if (result.cover_size.some((size) => size !== 64))
-          throw Error("cover resized");
-        if (
-          scenario === "same" &&
-          new Set(result.nodes.map((node) => JSON.stringify(node.mark_shapes)))
-            .size !== 1
-        )
-          throw Error("same agent changed marker");
-        if (
-          scenario === "mixed" &&
-          (JSON.stringify(result.nodes[0].mark_shapes) !==
-            JSON.stringify(result.nodes[2].mark_shapes) ||
-            JSON.stringify(result.nodes[0].mark_shapes) ===
-              JSON.stringify(result.nodes[1].mark_shapes))
-        )
-          throw Error("agent follows row order");
-        if (
-          scenario === "six" &&
-          new Set(result.nodes.map((node) => JSON.stringify(node.mark_shapes)))
-            .size !== 6
-        )
-          throw Error("six agents repeat shapes");
-        if (scenario === "joint" && result.nodes[1].mark_shapes.length !== 2)
-          throw Error("joint assignment lost");
-        if (
-          scenario === "unknown" &&
-          result.nodes.some((node) => node.mark_shapes.length)
-        )
-          throw Error("invented agent");
-        cases.push({ scenario, anchor, passed: true });
+            throw Error(JSON.stringify({ cover, scenario, anchor, result }));
+          if (
+            ["same", "unknown"].includes(scenario) &&
+            result.fields.some((f) => f !== result.single)
+          )
+            throw Error("single/unknown lost cover mesh");
+          if (
+            scenario === "mixed" &&
+            (result.fields[0] !== result.fields[2] ||
+              result.fields[0] === result.fields[1])
+          )
+            throw Error("agent color follows row");
+          if (scenario === "six" && new Set(result.fields).size !== 6)
+            throw Error("six colors repeat");
+          if (scenario === "joint") {
+            const preserved = await page.evaluate(() => {
+              const { rows, palette } = voiceStudy.state;
+              return (
+                JSON.stringify(rows[1].agents) === "[0,1]" &&
+                rows[1].target.every((rgb, i) =>
+                  rgb.every(
+                    (v, c) =>
+                      Math.abs(
+                        v -
+                          (palette.voices[0].field[i][c] +
+                            palette.voices[1].field[i][c]) /
+                            2,
+                      ) < 1e-10,
+                  ),
+                )
+              );
+            });
+            if (!preserved)
+              throw Error("joint-agent field discarded a participant");
+          }
+          cases.push({ cover, scenario, anchor, passed: true });
+        }
       }
     }
+    await page.locator("#cover-choice").selectOption("warm");
+    await page.waitForTimeout(100);
     await page.locator("button[data-scenario=mixed]").click();
     await page.locator("button[data-anchor=bl]").click();
-    const identity = await page.locator(".lyric-text").allTextContents();
+    const before = await page.evaluate(() =>
+      JSON.stringify(voiceStudy.state.rows[0].target),
+    );
+    await page.locator("#toggle-second").click();
+    const after = await page.evaluate(() =>
+      JSON.stringify(voiceStudy.state.rows[0].target),
+    );
+    if (before !== after)
+      throw Error("voice 1 changed color when voice 2 stopped");
+    await page.locator("#toggle-second").click();
+    await page.locator("#flow").check();
+    await page.locator("#motion").uncheck();
+    const phaseStart = await page.evaluate(() => voiceStudy.state.phase);
+    await page.waitForTimeout(120);
+    const phaseMoving = await page.evaluate(() => voiceStudy.state.phase);
+    if (phaseMoving <= phaseStart) throw Error("mesh is not flowing");
+    await page.locator("#motion").check();
+    const frozen = await page.evaluate(() => voiceStudy.state.phase);
+    await page.waitForTimeout(100);
+    if ((await page.evaluate(() => voiceStudy.state.phase)) !== frozen)
+      throw Error("reduced motion did not freeze mesh");
+    await page.locator("#late-agents").click();
+    await page.waitForFunction(() => voiceStudy.state.known);
+    if (
+      !(await page.evaluate(() =>
+        voiceStudy.state.rows.every(
+          (r) => JSON.stringify(r.current) === JSON.stringify(r.target),
+        ),
+      ))
+    )
+      throw Error("reduced transition did not settle");
+    const originalText = await page.locator(".lyric-text").allTextContents();
     await page.locator("button[data-mode=current]").click();
-    const current = await page.locator(".lyric-text").allTextContents();
-    if (JSON.stringify(current) !== JSON.stringify(identity))
-      throw Error("comparison changed lyrics");
     await page.locator("button[data-mode=identity]").click();
-    await page.waitForTimeout(320);
-    await page
-      .locator("#desktop")
-      .screenshot({ path: path.join(__dirname, "preview-mixed.png") });
+    if (
+      JSON.stringify(originalText) !==
+      JSON.stringify(await page.locator(".lyric-text").allTextContents())
+    )
+      throw Error("mode changed text");
+    await page.locator("#motion").uncheck();
+    await page.locator("#flow").uncheck();
+    await page.locator("#late-agents").click();
+    await page.waitForFunction(
+      () => voiceStudy.state.known && voiceStudy.state.transitioning,
+    );
+    const transition = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const trace = [],
+            end = performance.now() + 580;
+          function sample() {
+            trace.push({
+              time: performance.now(),
+              field: voiceStudy.state.rows[0].current,
+              phase: voiceStudy.state.phase,
+            });
+            if (performance.now() < end) requestAnimationFrame(sample);
+            else resolve(trace);
+          }
+          sample();
+        }),
+    );
+    const metrics = await page.evaluate((trace) => {
+      const P = VoicePalette;
+      let max = 0;
+      for (let i = 1; i < trace.length; i++)
+        for (let j = 0; j < 4; j++)
+          max = Math.max(
+            max,
+            P.distance(
+              P.toLab(trace[i - 1].field[j]),
+              P.toLab(trace[i].field[j]),
+            ),
+          );
+      return {
+        samples: trace.length,
+        maximum_frame_oklab_step: max,
+        phase_frozen_with_flow_off: trace.every(
+          (s) => s.phase === trace[0].phase,
+        ),
+        end_matches_target:
+          JSON.stringify(voiceStudy.state.rows[0].current) ===
+          JSON.stringify(voiceStudy.state.rows[0].target),
+      };
+    }, transition);
+    if (
+      metrics.maximum_frame_oklab_step > 0.04 ||
+      !metrics.phase_frozen_with_flow_off ||
+      !metrics.end_matches_target
+    )
+      throw Error(JSON.stringify(metrics));
+    await page.locator("#motion").check();
+    for (const [scenario, file] of [
+      ["mixed", "preview-mixed.png"],
+      ["same", "preview-single.png"],
+      ["six", "preview-six.png"],
+    ]) {
+      await page.locator(`button[data-scenario=${scenario}]`).click();
+      await page.waitForTimeout(80);
+      await page
+        .locator("#desktop")
+        .screenshot({ path: path.join(__dirname, file) });
+    }
+    await page.locator("button[data-scenario=mixed]").click();
     await page.locator("#monochrome").check();
-    if ((await page.locator(".identity-marks svg").count()) !== 3)
-      throw Error("monochrome lost shape signals");
+    await page.waitForTimeout(80);
     await page
       .locator("#desktop")
       .screenshot({ path: path.join(__dirname, "preview-monochrome.png") });
-    await page.setViewportSize({ width: 390, height: 1000 });
+    await page.setViewportSize({ width: 390, height: 1100 });
     for (const scenario of ["same", "mixed", "six", "joint", "unknown"]) {
       await page.locator(`button[data-scenario=${scenario}]`).click();
       for (const anchor of ["tl", "tr", "bl", "br"]) {
@@ -185,8 +306,8 @@ const path = require("node:path");
           const d = document.getElementById("desktop").getBoundingClientRect();
           return (
             document.documentElement.scrollWidth <= innerWidth &&
-            [...document.querySelectorAll(".bubble-group")].every((group) => {
-              const r = group.getBoundingClientRect();
+            [...document.querySelectorAll(".bubble-group")].every((g) => {
+              const r = g.getBoundingClientRect();
               return (
                 r.left >= d.left - 1 &&
                 r.right <= d.right + 1 &&
@@ -196,22 +317,24 @@ const path = require("node:path");
             })
           );
         });
-        if (!bounded) throw Error(`mobile overflow: ${scenario}/${anchor}`);
+        if (!bounded) throw Error(`mobile overflow ${scenario}/${anchor}`);
       }
     }
     const result = {
-      desktop_cases: cases,
+      desktop_cases: cases.length,
       mobile_cases: 20,
-      fixed_main_font_px: 29,
-      fixed_cover_px: 64,
-      same_agent_stable_across_nonadjacent_lines: true,
-      six_distinct_shapes: true,
-      joint_and_unknown_preserved: true,
-      comparison_text_unchanged: true,
-      monochrome_shapes_present: true,
+      covers,
+      single_voice_retains_cover_mesh: true,
+      same_agent_color_stable: true,
+      remaining_voice_color_unchanged_on_other_exit: true,
+      no_symbol_markers: true,
+      joint_agent_fields_preserved: true,
+      mesh_flows_and_reduced_motion_freezes: true,
+      transition: metrics,
       external_network_requests: requests.length,
       errors,
       human_visual_acceptance: false,
+      color_vision_distinguishability_proven: false,
     };
     if (errors.length || requests.length) throw Error(JSON.stringify(result));
     fs.writeFileSync(

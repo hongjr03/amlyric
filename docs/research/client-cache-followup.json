@@ -1,0 +1,1719 @@
+{
+  "scope": "read-only research; not production cache selection",
+  "utc": "2026-11-06T06:20:04Z",
+  "native": {
+    "song_id": "1833625058",
+    "queue_id": "23462",
+    "unavailable": null,
+    "ttml": {
+      "sha256_utf8": "51b9d65faef11d73e37a6ca15d3f24442f4501612712b0dd775013077b097d28",
+      "bytes_utf8": 4261,
+      "lang": "zh-Hant",
+      "paragraphs": 18,
+      "timed_span_elements": 0,
+      "agents": [],
+      "paragraph_agent_counts": {
+        "[unspecified]": 18
+      },
+      "overlapping_paragraph_pairs": {},
+      "roles": {}
+    }
+  },
+  "lyric_files": [
+    {
+      "file": "AC\\INetCache\\K8LTHQL1\\syllable-lyrics[2].json",
+      "resource_id": "1873116680",
+      "resource_type": "syllable-lyrics",
+      "play_params_id": "AP_1810515205",
+      "play_params_catalog_id": "1873116680",
+      "matches_current_native_id": false,
+      "storefront_in_response": false,
+      "ttml": [
+        {
+          "sha256_utf8": "d83205f9612b264058aff1a2a752be8de7bb0f74044f09894d104eba7f6bb004",
+          "bytes_utf8": 6366,
+          "lang": "en",
+          "paragraphs": 31,
+          "timed_span_elements": 0,
+          "agents": [
+            {
+              "id": "v1",
+              "type": "person"
+            }
+          ],
+          "paragraph_agent_counts": {
+            "v1": 31
+          },
+          "overlapping_paragraph_pairs": {},
+          "roles": {},
+          "identical_to_current_native_ttml": false
+        }
+      ]
+    },
+    {
+      "file": "AC\\INetCache\\SRRZGCGV\\syllable-lyrics[1].json",
+      "resource_id": "1783419285",
+      "resource_type": "syllable-lyrics",
+      "play_params_id": "AP_1783419285",
+      "play_params_catalog_id": "1783419285",
+      "matches_current_native_id": false,
+      "storefront_in_response": false,
+      "ttml": [
+        {
+          "sha256_utf8": "a7d4df6fb0454ecddcb7f00d6f9cfffca4898baabec9c2b7764300471bc12696",
+          "bytes_utf8": 17608,
+          "lang": "en",
+          "paragraphs": 42,
+          "timed_span_elements": 286,
+          "agents": [
+            {
+              "id": "v1",
+              "type": "person"
+            },
+            {
+              "id": "v2",
+              "type": "person"
+            }
+          ],
+          "paragraph_agent_counts": {
+            "v1": 41,
+            "v2": 1
+          },
+          "overlapping_paragraph_pairs": {},
+          "roles": {},
+          "identical_to_current_native_ttml": false
+        }
+      ]
+    },
+    {
+      "file": "AC\\INetCache\\SRRZGCGV\\syllable-lyrics[2].json",
+      "resource_id": "1833625058",
+      "resource_type": "syllable-lyrics",
+      "play_params_id": "AP_1483589470",
+      "play_params_catalog_id": "1833625058",
+      "matches_current_native_id": true,
+      "storefront_in_response": false,
+      "ttml": [
+        {
+          "sha256_utf8": "51b9d65faef11d73e37a6ca15d3f24442f4501612712b0dd775013077b097d28",
+          "bytes_utf8": 4261,
+          "lang": "zh-Hant",
+          "paragraphs": 18,
+          "timed_span_elements": 0,
+          "agents": [],
+          "paragraph_agent_counts": {
+            "[unspecified]": 18
+          },
+          "overlapping_paragraph_pairs": {},
+          "roles": {},
+          "identical_to_current_native_ttml": true
+        }
+      ]
+    },
+    {
+      "file": "AC\\INetCache\\WK07BCPV\\syllable-lyrics[1].json",
+      "resource_id": "317557860",
+      "resource_type": "syllable-lyrics",
+      "play_params_id": "AP_317557860",
+      "play_params_catalog_id": "317557860",
+      "matches_current_native_id": false,
+      "storefront_in_response": false,
+      "ttml": [
+        {
+          "sha256_utf8": "3fcc12fe7fd9737b9fc6d23556c453e93dcf9cf35ec545aa2b59209a775f4a8e",
+          "bytes_utf8": 59023,
+          "lang": "zh-Hant",
+          "paragraphs": 43,
+          "timed_span_elements": 741,
+          "agents": [
+            {
+              "id": "v1",
+              "type": "person"
+            }
+          ],
+          "paragraph_agent_counts": {
+            "v1": 43
+          },
+          "overlapping_paragraph_pairs": {},
+          "roles": {},
+          "identical_to_current_native_ttml": false
+        }
+      ]
+    }
+  ],
+  "artwork": [
+    {
+      "database": "LocalCache\\Local\\Apple\\AMPLibraryAgent\\Radio_2\\artwork.sqlite",
+      "exists": true,
+      "schema": {
+        "version_info": [
+          [
+            "id",
+            "INTEGER"
+          ],
+          [
+            "major",
+            "INTEGER"
+          ],
+          [
+            "minor",
+            "INTEGER"
+          ],
+          [
+            "compatibility",
+            "INTEGER"
+          ],
+          [
+            "update_level",
+            "INTEGER"
+          ],
+          [
+            "device_update_level",
+            "INTEGER"
+          ],
+          [
+            "platform",
+            "INTEGER"
+          ]
+        ],
+        "artwork_source": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "aspect",
+            "INTEGER"
+          ],
+          [
+            "location_type",
+            "INTEGER"
+          ],
+          [
+            "location",
+            "TEXT"
+          ]
+        ],
+        "cache_items": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "size_kind",
+            "INTEGER"
+          ],
+          [
+            "extension",
+            "TEXT"
+          ],
+          [
+            "image_hash",
+            "TEXT"
+          ],
+          [
+            "width",
+            "INTEGER"
+          ],
+          [
+            "height",
+            "INTEGER"
+          ],
+          [
+            "status",
+            "INTEGER"
+          ]
+        ],
+        "item_to_artwork": [
+          [
+            "item_id",
+            "INTEGER"
+          ],
+          [
+            "source_kind",
+            "INTEGER"
+          ],
+          [
+            "remote_id",
+            "INTEGER"
+          ],
+          [
+            "artwork_id",
+            "TEXT"
+          ]
+        ]
+      },
+      "version": [
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "counts": {
+        "artwork_source": 11,
+        "cache_items": 11,
+        "item_to_artwork": 60
+      },
+      "source_kinds": [
+        [
+          17,
+          60
+        ]
+      ],
+      "direct_current_id_rows": 0,
+      "location_types": [
+        [
+          2,
+          11
+        ]
+      ],
+      "source_hosts": {
+        "is1-ssl.mzstatic.com": 11
+      },
+      "bounded_file_checks": [
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 264276,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 269626,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 750,
+          "height": 750,
+          "status": 1,
+          "file_bytes": 85185,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 94440,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 52522,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 262247,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 55340,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 172026,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 750,
+          "height": 750,
+          "status": 1,
+          "file_bytes": 47055,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 112963,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 182414,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        }
+      ]
+    },
+    {
+      "database": "LocalCache\\Local\\Apple\\AMPLibraryAgent\\Store_1\\artwork.sqlite",
+      "exists": true,
+      "schema": {
+        "version_info": [
+          [
+            "id",
+            "INTEGER"
+          ],
+          [
+            "major",
+            "INTEGER"
+          ],
+          [
+            "minor",
+            "INTEGER"
+          ],
+          [
+            "compatibility",
+            "INTEGER"
+          ],
+          [
+            "update_level",
+            "INTEGER"
+          ],
+          [
+            "device_update_level",
+            "INTEGER"
+          ],
+          [
+            "platform",
+            "INTEGER"
+          ]
+        ],
+        "artwork_source": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "aspect",
+            "INTEGER"
+          ],
+          [
+            "location_type",
+            "INTEGER"
+          ],
+          [
+            "location",
+            "TEXT"
+          ]
+        ],
+        "cache_items": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "size_kind",
+            "INTEGER"
+          ],
+          [
+            "extension",
+            "TEXT"
+          ],
+          [
+            "image_hash",
+            "TEXT"
+          ],
+          [
+            "width",
+            "INTEGER"
+          ],
+          [
+            "height",
+            "INTEGER"
+          ],
+          [
+            "status",
+            "INTEGER"
+          ]
+        ],
+        "item_to_artwork": [
+          [
+            "item_id",
+            "INTEGER"
+          ],
+          [
+            "source_kind",
+            "INTEGER"
+          ],
+          [
+            "remote_id",
+            "INTEGER"
+          ],
+          [
+            "artwork_id",
+            "TEXT"
+          ]
+        ]
+      },
+      "version": [
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "counts": {
+        "artwork_source": 52,
+        "cache_items": 52,
+        "item_to_artwork": 482
+      },
+      "source_kinds": [
+        [
+          17,
+          482
+        ]
+      ],
+      "direct_current_id_rows": 0,
+      "location_types": [
+        [
+          2,
+          52
+        ]
+      ],
+      "source_hosts": {
+        "is1-ssl.mzstatic.com": 52
+      },
+      "bounded_file_checks": [
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 181263,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 119049,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 124312,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 193706,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 130177,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 184406,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 99870,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 222173,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 128144,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 106199,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 157668,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 345057,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 148548,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 76920,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 140356,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 150316,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 161541,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 285296,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 117487,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 185619,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 177300,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 132279,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 260853,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 195307,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 240875,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 320826,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 809,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 359319,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 180879,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 87581,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 140581,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 146375,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 163051,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 806,
+          "height": 799,
+          "status": 1,
+          "file_bytes": 121841,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 124996,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 120829,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 152635,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 93034,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 165018,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 202095,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 149549,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 205814,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 163296,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 110233,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 171142,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 161289,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 798,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 148017,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 803,
+          "height": 799,
+          "status": 1,
+          "file_bytes": 152228,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 127973,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 153204,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 103875,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 124928,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 800,
+          "height": 800,
+          "status": 1,
+          "file_bytes": 251065,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        }
+      ]
+    },
+    {
+      "database": "Music/Apple Music/Apple Music Library.musiclibrary/artwork.sqlite",
+      "exists": true,
+      "schema": {
+        "version_info": [
+          [
+            "id",
+            "INTEGER"
+          ],
+          [
+            "major",
+            "INTEGER"
+          ],
+          [
+            "minor",
+            "INTEGER"
+          ],
+          [
+            "compatibility",
+            "INTEGER"
+          ],
+          [
+            "update_level",
+            "INTEGER"
+          ],
+          [
+            "device_update_level",
+            "INTEGER"
+          ],
+          [
+            "platform",
+            "INTEGER"
+          ]
+        ],
+        "artwork_source": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "aspect",
+            "INTEGER"
+          ],
+          [
+            "location_type",
+            "INTEGER"
+          ],
+          [
+            "location",
+            "TEXT"
+          ]
+        ],
+        "cache_items": [
+          [
+            "artwork_id",
+            "TEXT"
+          ],
+          [
+            "size_kind",
+            "INTEGER"
+          ],
+          [
+            "extension",
+            "TEXT"
+          ],
+          [
+            "image_hash",
+            "TEXT"
+          ],
+          [
+            "width",
+            "INTEGER"
+          ],
+          [
+            "height",
+            "INTEGER"
+          ],
+          [
+            "status",
+            "INTEGER"
+          ]
+        ],
+        "item_to_artwork": [
+          [
+            "item_id",
+            "INTEGER"
+          ],
+          [
+            "source_kind",
+            "INTEGER"
+          ],
+          [
+            "remote_id",
+            "INTEGER"
+          ],
+          [
+            "artwork_id",
+            "TEXT"
+          ]
+        ]
+      },
+      "version": [
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "counts": {
+        "artwork_source": 2168,
+        "cache_items": 2168,
+        "item_to_artwork": 4427
+      },
+      "source_kinds": [
+        [
+          12,
+          3402
+        ],
+        [
+          13,
+          219
+        ],
+        [
+          45,
+          794
+        ],
+        [
+          63,
+          12
+        ]
+      ],
+      "direct_current_id_rows": 0,
+      "location_types": [
+        [
+          2,
+          984
+        ],
+        [
+          4,
+          1184
+        ]
+      ],
+      "source_hosts": {
+        "is1-ssl.mzstatic.com": 984
+      },
+      "bounded_file_checks": [
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 72697,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 77269,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 186282,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 112010,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 164243,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 90652,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 60011,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 173584,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 146361,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 53330,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 92697,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 168060,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 80640,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 35007,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 86654,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 153598,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 85208,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 91080,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 132018,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 78518,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 47082,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 77117,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 41849,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 168060,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 108314,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 597,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 66704,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 155306,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 128747,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 38995,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 127598,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 86963,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 168100,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 67952,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 116546,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 92261,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 125307,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 67159,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 212032,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 29361,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 38716,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 91186,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 99814,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 112958,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 70808,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 136573,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 171740,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 111200,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 81290,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 73180,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 151002,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 55817,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 140144,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 45445,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 79438,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 123423,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 119672,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 109469,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 53330,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 136457,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 84348,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 76939,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 118391,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 123118,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        },
+        {
+          "exists_at_observed_path": true,
+          "width": 600,
+          "height": 600,
+          "status": 1,
+          "file_bytes": 62785,
+          "file_sha256_equals_index_hash": true,
+          "recognized_image_header": true
+        }
+      ]
+    }
+  ],
+  "network_requests_sent": false,
+  "playback_controls_sent": false,
+  "client_database_write_statements": false,
+  "raw_lyrics_or_credentials_logged": false,
+  "cfurl_response_count": 0,
+  "native_identity_unchanged_during_audit": true
+}

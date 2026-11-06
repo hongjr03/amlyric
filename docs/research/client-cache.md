@@ -2,6 +2,8 @@
 
 本次是只读调研，未接入正式资源选择，也未修改正在运行的界面。方块等待态方案已撤销。
 
+后续进展见[无需额外登录的资源研究](no-login-resources.md)：正式程序在全新 amlyric 数据目录下仍可显示原生歌词，新增另一首歌的 Artwork→本地图片样本，并观察到 `.dbid` 与两个相邻资料库文件头 `+0x30` 及共享资料库偏好一致。下文保留首轮证据的范围与当时限制。
+
 复查工具：[client_cache_audit.py](../../examples/client_cache_audit.py)，结果：[client-cache-audit.json](client-cache-audit.json)。只输出资源 ID、结构计数和哈希，不输出歌词正文、认证头、Cookie 或音频；未发送网络请求和播放控制。SQLite 使用 `mode=ro`、`query_only`，不执行写入语句。在线 WAL 数据库仍可能由客户端自行变化；报告的计数不应视为跨数据库原子快照。Python 仅为可选研究工具。
 
 ## 歌词：已找到精确 ID 的磁盘响应
@@ -52,12 +54,12 @@
 
 更有针对性的入口是 **当前原生项的 Artwork 对象**。静态 metadata 和对应版本反汇编表明：
 
-| 当前版本的入口 | 观测 |
-|---|---|
-| `INowPlayingItem.get_Artwork`，slot 11 | 函数 RVA `0x2eaedc`，复制 interface `+0xd0` 的对象指针 |
-| 实际 Artwork interface vtable | RVA `0xb11450` |
-| `IArtwork.get_Uri`，slot 16 | 函数 RVA `0x20d0bc`，复制 interface `+0x38` 的 URI 对象指针 |
-| `IArtwork.get_Format`，slot 10 | 已存在字符串位于 interface `+0x20` |
+| 当前版本的入口                         | 观测                                                        |
+| -------------------------------------- | ----------------------------------------------------------- |
+| `INowPlayingItem.get_Artwork`，slot 11 | 函数 RVA `0x2eaedc`，复制 interface `+0xd0` 的对象指针      |
+| 实际 Artwork interface vtable          | RVA `0xb11450`                                              |
+| `IArtwork.get_Uri`，slot 16            | 函数 RVA `0x20d0bc`，复制 interface `+0x38` 的 URI 对象指针 |
+| `IArtwork.get_Format`，slot 10         | 已存在字符串位于 interface `+0x20`                          |
 
 [反汇编与实测元数据](native-artwork-layout.json)基于 Apple Music `1.1792.39682.0 x64` 和已核实的 `AMP.Services.dll` SHA-256；外部探针仅申请 `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`。扫描约 509 MiB、找到唯一工厂，读取当前项确有 Artwork，读前后 item/Artwork 指针未变。未调用 getter、未 QueryInterface、未注入、未写目标内存。指针稳定复查不是完整 ABA 防护，也没有证明 URI 对象的具体字符串布局。
 
@@ -89,4 +91,4 @@ amp-artwork-id://<database-id>.dbid/<artwork-uuid>_1.1
 
 这直接支持用户的区分需求：多句同时出现不等于多个歌手；`group` 也不等于伴唱。正式 UI 当前把 `agent_lane` 的奇偶映射成 `alternate: bool`，仅把完成高亮从暖白变为冷白，同一背景下难以辨认，第三个 agent 又会重复第一组。
 
-新的[主唱身份对照页](../design/voices/index.html)用于讨论稳定 agent 色调、单色可辨的小形状、同 agent 连续句的关联。它未改动正式界面，未更改真实歌曲或 TTML，也不推断歌手姓名。单 agent 多句、两 agent 交错、六 agent、多人同句和未知 agent 都是独立合成案例。
+新的[主唱身份对照页](../design/voices/index.html)用于讨论稳定 agent 色调、同 agent 连续句的关联。后续按用户意见移除小形状，改为封面代表色与协调色板，并保留单声部封面网格及颜色过渡。它未改动正式界面，未更改真实歌曲或 TTML，也不推断歌手姓名。单 agent 多句、两 agent 交错、六 agent、多人同句和未知 agent 都是独立合成案例。

@@ -10,13 +10,15 @@ Apple Music for Windows 的桌面歌词悬浮窗。正式运行链路全部使�
 cargo build --locked
 cargo run                         # 悬浮窗
 cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
-cargo run -- login                # Apple 网页登录，默认 cn
+cargo run -- login                # 可选：登录以补充歌词/目录封面，默认 cn
 cargo run -- login --sf us
 cargo run -- probe 1736268194      # 显式歌曲 ID 的歌词接口诊断
 cargo run -- logout
 ```
 
 构建后可直接运行 `target/debug/amlyric.exe`，或使用 `cargo build --release --locked` 构建发布版本。字体与读取 worker 均包含在同一个 exe 内。`AMLYRIC_DISABLE_NATIVE` 可禁止原生读取；旧 `AMLYRIC_PYTHON` 设置已移除。
+
+原生歌词可以在不运行 `amlyric login` 的情况下直接显示：前提是 Apple Music 客户端自己已登录并提供当前项 TTML。额外登录用于现有目录接口补充，不是基础歌词显示的前置步骤。当前正式封面路径仍依赖有效 storefront；免额外登录的客户端封面读取已取得只读实测证据，尚未接入，见[资源研究进展](docs/research/no-login-resources.md)。
 
 ## 歌曲与歌词
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>amlyric · 主唱身份对照</title>
+    <title>amlyric · 封面与声部色板</title>
     <link rel="stylesheet" href="../bubbles/prototype.css" />
     <link rel="stylesheet" href="voices.css" />
   </head>
@@ -11,57 +11,73 @@
     <main>
       <header class="page-header">
         <div>
-          <p class="eyebrow">AMLYRIC / VOICE IDENTITY STUDY</p>
-          <h1>同一个声音，保留同一个记号。</h1>
+          <p class="eyebrow">AMLYRIC / COVER COLOR STUDY</p>
+          <h1>从封面的颜色，听见不同的声音。</h1>
           <p class="intro">
-            句子可以重叠，演唱者的标识不随句子和出场次序改变。
+            单声部保留封面网格；多声部沿用同一份色彩来源，形成稳定的差别。
           </p>
         </div>
-        <span class="prototype-label"
-          >交互对照 · 合成歌词 · 未接入正式窗口</span
-        >
+        <span class="prototype-label">合成歌词与封面 · 未接入正式窗口</span>
       </header>
-      <section class="study" aria-label="同一主唱与不同主唱的视觉对照">
+      <section class="study" aria-label="封面声部色板对照">
         <div class="toolbar">
           <div class="anchor-picker" role="group" aria-label="展示方式">
-            <button data-mode="current" aria-pressed="false">当前效果</button>
+            <button data-mode="current" aria-pressed="false">
+              共同封面网格
+            </button>
             <button data-mode="identity" aria-pressed="true">
-              稳定声部标识
+              按声部形成色板
             </button>
           </div>
           <div class="display-options">
             <label><input id="monochrome" type="checkbox" /> 单色检查</label>
             <label><input id="motion" type="checkbox" /> 减少动态</label>
+            <label><input id="flow" type="checkbox" checked /> 背景流动</label>
           </div>
         </div>
         <div class="scenario-controls" role="group" aria-label="演唱情形">
           <button data-scenario="same" aria-pressed="false">
-            一位主唱 · 三句重叠
+            单声部 · 三句重叠
           </button>
           <button data-scenario="mixed" aria-pressed="true">
             两位主唱 · 交错出现
           </button>
           <button data-scenario="six" aria-pressed="false">六位主唱</button>
-          <button data-scenario="joint" aria-pressed="false">
-            多人共同演唱一句
-          </button>
+          <button data-scenario="joint" aria-pressed="false">多人同句</button>
           <button data-scenario="unknown" aria-pressed="false">
-            未提供演唱者标注
+            未标注声部
           </button>
         </div>
-        <div id="desktop" class="desktop" data-anchor="bl" data-mode="identity">
+        <div class="cover-controls">
+          <label for="cover-choice">封面色彩</label>
+          <select id="cover-choice">
+            <option value="warm">暖红与深绿</option>
+            <option value="cool">蓝灰与青绿</option>
+            <option value="mono">近单色</option>
+            <option value="light">浅色</option>
+          </select>
+          <button id="late-agents" type="button">
+            重演：稍后获得多声部信息
+          </button>
+          <button id="toggle-second" type="button" aria-pressed="false">
+            第二位暂离
+          </button>
+          <span id="transition-state" aria-live="polite">整首歌内固定映射</span>
+        </div>
+        <div id="desktop" class="desktop" data-anchor="bl">
           <div class="wallpaper" aria-hidden="true">
             <div class="landscape landscape-far"></div>
             <div class="landscape landscape-near"></div>
             <div class="sun"></div>
           </div>
           <div class="desktop-caption">
-            <span>相同歌词 / 相同时间 / 只改变演唱者归属</span
-            ><span id="mode-caption">稳定声部标识</span>
+            <span>相同文字 / 不缩放字体 / 只改变颜色归属</span
+            ><span id="mode-caption">按声部形成色板</span>
           </div>
           <div class="overlay">
             <div id="cover" class="cover">
               <img
+                id="cover-image"
                 src="../bubbles/cover.svg"
                 alt="合成专辑封面"
                 draggable="false"
@@ -70,8 +86,8 @@
             <div id="bubbles"></div>
           </div>
           <div class="desktop-bottom">
-            <span>封面固定 64 px · 主唱固定 29 px</span
-            ><span>保持共同对齐边</span>
+            <span>封面 64 px · 主唱 29 px · 无符号标记</span
+            ><span>共同对齐边</span>
           </div>
         </div>
         <div class="toolbar">
@@ -81,26 +97,28 @@
             ><button data-anchor="bl" aria-pressed="true">左下</button
             ><button data-anchor="br" aria-pressed="false">右下</button>
           </div>
-          <div id="legend" class="legend" aria-label="演唱者标识"></div>
+          <div id="legend" class="legend" aria-label="研究用色板"></div>
         </div>
       </section>
       <p id="explanation" class="explanation" aria-live="polite"></p>
+      <p id="palette-note" class="explanation"></p>
       <footer class="notes">
         <p>
-          <span class="note-number">01 / 身份</span
-          >颜色与小形状来自同一首歌内稳定的声部归属。不会把“下一句”当成“下一个人”。
+          <span class="note-number">01 / 稳定</span>按整份歌词的 agent
+          映射，不随当前人数改变。第二位暂离时，第一位也不退回单声部配色。
         </p>
         <p>
-          <span class="note-number">02 / 排版</span>全部主唱保留 29
-          px、同一圆角和对齐边；相同主唱连续句间隔 4 px，不同主唱间隔 10
-          px。标记位于既有内边距，不额外缩进。
+          <span class="note-number">02 / 变化</span>新获得多声部信息或封面时，用
+          460 ms 过渡颜色，网格相位继续。原文、翻译、字号与尺寸保持。
         </p>
         <p>
-          <span class="note-number">03 / 证据</span
-          >多人共唱保留多个标识，缺失标注就保持中性。此处不推断真人姓名，也不把多人主唱当作伴唱。
+          <span class="note-number">03 / 边界</span
+          >封面色彩不足时补协调色。颜色不能保证所有色觉条件下可辨；本页保留单色检查，不声称它替代可访问性验证。
         </p>
       </footer>
     </main>
+    <script src="covers.js" defer></script>
+    <script src="palette.js" defer></script>
     <script src="voices.js" defer></script>
   </body>
 </html>
