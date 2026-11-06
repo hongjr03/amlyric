@@ -33,7 +33,9 @@ pub(crate) struct Lookup {
 // client window changes whether the client fetches at all. Every attempt after
 // the first only reads responses written since the previous one.
 const FAST: [u64; 5] = [0, 2, 5, 10, 20];
-const SLOW: Duration = Duration::from_secs(15);
+const SLOW: Duration = Duration::from_secs(5);
+const SLOW_AFTER: Duration = Duration::from_secs(60);
+const SLOW_LATE: Duration = Duration::from_secs(15);
 const SLACK: Duration = Duration::from_secs(2);
 
 impl Lookup {
@@ -73,9 +75,15 @@ impl Lookup {
             Some(delay) => {
                 now.saturating_duration_since(self.started) >= Duration::from_secs(*delay)
             }
-            None => self
-                .last
-                .is_none_or(|last| now.saturating_duration_since(last) >= SLOW),
+            None => {
+                let interval = if now.saturating_duration_since(self.started) < SLOW_AFTER {
+                    SLOW
+                } else {
+                    SLOW_LATE
+                };
+                self.last
+                    .is_none_or(|last| now.saturating_duration_since(last) >= interval)
+            }
         };
         if !due {
             return None;
@@ -321,7 +329,7 @@ mod tests {
         let start = Instant::now();
         let mut lookup = Lookup::new();
         let mut reads = 0;
-        for at in [0u64, 1, 3, 6, 10, 16, 50, 400, 401, 420] {
+        for at in [0u64, 1, 3, 6, 10, 16, 21, 26, 50, 400, 420] {
             let found = lookup.poll("track", start + Duration::from_secs(at), |_| {
                 reads += 1;
                 None
@@ -329,13 +337,13 @@ mod tests {
             assert!(found.is_none(), "{at}");
         }
         // Dense start, then one cheap check every 15s for the rest of the track.
-        assert_eq!(reads, 7);
+        assert_eq!(reads, 9);
         let found = lookup.poll("next", start + Duration::from_secs(421), |_| {
             reads += 1;
             None
         });
         assert!(found.is_none());
-        assert_eq!(reads, 8);
+        assert_eq!(reads, 10);
     }
 
     #[test]

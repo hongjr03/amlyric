@@ -27,7 +27,11 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, mpsc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize, Serialize)]
@@ -68,6 +72,7 @@ pub struct Client {
     last_lyrics: Option<(String, String, Arc<crate::lyrics::Lyrics>)>,
     cached_asset: Lookup,
     warm: Warm,
+    lyric_ready: Arc<AtomicBool>,
 }
 impl Client {
     pub fn start() -> Result<Self, String> {
@@ -113,6 +118,7 @@ impl Client {
             last_lyrics: None,
             cached_asset: Lookup::new(),
             warm: Warm::new(),
+            lyric_ready: Arc::new(AtomicBool::new(false)),
         })
     }
     pub fn sample(&mut self) -> Observation {
@@ -155,12 +161,6 @@ impl Client {
                     self.cached_asset
                         .poll(&key, Instant::now(), |since| cache::ttml(id, since))
                 });
-                // Still nothing after the client's own cache: if the client has no
-                // visible window it will never ask itself, so warm its lyrics view
-                // invisibly and pick the result up on a later sample.
-                if raw_ttml.is_none() && s.playing {
-                    self.warm.request(&key, Instant::now());
-                }
                 let lyrics = raw_ttml.and_then(|raw| {
                     if let Some((old_key, old_raw, lyrics)) = &self.last_lyrics
                         && old_key == &key
@@ -169,9 +169,18 @@ impl Client {
                         return Some(lyrics.clone());
                     }
                     let lyrics = Arc::new(crate::lyrics::parse(&raw)?);
-                    self.last_lyrics = Some((key, raw, lyrics.clone()));
+                    self.last_lyrics = Some((key.clone(), raw, lyrics.clone()));
                     Some(lyrics)
                 });
+                // Nothing yet: the client will not ask for lyrics on its own unless
+                // one of its views is alive, so warm the view and let the next
+                // sample pick the document up.
+                if lyrics.is_some() {
+                    self.lyric_ready.store(true, Ordering::Release);
+                } else if s.playing {
+                    self.warm
+                        .request(&key, Instant::now(), self.lyric_ready.clone());
+                }
                 let lyric_source = lyrics.as_ref().map(|_| source);
                 Observation::Snapshot(Snapshot {
                     duration_ms: duration / 10000,
