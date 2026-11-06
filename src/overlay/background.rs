@@ -85,6 +85,15 @@ impl Flow {
     }
 }
 
+/// Everything the mesh needs about one bubble surface.
+#[derive(Clone, Copy)]
+pub struct Surface {
+    pub opacity: f32,
+    pub subordinate: bool,
+    pub tint: [f32; 3],
+    pub mesh: f32,
+}
+
 pub struct Background {
     palette: [[f32; 3]; 4],
     flow: Flow,
@@ -171,29 +180,33 @@ impl Background {
             }
         }
     }
-    pub fn paint_surface(
-        &self,
-        painter: &Painter,
-        rect: Rect,
-        field: Rect,
-        opacity: f32,
-        subordinate: bool,
-    ) {
+    pub fn paint_surface(&self, painter: &Painter, rect: Rect, field: Rect, style: Surface) {
         let Some(texture) = &self.texture else {
             return;
         };
+        // A mesh scale other than 1 samples the same field at a different
+        // frequency, so near-monochrome voices differ by texture rather than hue.
+        let scale = style.mesh.max(0.5);
+        let center = rect.center();
+        let uv_point = |p: Pos2| {
+            Pos2::new(
+                center.x + (p.x - center.x) * scale,
+                center.y + (p.y - center.y) * scale,
+            )
+        };
+        let (min, max) = (uv_point(rect.min), uv_point(rect.max));
         let uv = Rect::from_min_max(
             Pos2::new(
-                (rect.left() - field.left()) / field.width().max(1.0),
-                (rect.top() - field.top()) / field.height().max(1.0),
+                (min.x - field.left()) / field.width().max(1.0),
+                (min.y - field.top()) / field.height().max(1.0),
             ),
             Pos2::new(
-                (rect.right() - field.left()) / field.width().max(1.0),
-                (rect.bottom() - field.top()) / field.height().max(1.0),
+                (max.x - field.left()) / field.width().max(1.0),
+                (max.y - field.top()) / field.height().max(1.0),
             ),
         );
         let mut painter = painter.clone();
-        painter.multiply_opacity(opacity);
+        painter.multiply_opacity(style.opacity);
         painter.add(
             egui::epaint::RectShape::filled(
                 rect,
@@ -202,11 +215,24 @@ impl Background {
             )
             .with_texture(texture.id(), uv),
         );
-        if subordinate {
+        if style.subordinate {
             painter.rect_filled(
                 rect,
                 egui::CornerRadius::same(RADIUS as u8),
                 Color32::from_black_alpha(22),
+            );
+        }
+        if style.tint != [1.0; 3] {
+            // A quiet wash in the voice's own cover tone; the mesh stays visible.
+            painter.rect_filled(
+                rect,
+                egui::CornerRadius::same(RADIUS as u8),
+                Color32::from_rgba_unmultiplied(
+                    (style.tint[0] * 255.0) as u8,
+                    (style.tint[1] * 255.0) as u8,
+                    (style.tint[2] * 255.0) as u8,
+                    92,
+                ),
             );
         }
     }

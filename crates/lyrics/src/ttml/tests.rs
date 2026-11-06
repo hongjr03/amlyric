@@ -116,6 +116,28 @@ fn line_timing_is_not_word_timing() {
     assert!(l.active_lines(500).is_empty());
 }
 #[test]
+fn backing_span_with_its_own_agent_keeps_that_agent() {
+    let l = parse(&wrap(
+        r#"<p begin="1" end="6" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b"><span begin="2" end="4">echo</span></span></p>"#,
+    ))
+    .unwrap();
+    assert_eq!(l.lines[0].agents, ["a"]);
+    assert_eq!(l.lines[0].background[0].agents, ["b"]);
+}
+#[test]
+fn duet_fixture_shape_keeps_backing_agent_after_timed_lead_spans() {
+    let l = parse(r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a"><span begin="0" end="2">one </span><span begin="2" end="7">two</span><span ttm:role="x-bg" ttm:agent="b" begin="2" end="8"><span begin="2" end="8">echo</span></span></p><p begin="2" end="8" ttm:agent="b">second</p></body></tt>"#).unwrap();
+    assert_eq!(l.lines[0].agents, ["a"]);
+    assert_eq!(l.lines[0].background.len(), 1);
+    assert_eq!(
+        l.lines[0].background[0].agents,
+        ["b"],
+        "{:?}",
+        l.lines[0].background[0]
+    );
+}
+
+#[test]
 fn translations_and_namespaced_elements() {
     let xml = r#"<t:tt xmlns:t="http://www.w3.org/ns/ttml" xml:lang="en"><head><translation xml:lang="zh-Hans"><text for="L1">你<b>好</b></text></translation></head><t:body><t:p begin="1" end="2" itunes:key="L1">hello</t:p></t:body></t:tt>"#;
     let l = parse(xml).unwrap();

@@ -105,7 +105,8 @@ struct Voice {
     line: Line,
     background: bool,
     parent: Option<usize>,
-    alternate: bool,
+    tint: [f32; 3],
+    mesh: f32,
 }
 struct Text {
     galley: Arc<Galley>,
@@ -189,6 +190,10 @@ pub struct Surface {
     pub rect: Rect,
     pub opacity: f32,
     pub role: Role,
+    /// Cover-derived voice tone, applied as a translucent wash over the mesh.
+    pub tint: [f32; 3],
+    /// Mesh sampling scale: texture, not a symbol, for near-monochrome covers.
+    pub mesh: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -238,6 +243,13 @@ fn ease(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 impl Plan {
+    #[cfg(test)]
+    pub fn debug_voices(&self) -> Vec<(Vec<String>, [f32; 3], f32)> {
+        self.voices
+            .iter()
+            .map(|v| (v.line.agents.clone(), v.tint, v.mesh))
+            .collect()
+    }
     pub fn same_lyrics(&self, lyrics: &Arc<Lyrics>) -> bool {
         Arc::ptr_eq(&self.lyrics, lyrics)
     }
@@ -258,38 +270,48 @@ impl Plan {
             entry.prepared = Prepared::new(painter, &self.voices[*i], &self.lyrics, width, right);
         }
     }
-    pub fn build(painter: &Painter, lyrics: Arc<Lyrics>, width: f32, right: bool) -> Self {
+    pub fn build(
+        painter: &Painter,
+        lyrics: Arc<Lyrics>,
+        width: f32,
+        right: bool,
+        voices: Option<&crate::overlay::voices::Voices>,
+    ) -> Self {
         fn collect(
             lines: &[Line],
             parent: Option<usize>,
             bg: bool,
-            lyrics: &Lyrics,
+            voices: Option<&crate::overlay::voices::Voices>,
             out: &mut Vec<Voice>,
         ) {
             for line in lines {
                 let background = bg || line.is_background;
                 let index = out.len();
+                let (tint, mesh) = voices
+                    .and_then(|v| v.tone(&line.agents))
+                    .unwrap_or(([1.0; 3], 1.0));
                 out.push(Voice {
                     source: line as *const Line as usize,
                     line: line.clone(),
                     background,
                     parent,
-                    alternate: !lyrics.agent_lane(line).is_multiple_of(2),
+                    tint,
+                    mesh,
                 });
                 collect(
                     &line.background,
                     if background { parent } else { Some(index) },
                     true,
-                    lyrics,
+                    voices,
                     out,
                 );
             }
         }
-        let mut voices = Vec::new();
-        collect(&lyrics.lines, None, false, &lyrics, &mut voices);
+        let mut built = Vec::new();
+        collect(&lyrics.lines, None, false, voices, &mut built);
         Self {
             lyrics,
-            voices,
+            voices: built,
             entries: BTreeMap::new(),
             width,
             right,
@@ -480,6 +502,8 @@ impl Plan {
                 } else {
                     Role::Lead
                 },
+                tint: self.voices[*i].tint,
+                mesh: self.voices[*i].mesh,
             });
             if let Some(tr) = &entry.prepared.translation {
                 let tx = if self.right { size.x - tr.size.x } else { 0.0 };
@@ -498,6 +522,8 @@ impl Plan {
                     ),
                     opacity: entry.opacity,
                     role: Role::Translation,
+                    tint: self.voices[*i].tint,
+                    mesh: self.voices[*i].mesh,
                 });
             }
             let next = ordered.get(slot + 1).map(|i| &self.voices[*i]);
@@ -538,10 +564,14 @@ impl Plan {
                     },
                     if voice.background {
                         Color32::from_rgb(227, 236, 228)
-                    } else if voice.alternate {
-                        Color32::from_rgb(240, 246, 249)
                     } else {
-                        Color32::from_rgb(250, 246, 238)
+                        // Same warm white, leaning toward this voice's cover tone.
+                        let tint = voice.tint;
+                        Color32::from_rgb(
+                            (250.0 * 0.80 + tint[0] * 255.0 * 0.20) as u8,
+                            (246.0 * 0.80 + tint[1] * 255.0 * 0.20) as u8,
+                            (238.0 * 0.80 + tint[2] * 255.0 * 0.20) as u8,
+                        )
                     },
                 ],
             );

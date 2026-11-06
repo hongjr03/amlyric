@@ -5,6 +5,7 @@ mod background;
 mod config;
 mod fonts;
 mod layout;
+mod voices;
 mod window;
 use crate::playback;
 

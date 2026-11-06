@@ -25,7 +25,7 @@ fn visual_fixture() {
                 self.requested = true;
                 let path = self.path.clone();
                 if let Some(scene) = &self.app.scene {
-                    let meta = serde_json::json!({"gpu": frame.wgpu_render_state().map(|state| format!("{:?}",state.adapter.get_info().backend)),"ui_rect":[ui.max_rect().left(),ui.max_rect().top(),ui.max_rect().width(),ui.max_rect().height()],"scale":ui.ctx().pixels_per_point(),"cover":[scene.cover.left(),scene.cover.top(),scene.cover.width(),scene.cover.height()],"surfaces":scene.surfaces.iter().map(|s|serde_json::json!({"role":format!("{:?}",s.role),"rect":[s.rect.left(),s.rect.top(),s.rect.width(),s.rect.height()],"opacity":s.opacity})).collect::<Vec<_>>()});
+                    let meta = serde_json::json!({"plan_voices": self.app.plan.as_ref().map(|p| p.debug_voices()),"voices": format!("{:?}", self.app.voices.monochrome),"gpu": frame.wgpu_render_state().map(|state| format!("{:?}",state.adapter.get_info().backend)),"ui_rect":[ui.max_rect().left(),ui.max_rect().top(),ui.max_rect().width(),ui.max_rect().height()],"scale":ui.ctx().pixels_per_point(),"cover":[scene.cover.left(),scene.cover.top(),scene.cover.width(),scene.cover.height()],"surfaces":scene.surfaces.iter().map(|s|serde_json::json!({"role":format!("{:?}",s.role),"rect":[s.rect.left(),s.rect.top(),s.rect.width(),s.rect.height()],"opacity":s.opacity,"tint":s.tint,"mesh":s.mesh})).collect::<Vec<_>>()});
                     std::fs::write(
                         path.with_extension("json"),
                         serde_json::to_vec_pretty(&meta).unwrap(),
@@ -146,11 +146,16 @@ fn visual_fixture() {
                 [0.24, 0.16, 0.10],
                 [0.08, 0.19, 0.20],
             ];
+            let mono = std::env::var("AMLYRIC_UI_COVER").is_ok_and(|v| v == "mono");
             let mut image = egui::ColorImage::filled([128, 128], Color32::TRANSPARENT);
             for y in 0..128 {
                 for x in 0..128 {
-                    image.pixels[y * 128 + x] =
-                        Color32::from_rgb((50 + x) as u8, (35 + y) as u8, (90 + x / 2) as u8);
+                    image.pixels[y * 128 + x] = if mono {
+                        let v = (96 + (x + y) / 4) as u8;
+                        Color32::from_rgb(v, v, v)
+                    } else {
+                        Color32::from_rgb((50 + x) as u8, (35 + y) as u8, (90 + x / 2) as u8)
+                    };
                 }
             }
             app.cover_texture = Some(cc.egui_ctx.load_texture(

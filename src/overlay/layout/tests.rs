@@ -25,7 +25,7 @@ fn baseline_equal_height_and_common_edges_in_all_four_directions() {
     context(|p| {
         for right in [false, true] {
             for bottom in [false, true] {
-                let mut plan = Plan::build(p, fixture(), 400.0, right);
+                let mut plan = Plan::build(p, fixture(), 400.0, right, None);
                 let now = Instant::now();
                 let scene = plan.update(p, 1000, now, placement(right, bottom), true);
                 let lead = &scene.surfaces[0];
@@ -74,7 +74,7 @@ fn baseline_equal_height_and_common_edges_in_all_four_directions() {
 #[test]
 fn accompaniment_never_resizes_main_text_and_can_outlive_its_parent() {
     context(|p| {
-        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let mut plan = Plan::build(p, fixture(), 400.0, false, None);
         let now = Instant::now();
         plan.update(p, 1000, now, placement(false, true), true);
         let original = plan.entries[&0].prepared.original.size;
@@ -113,7 +113,7 @@ fn accompaniment_never_resizes_main_text_and_can_outlive_its_parent() {
 #[test]
 fn wrapped_original_stays_complete_above_fixed_single_line_cover_baseline() {
     context(|p| {
-        let mut plan = Plan::build(p, fixture(), 260.0, false);
+        let mut plan = Plan::build(p, fixture(), 260.0, false, None);
         let scene = plan.update(p, 12000, Instant::now(), placement(false, true), true);
         let entry = plan.entries.values().next().unwrap();
         let original = &entry.prepared.original;
@@ -130,7 +130,7 @@ fn wrapped_original_stays_complete_above_fixed_single_line_cover_baseline() {
 #[test]
 fn reflow_is_continuous_and_retiring_entries_hold_their_slot_until_faded() {
     context(|p| {
-        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let mut plan = Plan::build(p, fixture(), 400.0, false, None);
         let start = Instant::now();
         let place = placement(false, true);
         plan.update(p, 2900, start, place, true);
@@ -156,7 +156,7 @@ fn reflow_is_continuous_and_retiring_entries_hold_their_slot_until_faded() {
 fn hold_ends_on_schedule_with_reduced_motion_and_does_not_delay_other_voices() {
     context(|p| {
         for reduced in [false, true] {
-            let mut plan = Plan::build(p, fixture(), 400.0, false);
+            let mut plan = Plan::build(p, fixture(), 400.0, false, None);
             let start = Instant::now();
             let place = placement(false, true);
             plan.update(p, 5990, start, place, true);
@@ -177,7 +177,7 @@ fn hold_ends_on_schedule_with_reduced_motion_and_does_not_delay_other_voices() {
             assert!(plan.entries.contains_key(&0));
             assert!(plan.entries.contains_key(&1));
         }
-        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let mut plan = Plan::build(p, fixture(), 400.0, false, None);
         let start = Instant::now();
         let place = placement(false, true);
         plan.update(p, 6900, start, place, true);
@@ -195,7 +195,7 @@ fn next_line_enters_on_its_ttml_start_while_previous_line_holds() {
         let lyrics = Arc::new(crate::lyrics::parse(
             r#"<tt><body><p begin="0" end="1">First</p><p begin="1" end="2">Next</p></body></tt>"#,
         ).unwrap());
-        let mut plan = Plan::build(p, lyrics, 400.0, false);
+        let mut plan = Plan::build(p, lyrics, 400.0, false, None);
         let start = Instant::now();
         let place = placement(false, true);
         plan.update(p, 990, start, place, true);
@@ -216,7 +216,7 @@ fn next_line_enters_on_its_ttml_start_while_previous_line_holds() {
 #[test]
 fn seeking_never_replays_expired_bubbles_and_the_gap_has_no_history() {
     context(|p| {
-        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let mut plan = Plan::build(p, fixture(), 400.0, false, None);
         let now = Instant::now();
         let place = placement(false, true);
         plan.update(p, 4000, now, place, true);
@@ -229,6 +229,39 @@ fn seeking_never_replays_expired_bubbles_and_the_gap_has_no_history() {
     });
 }
 #[test]
+fn each_voice_keeps_its_own_cover_tone_and_backing_keeps_its_singer() {
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b" begin="2" end="8">echo</span></p><p begin="2" end="8" ttm:agent="b">second</p></body></tt>"#;
+    let lyrics = Arc::new(crate::lyrics::parse(xml).unwrap());
+    let cover = egui::ColorImage::filled([16, 16], Color32::from_rgb(120, 60, 30));
+    let voices = crate::overlay::voices::Voices::build(Some(&cover), &lyrics);
+    let a = voices.tone(&["a".into()]).unwrap().0;
+    let b = voices.tone(&["b".into()]).unwrap().0;
+    assert_ne!(a, b, "two singers must not share a tone");
+    context(|p| {
+        let mut plan = Plan::build(p, lyrics.clone(), 400.0, false, Some(&voices));
+        let scene = plan.update(
+            p,
+            3000,
+            Instant::now(),
+            Placement {
+                anchor: Pos2::new(40.0, 40.0),
+                direction: Direction::default(),
+            },
+            true,
+        );
+        let tints: Vec<[f32; 3]> = scene.surfaces.iter().map(|s| s.tint).collect();
+        assert!(tints.contains(&a) && tints.contains(&b), "{tints:?}");
+        let backing: Vec<[f32; 3]> = scene
+            .surfaces
+            .iter()
+            .filter(|s| s.role == Role::Backing)
+            .map(|s| s.tint)
+            .collect();
+        assert_eq!(backing, vec![b], "backing must follow its own singer");
+    });
+}
+
+#[test]
 fn rounded_hit_testing_excludes_corners_and_gaps() {
     let cover = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::splat(64.0));
     let bubble = Rect::from_min_size(Pos2::new(98.0, 20.0), Vec2::new(200.0, 64.0));
@@ -238,6 +271,8 @@ fn rounded_hit_testing_excludes_corners_and_gaps() {
             rect: bubble,
             opacity: 1.0,
             role: Role::Lead,
+            tint: [1.0; 3],
+            mesh: 1.0,
         }],
     };
     assert!(scene.hit(cover.center()));
@@ -250,7 +285,7 @@ fn full_sequence_keeps_visible_bubbles_separate_in_every_corner() {
     context(|p| {
         for right in [false, true] {
             for bottom in [false, true] {
-                let mut plan = Plan::build(p, fixture(), 400.0, right);
+                let mut plan = Plan::build(p, fixture(), 400.0, right, None);
                 let start = Instant::now();
                 for frame in 0..900 {
                     let elapsed = Duration::from_secs_f64(frame as f64 / 60.0);
@@ -281,7 +316,7 @@ fn full_sequence_keeps_visible_bubbles_separate_in_every_corner() {
 #[test]
 fn dragging_translates_every_active_bubble_without_rebuilding_or_resizing_it() {
     context(|p| {
-        let mut plan = Plan::build(p, fixture(), 400.0, false);
+        let mut plan = Plan::build(p, fixture(), 400.0, false, None);
         let now = Instant::now();
         let place = placement(false, true);
         let before = plan.update(p, 4000, now, place, true);

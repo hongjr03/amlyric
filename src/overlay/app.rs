@@ -29,6 +29,9 @@ pub struct App {
     cover_texture: Option<egui::TextureHandle>,
     background: super::background::Background,
     plan: Option<Plan>,
+    voices: super::voices::Voices,
+    voices_key: String,
+    voices_cover: u64,
     track_key: String,
     desktop: Option<win::Desktop>,
     anchor: Option<[i32; 2]>,
@@ -40,6 +43,21 @@ pub struct App {
     #[cfg(test)]
     probe_opacity: Option<f32>,
 }
+/// Cheap fingerprint of the current cover palette; changes when artwork arrives.
+fn cover_signature(cover: Option<&artwork::Cover>) -> u64 {
+    let mut hash = 1469598103934665603_u64;
+    for value in cover
+        .map(|c| c.palette)
+        .unwrap_or(artwork::NEUTRAL)
+        .iter()
+        .flatten()
+    {
+        hash ^= u64::from(value.to_bits());
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    hash
+}
+
 impl App {
     pub fn new(shared: playback::Shared, cfg: Config) -> Self {
         Self {
@@ -54,6 +72,9 @@ impl App {
             last_sampled_at: None,
             meter: crate::audio::Meter::new(),
             artwork: Artwork::new(),
+            voices: super::voices::Voices::default(),
+            voices_key: String::new(),
+            voices_cover: 0,
             cover_texture: None,
             background: super::background::Background::default(),
             plan: None,
@@ -229,12 +250,25 @@ impl eframe::App for App {
             desired_width
         };
         if let Phase::Ready(lyrics) = &state.phase {
+            let signature = cover_signature(self.artwork.cover.as_ref());
+            let stale = self.plan.as_ref().is_none_or(|p| !p.same_lyrics(lyrics))
+                || self.voices_key != state.track_key
+                || self.voices_cover != signature;
+            if stale {
+                // Voice tones are cover-anchored and fixed for this document, so
+                // they survive A/B/A and late agent metadata.
+                let cover = self.artwork.cover.as_ref().map(|c| c.image.clone());
+                self.voices = super::voices::Voices::build(cover.as_ref(), lyrics);
+                self.voices_key = state.track_key.clone();
+                self.voices_cover = signature;
+            }
             if self.plan.as_ref().is_none_or(|p| !p.same_lyrics(lyrics)) {
                 self.plan = Some(Plan::build(
                     &painter,
                     lyrics.clone(),
                     width,
                     self.direction.right,
+                    Some(&self.voices),
                 ));
             } else if let Some(plan) = &mut self.plan {
                 plan.configure(&painter, width, self.direction.right);
@@ -278,6 +312,8 @@ impl eframe::App for App {
                 rect,
                 opacity: 1.0,
                 role: Role::Lead,
+                tint: [1.0; 3],
+                mesh: 1.0,
             });
             status = Some((text, rect));
         }
@@ -315,8 +351,12 @@ impl eframe::App for App {
                 &painter,
                 surface.rect,
                 field,
-                surface.opacity,
-                surface.role != Role::Lead,
+                super::background::Surface {
+                    opacity: surface.opacity,
+                    subordinate: surface.role != Role::Lead,
+                    tint: surface.tint,
+                    mesh: surface.mesh,
+                },
             );
         }
         if let Some(texture) = &self.cover_texture {

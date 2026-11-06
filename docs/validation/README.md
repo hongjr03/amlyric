@@ -4,6 +4,7 @@ Current implementation and build instructions are in the root [README](../../REA
 
 | Area                                    | Current evidence                                                                            | Scope                                                                                                                         |
 | --------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Cover-anchored voice tones | [voice-tones.md](voice-tones.md), [voice-tones.json](voice-tones.json) | Per-agent fixed cover tone, CIEDE2000 max-min assignment over co-active pairs, mesh-scale fallback |
 | Lyric sources / client asset fallback | [lyrics-source.md](lyrics-source.md), [lyrics-source.json](lyrics-source.json) | Installed TTML vs fetched-but-not-installed asset, exact catalog identity, bounded retries, zero-window limit |
 | Workspace / missing-lyrics UI / cleanup | [workspace.md](workspace.md), [workspace.json](workspace.json) | Independent crates, current desktop input/alpha, cover-only missing-lyrics fixture, preserved config and restart |
 | Store cache artwork regression          | [artwork-store.md](artwork-store.md), [artwork-store.json](artwork-store.json)              | Native dbid=1/2 routing, exact original cached image decode, Store/Radio isolation and fixed-window restart                   |
