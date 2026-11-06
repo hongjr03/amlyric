@@ -163,7 +163,12 @@ fn visual_fixture() {
                 image.clone(),
                 egui::TextureOptions::LINEAR,
             ));
-            app.artwork.cover = Some(artwork::Cover { image, palette });
+            let source = artwork::source_of(&image);
+            app.artwork.cover = Some(artwork::Cover {
+                image,
+                source,
+                palette,
+            });
             Ok(Box::new(Preview {
                 app,
                 started: Instant::now(),

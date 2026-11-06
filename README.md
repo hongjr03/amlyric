@@ -49,7 +49,7 @@ cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
 
 ## 项目与验证
 
-Cargo workspace 包含四个 crate：根 `amlyric` 负责窗口和入口，`crates/core` 负责 TTML、时间模型、播放时钟与气泡几何，`crates/playback` 负责原生读取、worker 和播放状态，`crates/audio` 负责进程音频分析。普通模块统一采用 `a_mod.rs` 配 `a_mod/`，crate 入口为 `lib.rs`。职责和数据流见[架构说明](docs/architecture.md)，检查命令与桌面测试见[开发说明](CONTRIBUTING.md)。
+Cargo workspace 包含四个 crate：根 `amlyric` 负责窗口和入口，`crates/core` 负责 TTML、时间模型、播放时钟、气泡几何、封面调色板、声部色调与背景流动，`crates/playback` 负责原生读取、worker 和播放状态，`crates/audio` 负责进程音频分析。普通模块统一采用 `a_mod.rs` 配 `a_mod/`，crate 入口为 `lib.rs`。职责和数据流见[架构说明](docs/architecture.md)，检查命令与桌面测试见[开发说明](CONTRIBUTING.md)。
 
 ```powershell
 cargo fmt --all --check

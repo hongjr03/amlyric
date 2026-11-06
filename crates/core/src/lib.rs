@@ -1,6 +1,10 @@
-//! Platform-neutral core: lyric model, TTML, playback clock and bubble geometry.
+//! Platform-neutral core: lyric model, TTML, playback clock, bubble geometry,
+//! cover palette, voice tones and the background flow.
+pub mod background;
 pub mod clock;
+pub mod cover;
 pub mod layout;
+pub mod tones;
 mod ttml;
 use serde::{Deserialize, Serialize};
 pub use ttml::parse;

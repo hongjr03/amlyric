@@ -1,7 +1,9 @@
 //! Current native artwork acquisition and spatial palette extraction, off the UI thread.
 mod cache;
 use crate::playback::NativeArtwork;
-use egui::{Color32, ColorImage};
+pub use amlyric_core::cover::NEUTRAL;
+use amlyric_core::cover::{Cover as CoverData, palette};
+use egui::ColorImage;
 use std::{
     io::Cursor,
     sync::{
@@ -12,15 +14,24 @@ use std::{
 
 #[derive(Clone)]
 pub struct Cover {
+    /// 128x128 texture for the cover bubble.
     pub image: ColorImage,
+    /// Canonical pixels for palette, voice tones and the mesh.
+    pub source: CoverData,
     pub palette: [[f32; 3]; 4],
 }
-pub const NEUTRAL: [[f32; 3]; 4] = [
-    [0.14, 0.18, 0.21],
-    [0.19, 0.20, 0.22],
-    [0.13, 0.17, 0.19],
-    [0.20, 0.17, 0.18],
-];
+/// Convert any egui image, for the synthetic visual fixtures.
+pub fn source_of(image: &ColorImage) -> CoverData {
+    CoverData::new(
+        image.size[0] as u32,
+        image.size[1] as u32,
+        image
+            .pixels
+            .iter()
+            .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+            .collect::<Vec<u8>>(),
+    )
+}
 
 static JOBS: AtomicUsize = AtomicUsize::new(0);
 
@@ -106,67 +117,23 @@ fn decode(bytes: &[u8]) -> Option<Cover> {
     limits.max_image_height = Some(2048);
     limits.max_alloc = Some(32 * 1024 * 1024);
     reader.limits(limits);
-    let image = reader
-        .decode()
-        .ok()?
-        .resize_exact(128, 128, image::imageops::FilterType::Triangle)
-        .to_rgba8();
-    let image = ColorImage::from_rgba_unmultiplied([128, 128], image.as_raw());
-    let palette = palette(&image);
-    Some(Cover { image, palette })
-}
-
-fn palette(image: &ColorImage) -> [[f32; 3]; 4] {
-    let mut result = NEUTRAL;
-    // Position-aware averages keep the cover's composition and monochrome covers.
-    // A little chroma weighting avoids white typography dominating a colored cover.
-    for (quadrant, output) in result.iter_mut().enumerate() {
-        let mut sum = [0.0; 3];
-        let mut weight = 0.0;
-        for y in 0..image.size[1] {
-            for x in 0..image.size[0] {
-                if usize::from(x >= image.size[0] / 2) + 2 * usize::from(y >= image.size[1] / 2)
-                    != quadrant
-                {
-                    continue;
-                }
-                let pixel = image.pixels[y * image.size[0] + x];
-                let rgb = [
-                    pixel.r() as f32 / 255.0,
-                    pixel.g() as f32 / 255.0,
-                    pixel.b() as f32 / 255.0,
-                ];
-                let chroma = rgb.iter().copied().fold(0.0, f32::max)
-                    - rgb.iter().copied().fold(1.0, f32::min);
-                let w = (0.4 + chroma) * pixel.a() as f32 / 255.0;
-                for c in 0..3 {
-                    sum[c] += rgb[c] * w;
-                }
-                weight += w;
-            }
-        }
-        if weight > 0.0 {
-            let mean = sum.map(|value| value / weight);
-            let luma = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
-            // Bound every channel, including on white covers: text always sits on
-            // a dark, nearly opaque surface rather than an uncontrolled desktop.
-            *output = mean.map(|c| (0.065 + 0.27 * (luma + (c - luma) * 0.85)).clamp(0.045, 0.30));
-        }
-    }
-    result
-}
-
-pub fn color(rgb: [f32; 3]) -> Color32 {
-    Color32::from_rgb(
-        (rgb[0] * 255.0) as u8,
-        (rgb[1] * 255.0) as u8,
-        (rgb[2] * 255.0) as u8,
-    )
+    let decoded = reader.decode().ok()?;
+    let full = image::imageops::resize(&decoded, 128, 128, image::imageops::FilterType::Triangle);
+    let small = image::imageops::resize(&decoded, 64, 64, image::imageops::FilterType::Triangle);
+    let image = ColorImage::from_rgba_unmultiplied([128, 128], full.as_raw());
+    let source = CoverData::new(64, 64, small.into_raw());
+    let palette = palette(&source);
+    Some(Cover {
+        image,
+        source,
+        palette,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Color32;
     #[test]
     #[ignore = "reads the current client's native resources and local library"]
     fn current_native_assets() {
@@ -227,6 +194,7 @@ mod tests {
         artwork.pending = Some(rx);
         artwork.cover = Some(Cover {
             image: ColorImage::filled([2, 2], Color32::RED),
+            source: CoverData::filled(2, 2, [255, 0, 0]),
             palette: NEUTRAL,
         });
         assert!(artwork.update("", None));
@@ -234,31 +202,12 @@ mod tests {
         assert!(
             tx.send(Some(Cover {
                 image: ColorImage::filled([2, 2], Color32::BLUE),
+                source: CoverData::filled(2, 2, [0, 0, 255]),
                 palette: NEUTRAL
             }))
             .is_err()
         );
         assert!(!artwork.update("", None));
         assert!(artwork.cover.is_none());
-    }
-    #[test]
-    fn light_and_monochrome_covers_keep_a_readable_neutral_palette() {
-        let image = ColorImage::filled([4, 4], Color32::WHITE);
-        for rgb in palette(&image) {
-            assert!((rgb[0] - rgb[1]).abs() < 0.001);
-            assert!(rgb.iter().all(|channel| *channel <= 0.30));
-        }
-    }
-    #[test]
-    fn palette_retains_spatial_color_order() {
-        let mut image = ColorImage::filled([4, 4], Color32::BLUE);
-        for y in 0..4 {
-            for x in 0..2 {
-                image.pixels[y * 4 + x] = Color32::RED;
-            }
-        }
-        let colors = palette(&image);
-        assert!(colors[0][0] > colors[0][2]);
-        assert!(colors[1][2] > colors[1][0]);
     }
 }

@@ -265,8 +265,8 @@ impl eframe::App for App {
             if stale {
                 // Voice tones are cover-anchored and fixed for this document, so
                 // they survive A/B/A and late agent metadata.
-                let cover = self.artwork.cover.as_ref().map(|c| c.image.clone());
-                self.voices = super::voices::Voices::build(cover.as_ref(), lyrics);
+                let cover = self.artwork.cover.as_ref().map(|c| &c.source);
+                self.voices = super::voices::Voices::build(cover, lyrics);
                 self.voices_key = state.track_key.clone();
                 self.voices_cover = signature;
             }

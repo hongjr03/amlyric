@@ -354,7 +354,7 @@ fn seeking_never_replays_expired_bubbles_and_the_gap_has_no_history() {
 fn each_voice_keeps_its_own_cover_tone_and_backing_keeps_its_singer() {
     let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b" begin="2" end="8">echo</span></p><p begin="2" end="8" ttm:agent="b">second</p></body></tt>"#;
     let lyrics = Arc::new(crate::lyrics::parse(xml).unwrap());
-    let cover = egui::ColorImage::filled([16, 16], Color32::from_rgb(120, 60, 30));
+    let cover = amlyric_core::cover::Cover::filled(16, 16, [120, 60, 30]);
     let voices = crate::overlay::voices::Voices::build(Some(&cover), &lyrics);
     let a = voices.tone(&["a".into()]).unwrap().0;
     let b = voices.tone(&["b".into()]).unwrap().0;
