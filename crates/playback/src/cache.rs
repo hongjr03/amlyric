@@ -13,7 +13,11 @@ use std::{
 
 const MAX_BUCKETS: usize = 64;
 const MAX_FILES: usize = 512;
-const MAX_FILE: u64 = 1024 * 1024;
+// Observed responses are far smaller (largest 119 KiB, TTML body 110 KiB). The
+// file bound only stops a malformed or foreign file from being read; the document
+// bound matches what the native reader accepts, so this path is never narrower.
+const MAX_FILE: u64 = 8 * 1024 * 1024;
+const MAX_TTML: usize = 4 * 1024 * 1024;
 
 /// When a track starts, the client writes its fetched asset a few seconds later.
 /// Lookups are therefore retried a few times per track and then stop; a track with
@@ -207,7 +211,7 @@ fn read(path: &Path, adam_id: &str) -> Option<String> {
         return None;
     }
     let raw = attributes.get("ttmlLocalizations")?.as_str()?;
-    raw.starts_with('<').then(|| raw.to_owned())
+    (raw.starts_with('<') && raw.len() <= MAX_TTML).then(|| raw.to_owned())
 }
 
 #[cfg(test)]
@@ -292,9 +296,14 @@ mod tests {
         std::fs::write(root.join("bucket/syllable-lyrics[3].json"), b"{broken").unwrap();
         std::fs::write(
             root.join("bucket/syllable-lyrics[4].json"),
-            vec![b' '; MAX_FILE as usize + 1],
+            vec![b' '; 64 * 1024],
         )
         .unwrap();
+        let huge = format!(
+            "{{\"data\":[{{\"id\":\"7\",\"type\":\"syllable-lyrics\",\"attributes\":{{\"ttmlLocalizations\":\"<tt>{}</tt>\"}}}}]}}",
+            "x".repeat(MAX_TTML)
+        );
+        std::fs::write(root.join("bucket/syllable-lyrics[5].json"), huge).unwrap();
         std::fs::write(root.join("bucket/song.json"), b"{}").unwrap();
         assert!(find(&root, "7", None).is_none());
         std::fs::remove_dir_all(root).unwrap();

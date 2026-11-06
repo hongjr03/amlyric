@@ -70,7 +70,7 @@
     "client window visible: lyrics panel briefly appears then closes",
     "ui automation id change makes warm-up skip silently",
     "client fully quit leaves nothing to warm",
-    "cache eviction or single documents over 1 MiB count as misses"
+    "cache eviction or bucket changes count as misses; file/TTML caps are defensive (8/4 MiB, observed max 119 KiB)"
   ],
   "playback_controls_sent": false,
   "lyrics_or_credentials_or_audio_saved": false,
@@ -94,5 +94,11 @@
     1.5,
     1.0,
     1.0
-  ]
+  ],
+  "cache_size_bounds": {
+    "observed_max_file_bytes": 121730,
+    "observed_max_ttml_bytes": 110361,
+    "file_cap_bytes": 8388608,
+    "ttml_cap_bytes": 4194304
+  }
 }
