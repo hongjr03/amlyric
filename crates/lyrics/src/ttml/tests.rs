@@ -1,5 +1,5 @@
 use super::*;
-use crate::lyrics::Quality;
+use crate::Quality;
 fn wrap(body: &str) -> String {
     format!(
         r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en"><body>{body}</body></tt>"#
@@ -23,6 +23,7 @@ fn duet_agents_and_overlapping_parts_keep_independent_lifetimes() {
 fn background_follows_its_own_timing_after_parent_and_at_paragraph_level() {
     let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="1" end="3" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b" begin="2" end="5"><span begin="2" end="5">echo</span></span></p><p begin="3" end="6" ttm:agent="a">next</p><p begin="4" end="5" ttm:role="x-bg" ttm:agent="b">harmony</p></body></tt>"#;
     let lyrics = parse(xml).unwrap();
+    assert_eq!(lyrics.lines[0].text, "lead");
     let active = lyrics.active_lines(4500);
     assert_eq!(active.len(), 3);
     assert_eq!(active.iter().filter(|(_, bg)| *bg).count(), 2);
@@ -113,12 +114,6 @@ fn line_timing_is_not_word_timing() {
     assert_eq!(l.quality(), Quality::Line);
     assert_eq!(l.lines[0].highlight_at(1500), (0, 5, 1.0));
     assert!(l.active_lines(500).is_empty());
-}
-#[test]
-fn backing_vocals_are_separate_from_the_lead() {
-    let l=parse(&wrap(r#"<p begin="1" end="5">lead<span ttm:role="x-bg"><span begin="2" end="3">(echo)</span></span></p>"#)).unwrap();
-    assert_eq!(l.lines[0].text, "lead");
-    assert_eq!(l.lines[0].background[0].text, "(echo)");
 }
 #[test]
 fn translations_and_namespaced_elements() {

@@ -251,13 +251,12 @@ impl eframe::App for App {
             }
         };
         let mut status = None;
-        if self.plan.is_none() {
-            let message = match state.phase {
-                Phase::NoPlayer => "等待 Apple Music",
-                Phase::SourceUnavailable => "无法读取播放信息",
-                Phase::NoLyrics => "客户端暂无同步歌词",
-                Phase::Ready(_) => "",
-            };
+        let message = match state.phase {
+            Phase::NoPlayer => Some("等待 Apple Music"),
+            Phase::SourceUnavailable => Some("无法读取播放信息"),
+            Phase::NoLyrics | Phase::Ready(_) => None,
+        };
+        if let Some(message) = message {
             let text = layout::shape(
                 &painter,
                 message,

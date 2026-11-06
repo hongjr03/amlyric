@@ -1,5 +1,5 @@
 //! Native identity and current TTML. No persisted or independently fetched assets.
-use crate::{lyrics::Lyrics, playback::Snapshot};
+use crate::{Snapshot, lyrics::Lyrics};
 use std::sync::Arc;
 
 #[derive(Clone)]

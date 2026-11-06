@@ -5,8 +5,8 @@ mod profile;
 mod reader;
 mod worker;
 
-pub(crate) use profile::{PACKAGE_FAMILY, package_caches_verified};
-pub(crate) use worker::run as run_worker;
+pub use profile::{PACKAGE_FAMILY, package_caches_verified};
+pub use worker::run as run_worker;
 #[derive(Debug, PartialEq, Eq)]
 enum Error {
     Discovering,
@@ -14,7 +14,7 @@ enum Error {
     Unsupported,
     Unavailable,
 }
-use crate::playback::{NativeArtwork, Snapshot};
+use crate::{NativeArtwork, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -67,19 +67,9 @@ impl Client {
             std::env::current_exe().map_err(|_| "worker_unavailable".to_string())?,
         )
     }
-    #[cfg(test)]
-    pub(crate) fn start_test() -> Result<Self, String> {
-        // Ignored desktop/network tests run in Cargo's test harness. Their worker
-        // must be the real executable built by `cargo build`, not that harness.
-        let test = std::env::current_exe().map_err(|_| "worker_unavailable".to_string())?;
-        let executable = test
-            .parent()
-            .and_then(|p| p.parent())
-            .ok_or("worker_unavailable")?
-            .join("amlyric.exe");
-        Self::start_executable(executable)
-    }
-    fn start_executable(executable: std::path::PathBuf) -> Result<Self, String> {
+    /// Starts the worker entry point in the application executable.
+    /// The host executable must dispatch `--native-worker` to [`run_worker`].
+    pub fn start_executable(executable: std::path::PathBuf) -> Result<Self, String> {
         let mut command = Command::new(executable);
         command
             .arg("--native-worker")

@@ -191,11 +191,7 @@ impl<M: Memory> Reader<M> {
         Ok(value)
     }
     /// Optional artwork failure never invalidates otherwise usable lyrics/time.
-    fn artwork(
-        &mut self,
-        item: u64,
-        artwork: u64,
-    ) -> Result<Option<crate::playback::NativeArtwork>, Error> {
+    fn artwork(&mut self, item: u64, artwork: u64) -> Result<Option<crate::NativeArtwork>, Error> {
         let Some((uri_base, uri_size)) = self.memory.uri_module() else {
             return Ok(None);
         };
@@ -229,7 +225,7 @@ impl<M: Memory> Reader<M> {
             return Ok(None);
         }
         let text = self.hstring(handle, 512)?;
-        let key = crate::playback::NativeArtwork::parse(&text);
+        let key = crate::NativeArtwork::parse(&text);
         if self.number(item + 0xd0)? != artwork
             || self.number(artwork)? != self.base + profile::ARTWORK
             || self.number(artwork + 0x38)? != uri

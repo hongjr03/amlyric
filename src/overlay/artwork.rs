@@ -170,7 +170,14 @@ mod tests {
     #[test]
     #[ignore = "reads the current client's native resources and local library"]
     fn current_native_assets() {
-        let mut client = crate::playback::native::Client::start_test().unwrap();
+        let executable = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("amlyric.exe");
+        let mut client = crate::playback::native::Client::start_executable(executable).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
         let snap = loop {
             match client.sample() {

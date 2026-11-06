@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bubbles
-import drag
+import win32 as drag
 
 u, g = drag.u, bubbles.g
 ROOT = bubbles.ROOT

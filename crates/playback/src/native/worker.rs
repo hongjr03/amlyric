@@ -130,7 +130,7 @@ fn serve<H: Host>(host: H, input: impl BufRead, mut output: impl Write) -> std::
     }
     Ok(())
 }
-pub(crate) fn run() {
+pub fn run() {
     let _ = serve(Windows, std::io::stdin().lock(), std::io::stdout().lock());
 }
 

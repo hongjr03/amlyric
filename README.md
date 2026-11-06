@@ -22,6 +22,7 @@ cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
 - 读取 worker 由同一个 exe 的内部模式运行，只申请查询与读取权限。分批寻找唯一有效工厂，再沿 `Current → NowPlayingItem → ContentDescriptor` 取得 AdamId，复制后复核身份、类型、状态和歌词句柄。无注入、远程调用或目标内存写入。
 - 原生当前项是身份来源；SMTC、目录搜索、缓存顺序、ISRC 和邻近时间都不会替代它。独立 SMTC 诊断保留在 `examples/playback_health.rs`，不进入正式链路。
 - 歌词直接跟随当前项 TTML：客户端有真实逐字时间就显示逐字，只有逐行就显示逐行，更新或撤回也跟随客户端。没有独立接口、持久化资产回退、时间轴拼接或虚构逐字时间。
+- 当前项尚未加载歌词时只显示封面，不显示“暂无歌词”提示或空气泡。部分客户端路径按歌词页需求加载；目前仍需客户端自己加载 TTML，主动请求通道的证据与限制见[按需加载调查](docs/research/lyrics-demand.md)。
 - TTML 保留混合文本、词间空格、翻译、agents、重叠主唱和独立伴唱。原生读取与解析结果仅在内存复用，不保存歌词正文或认证信息。
 
 时间仍来自**客户端缓存位置和本地单调时钟插值**，暂停和 seek 重锚定，连续 3 秒没有进度更新时停止外推。外部快照不是播放器内部原子事务；尚未接入引擎时钟，不承诺毫秒级可听同步精度。
@@ -44,14 +45,14 @@ cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
 
 ## 项目与验证
 
-源码按 `playback`、`lyrics`、`apple`、`overlay`、`audio` 组织。模块职责和数据流见[架构说明](docs/architecture.md)，检查命令与桌面测试见[开发说明](CONTRIBUTING.md)。
+Cargo workspace 包含四个 crate：根 `amlyric` 负责窗口和入口，`crates/lyrics` 负责 TTML 与时间模型，`crates/playback` 负责原生读取、worker 和播放状态，`crates/audio` 负责进程音频分析。普通模块统一采用 `a_mod.rs` 配 `a_mod/`，crate 入口为 `lib.rs`。职责和数据流见[架构说明](docs/architecture.md)，检查命令与桌面测试见[开发说明](CONTRIBUTING.md)。
 
 ```powershell
-cargo fmt --check
-cargo test --locked --all-targets
-cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --all --check
+cargo test --workspace --locked --all-targets
+cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
-当前自动检查及免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)，另有 5 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中的 Python 脚本仅用于可选的真实鼠标/像素验证，不是运行依赖。
+本次拆分与精简测试的结果见[workspace 验证](docs/validation/workspace.md)，免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)。另有 5 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中只保留当前气泡检查及共用辅助代码，不是运行依赖。
 
 当前证据见[验证索引](docs/validation/README.md)，历史调研见[文档索引](docs/README.md)。历史 Frida 实验曾崩溃，具体触发点仍未查明；生产代码已移除该路径。短时检查不等于长期稳定性或可听同步验收。

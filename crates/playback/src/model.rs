@@ -22,7 +22,7 @@ pub struct NativeArtwork {
     pub artwork_id: String,
 }
 impl NativeArtwork {
-    pub(crate) fn parse(uri: &str) -> Option<Self> {
+    pub fn parse(uri: &str) -> Option<Self> {
         let rest = uri.strip_prefix("amp-artwork-id://")?;
         let (host, path) = rest.split_once('/')?;
         let library = host.strip_suffix(".dbid")?;

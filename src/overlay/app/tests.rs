@@ -87,7 +87,11 @@ fn visual_fixture() {
             native_lyrics: None,
             native_artwork: None,
         }),
-        phase: Phase::Ready(Arc::new(lyrics)),
+        phase: if scene == "no-lyrics" {
+            Phase::NoLyrics
+        } else {
+            Phase::Ready(Arc::new(lyrics))
+        },
         track_key: "fixture".into(),
     });
     let cfg = Config::default();

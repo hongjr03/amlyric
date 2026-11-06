@@ -1,5 +1,5 @@
 //! Local interpolation of the native client's cached playback position.
-use crate::playback::Snapshot;
+use crate::Snapshot;
 use std::time::Instant;
 
 pub struct PlaybackClock {
@@ -10,6 +10,11 @@ pub struct PlaybackClock {
     last_raw_ms: i64,
     playing: bool,
     initialized: bool,
+}
+impl Default for PlaybackClock {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl PlaybackClock {
     pub fn new() -> Self {

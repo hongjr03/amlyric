@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/desktop"))
-import drag
+import win32 as drag
 
 u = drag.u
 g = C.WinDLL("gdi32")

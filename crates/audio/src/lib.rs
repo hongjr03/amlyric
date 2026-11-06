@@ -1,6 +1,6 @@
 //! Public session metering and process-scoped loopback analysis. Audio stays in RAM.
 mod spectrum;
-pub(crate) use spectrum::Bands;
+pub use spectrum::Bands;
 mod loopback;
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -29,7 +29,7 @@ use windows::{
 #[derive(Clone, Copy, Default)]
 pub struct Levels {
     pub peak: Option<f32>,
-    pub spectrum: Option<crate::audio::spectrum::Bands>,
+    pub spectrum: Option<Bands>,
 }
 struct ProcessCapture {
     pid: u32,
@@ -46,7 +46,7 @@ impl ProcessCapture {
             retry_at: Instant::now(),
         }
     }
-    fn poll(&mut self) -> Option<crate::audio::spectrum::Bands> {
+    fn poll(&mut self) -> Option<Bands> {
         if let Some(capture) = &mut self.capture {
             match capture.drain() {
                 Ok(bands) => return bands,
@@ -82,6 +82,11 @@ pub struct Meter {
     stop: mpsc::Sender<()>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
+impl Default for Meter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Meter {
     pub fn new() -> Self {
         let levels = Arc::new(Mutex::new(Levels::default()));
@@ -116,9 +121,7 @@ impl Meter {
                     let mut spectrum = None;
                     for capture in &mut captures {
                         if let Some(bands) = capture.poll() {
-                            spectrum
-                                .get_or_insert(crate::audio::spectrum::Bands::default())
-                                .combine(bands);
+                            spectrum.get_or_insert(Bands::default()).combine(bands);
                         }
                     }
                     *output.lock().unwrap() = Levels {

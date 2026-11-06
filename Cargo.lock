@@ -56,20 +56,49 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 name = "amlyric"
 version = "0.1.0"
 dependencies = [
+ "amlyric-audio",
+ "amlyric-lyrics",
+ "amlyric-playback",
  "eframe",
  "egui",
  "image",
- "quick-xml 0.42.0",
  "raw-window-handle",
  "rusqlite",
- "rustfft",
  "serde",
  "serde_json",
  "sha2",
  "windows",
- "windows-core",
  "windows-future",
  "winit",
+]
+
+[[package]]
+name = "amlyric-audio"
+version = "0.1.0"
+dependencies = [
+ "rustfft",
+ "serde_json",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "amlyric-lyrics"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde",
+]
+
+[[package]]
+name = "amlyric-playback"
+version = "0.1.0"
+dependencies = [
+ "amlyric-lyrics",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows",
 ]
 
 [[package]]

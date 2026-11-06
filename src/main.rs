@@ -1,10 +1,10 @@
 //! Apple Music desktop lyrics overlay for Windows x64.
-mod audio;
+use amlyric_audio as audio;
+use amlyric_lyrics as lyrics;
+use amlyric_playback as playback;
 mod cli;
-mod lyrics;
 mod overlay;
 mod paths;
-mod playback;
 
 fn main() {
     cli::run();

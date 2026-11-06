@@ -1,8 +1,9 @@
 //! Observe the client's current resources; no account, catalog or network fallback.
-pub(crate) mod clock;
+use amlyric_lyrics as lyrics;
+pub mod clock;
 mod model;
-pub(crate) mod native;
-pub(crate) mod resolver;
+pub mod native;
+mod resolver;
 pub use model::{NativeArtwork, Snapshot};
 use native::{Client, Observation};
 pub use resolver::Phase;

@@ -1,6 +1,15 @@
 # Architecture
 
-`main.rs` only declares modules and starts `cli::run`. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks.
+`main.rs` imports three workspace libraries and starts `cli::run`. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks. Ordinary modules use `name.rs` with a `name/` directory for children; crate roots use `lib.rs`. There are no `mod.rs` files.
+
+| Crate | Dependencies within workspace | Owns |
+| --- | --- | --- |
+| `amlyric` (root) | lyrics, playback, audio | CLI, overlay, local artwork, configuration |
+| `amlyric-lyrics` | none | TTML parsing and timed lyric model; no Windows/UI dependency |
+| `amlyric-playback` | lyrics | Read-only native reader, worker protocol/lifetime, resource state and interpolation |
+| `amlyric-audio` | none | Process capture, session meter, FFT; no lyric or playback-state dependency |
+
+Each library compiles independently with `cargo check -p <crate> --lib`. The application imports them under the short names `lyrics`, `playback` and `audio`. Native process/memory adapters and the resolver remain private; splitting crates does not introduce a plugin layer or new executable.
 
 | Module            | Owns                                                                                                                 | Main interface                                                      |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -26,9 +35,9 @@ flowchart LR
 
 ## Native reader
 
-`native/profile.rs` contains the exact package/hash and verified vtable RVAs. `process.rs` owns Windows handles with RAII and provides bounded byte reads and memory-region queries. `reader.rs` follows typed object edges and copies existing strings; no remote address is dereferenced in local Rust, and no target getter is called. Private memory and host interfaces have two adapters: Windows and sparse deterministic fixtures. Callers do not see them.
+`crates/playback/src/native/profile.rs` contains the exact package/hash and verified vtable RVAs. `process.rs` owns Windows handles with RAII and provides bounded byte reads and memory-region queries. `reader.rs` follows typed object edges and copies existing strings; no remote address is dereferenced in local Rust, and no target getter is called. Private memory and host interfaces have two adapters: Windows and sparse deterministic fixtures. Callers do not see them.
 
-The parent launches `current_exe --native-worker`, exchanges sample/stop messages over anonymous pipes, bounds receipt waits, and owns shutdown. Worker EOF, stop, output failure and process replacement release owned read-only handles. Discovery is limited to 64 MiB/about 350ms per response and 2 GiB overall. Unsupported profiles block for that PID; temporary errors back off. PID changes clear old backoff so a new process can be read immediately.
+The parent launches `current_exe --native-worker`, exchanges sample/stop messages over anonymous pipes, bounds receipt waits, and owns shutdown. The root CLI dispatches that flag to the playback library's worker entry. The explicit executable constructor also supports diagnostics hosted by Cargo's test harness; no test-only library API is exposed. Worker EOF, stop, output failure and process replacement release owned read-only handles. Discovery is limited to 64 MiB/about 350ms per response and 2 GiB overall. Unsupported profiles block for that PID; temporary errors back off. PID changes clear old backoff so a new process can be read immediately.
 
 The internal worker protocol contains TTML in memory and pipes, never in command arguments or diagnostic logs. `status` prints only identity/state/counts and native artwork availability. Artwork reads reuse the existing discovered reader: the verified Artwork vtable points to an existing URI; the system URI module hash and both known getter addresses gate cached HSTRING reads. No getter is invoked. URI/layout failure is an artwork miss and does not block lyrics. Snapshot and artwork links are rechecked, but remain observations rather than atomic target transactions or complete ABA prevention.
 
@@ -36,7 +45,7 @@ The internal worker protocol contains TTML in memory and pipes, never in command
 
 ## Presentation invariants
 
-Only active voices enter; finished voices remain briefly for presentation. Each original and translation has its own bubble; backing parts keep independent lifetimes and can outlive parents. Main voice font stays at 29, secondary vocals remain smaller/dimmer, and genuine word ranges preserve original UTF-8 indices. Text wraps at a stable width. The cover stays 64×64 logical pixels regardless of wrapping or vocal count. Single-line main originals are equally high. Top placement anchors the original's top to the cover's top, puts translation above it and grows downwards; bottom placement anchors the original's bottom to the cover's bottom, puts translation below it and grows upwards. A single side determines horizontal alignment for every voice, with agent identity retained for color rather than anchoring. Exiting bubbles remain fully opaque for 240ms, then fade over 180ms while retaining their slot; only after removal do remaining bubbles approach their new positions. A late end frame consumes the elapsed part of the hold. Reduced motion retains the hold and removes immediately afterward. New voices still enter on their real TTML start. Seeks clear expired presentation state; no instrumental-gap history is selected by the lyric model.
+Only active voices enter; finished voices remain briefly for presentation. Missing native lyrics leave only the cover; no missing-lyrics text or empty status bubble is created. Waiting-for-player and source-unavailable diagnostics remain. Each original and translation has its own bubble; backing parts keep independent lifetimes and can outlive parents. Main voice font stays at 29, secondary vocals remain smaller/dimmer, and genuine word ranges preserve original UTF-8 indices. Text wraps at a stable width. The cover stays 64×64 logical pixels regardless of wrapping or vocal count. Single-line main originals are equally high. Top placement anchors the original's top to the cover's top, puts translation above it and grows downwards; bottom placement anchors the original's bottom to the cover's bottom, puts translation below it and grows upwards. A single side determines horizontal alignment for every voice, with agent identity retained for color rather than anchoring. Exiting bubbles remain fully opaque for 240ms, then fade over 180ms while retaining their slot; only after removal do remaining bubbles approach their new positions. A late end frame consumes the elapsed part of the hold. Reduced motion retains the hold and removes immediately afterward. New voices still enter on their real TTML start. Seeks clear expired presentation state; no instrumental-gap history is selected by the lyric model.
 
 Rendering uses WGPU DX12 with `DxgiFromVisual`: wgpu owns the DirectComposition device/visual and commits the premultiplied-alpha swapchain. The default HWND swapchain discards desktop alpha, which previously made fades darken to black. The native window does not force `WS_EX_LAYERED` or constant-alpha attributes; rounded HWND regions continue to define input islands independently of pixel alpha. Both the app and desktop fixtures share the same renderer options.
 
@@ -46,6 +55,6 @@ The native cached position remains the timing source. FFT drives decoration only
 
 ## Project evidence
 
-`tests/native_worker.rs` tests the real executable with an empty PATH, including normal stop, EOF and disabled-source behavior. Model/lifecycle fixtures live next to their private implementations. Large UI/parser test fixtures have their own `tests.rs` so production files remain navigable. Optional interactive checks live under `tests/desktop/`.
+`tests/native_worker.rs` tests the real executable with an empty PATH, including normal stop, EOF and disabled-source behavior. Model/lifecycle fixtures live next to their private implementations in the owning crate. Large UI/parser test fixtures have their own `tests.rs` so production files remain navigable. Optional interactive checks live under `tests/desktop/`: `bubbles.py`, `bubble_alpha.py`, their independent-process backdrop and `win32.py` helpers. Former fixed-window corner/resize/drag checks and the synthetic region-only experiment were removed; the current checks exercise real Rust windows and actual desktop pixels.
 
 `docs/validation/README.md` indexes current checks and labels historical ones. Raw research evidence remains under its original paths to preserve cross-references. Historical injection tools are recoverable from Git; they do not enter the build.

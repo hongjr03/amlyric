@@ -5,9 +5,9 @@ Build on Windows x64 with stable Rust and a DX12-capable adapter. Runtime has no
 Run the normal checks before committing:
 
 ```powershell
-cargo fmt --check
-cargo test --locked --all-targets
-cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --all --check
+cargo test --workspace --locked --all-targets
+cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
 Native model tests use deterministic sparse memory, not a live Apple process. Process integration tests invoke Cargo's built exe with an empty PATH; Apple Music need not be open. They verify worker startup/protocol, EOF/stop, bounded commands and disabled-source behavior. Do not replace missing native identity with SMTC or search to make a test pass.
@@ -20,13 +20,13 @@ cargo test --locked visual_fixture -- --ignored --nocapture
 cargo test --locked current_native_assets -- --ignored --nocapture
 # Optional: AMLYRIC_TEST_ARTWORK_URI=<exact previously observed native URI>
 cargo test --locked cached_native_artwork_probe -- --ignored --nocapture
-cargo test --locked live_meter -- --ignored --nocapture
-cargo test --locked live_spectrum -- --ignored --nocapture
+cargo test --locked -p amlyric-audio live_meter -- --ignored --nocapture
+cargo test --locked -p amlyric-audio live_spectrum -- --ignored --nocapture
 ```
 
-`AMLYRIC_UI_SCENE=duet`, `translation` or `short` selects another synthetic visual fixture. Generated screenshots go to the temporary directory. Generation and geometry assertions are not human visual acceptance.
+`AMLYRIC_UI_SCENE=duet`, `translation`, `short` or `no-lyrics` selects another synthetic visual fixture. Generated screenshots go to the temporary directory. Generation and geometry assertions are not human visual acceptance.
 
-Optional desktop checks require Python's standard library. The bubble check launches six synthetic Rust fixtures and briefly sends real mouse input, preserves foreground focus and restores cursor/config; it sends no playback controls. Former fixed-window `corners.py`, `drag.py` and `resize.py` are historical checks; the current renderer uses:
+Optional desktop checks require Python's standard library. The bubble check launches six synthetic Rust fixtures and briefly sends real mouse input, preserves foreground focus and restores cursor/config; it sends no playback controls. Former fixed-window corner/drag/resize scripts and the region-only experiment were removed. `win32.py` supplies shared input helpers; `bubble_region.py --host x y` supplies the independent-process backdrop. Current checks are:
 
 ```powershell
 python tests/desktop/bubbles.py
@@ -37,4 +37,4 @@ The alpha check samples actual desktop pixels over an independent-process backdr
 
 Store validation summaries under `docs/validation/`; log identities, timings, counts and outcomes only. Do not commit credentials, raw TTML or PCM. Keep historical research evidence distinct from current behavior. Profile updates must establish the new package/hash/layout before adding support; copying offsets into a permissive fallback is not validation.
 
-Keep changes within the owning module. Lyrics have no UI/Windows dependencies; audio never selects a song or drives the lyric clock. Preserve 29px main vocals, independent concurrent parts, real word timing, common side alignment, cover baseline and nonactivating whole-group dragging. Fixed viewport dimensions, singer-based side assignment and edge resizing are historical behavior superseded by the approved bubble design. Native input regions must follow the animated visible surfaces; empty space must pass input through to other applications.
+Keep changes within the owning crate/module. Use `name.rs` plus `name/` for ordinary modules, never `name/mod.rs`; crate roots use `lib.rs`. Each library must compile independently. Lyrics have no UI/Windows dependencies; audio never selects a song or drives the lyric clock. Preserve 29px main vocals, independent concurrent parts, real word timing, common side alignment, cover baseline and nonactivating whole-group dragging. Fixed viewport dimensions, singer-based side assignment and edge resizing are historical behavior superseded by the approved bubble design. Native input regions must follow the animated visible surfaces; empty space must pass input through to other applications.
