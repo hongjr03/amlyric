@@ -1,4 +1,5 @@
-//! Timed lyric model and parsing of the current client's TTML.
+//! Platform-neutral core: timed lyric model, TTML parsing and the playback clock.
+pub mod clock;
 mod ttml;
 use serde::{Deserialize, Serialize};
 pub use ttml::parse;

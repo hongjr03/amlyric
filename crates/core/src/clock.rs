@@ -1,5 +1,4 @@
-//! Local interpolation of the native client's cached playback position.
-use crate::Snapshot;
+//! Interpolation of the client's reported playback position between samples.
 use std::time::Instant;
 
 pub struct PlaybackClock {
@@ -31,33 +30,38 @@ impl PlaybackClock {
     pub fn reset(&mut self) {
         self.initialized = false;
     }
-    pub fn observe(&mut self, snap: &Snapshot, track_key: &str, now: Instant) {
+    /// Feed one observation. `sampled_at` is when the client produced the
+    /// position, not when it reached us: the difference is real playback age.
+    pub fn observe(
+        &mut self,
+        raw_ms: i64,
+        sampled_at: Instant,
+        playing: bool,
+        track_key: &str,
+        now: Instant,
+    ) {
         self.tick(now);
-        let age = if snap.playing {
-            now.saturating_duration_since(snap.sampled_at).as_secs_f64() * 1000.0
+        let age = if playing {
+            now.saturating_duration_since(sampled_at).as_secs_f64() * 1000.0
         } else {
             0.0
         };
-        let target = snap.raw_ms as f64 + age;
-        let changed =
-            !self.initialized || self.track_key != track_key || self.playing != snap.playing;
-        let fresh = snap.raw_ms != self.last_raw_ms;
+        let target = raw_ms as f64 + age;
+        let changed = !self.initialized || self.track_key != track_key || self.playing != playing;
+        let fresh = raw_ms != self.last_raw_ms;
         let err = target - self.pos_ms;
-        if changed
-            || !snap.playing
-            || (fresh && (snap.raw_ms < self.last_raw_ms || err.abs() > 500.0))
-        {
+        if changed || !playing || (fresh && (raw_ms < self.last_raw_ms || err.abs() > 500.0)) {
             // Pause, seek and track changes may move back.
             self.pos_ms = target;
         } else if fresh {
             self.pos_ms += err.clamp(-100.0, 100.0) * 0.25;
         }
-        if changed || snap.raw_ms != self.last_raw_ms {
+        if changed || raw_ms != self.last_raw_ms {
             self.last_progress_at = now;
         }
         self.track_key = track_key.into();
-        self.last_raw_ms = snap.raw_ms;
-        self.playing = snap.playing;
+        self.last_raw_ms = raw_ms;
+        self.playing = playing;
         self.initialized = true;
         self.last_tick = now;
     }
@@ -81,27 +85,17 @@ impl PlaybackClock {
 mod tests {
     use super::*;
     use std::time::Duration;
-    fn snap(ms: i64, playing: bool, at: Instant) -> Snapshot {
-        Snapshot {
-            duration_ms: 200_000,
-            raw_ms: ms,
-            sampled_at: at,
-            playing,
-            song_id: Some("123".into()),
-            queue_id: None,
-            native_lyrics: None,
-            lyric_source: None,
-            native_artwork: None,
-        }
+    fn observe(clock: &mut PlaybackClock, ms: i64, playing: bool, at: Instant, now: Instant) {
+        clock.observe(ms, at, playing, "k", now);
     }
     #[test]
     fn repeated_cache_values_do_not_pull_clock_back() {
         let t = Instant::now();
         let mut c = PlaybackClock::new();
-        c.observe(&snap(1000, true, t), "k", t);
+        observe(&mut c, 1000, true, t, t);
         for i in 1..=5 {
             let now = t + Duration::from_millis(i * 500);
-            c.observe(&snap(1000, true, now), "k", now);
+            observe(&mut c, 1000, true, now, now);
         }
         assert_eq!(c.tick(t + Duration::from_millis(2500)), 3500);
     }
@@ -109,9 +103,9 @@ mod tests {
     fn a_stalled_position_cannot_extrapolate_forever() {
         let t = Instant::now();
         let mut c = PlaybackClock::new();
-        c.observe(&snap(1000, true, t), "k", t);
+        observe(&mut c, 1000, true, t, t);
         let later = t + Duration::from_secs(30);
-        c.observe(&snap(1000, true, later), "k", later);
+        observe(&mut c, 1000, true, later, later);
         assert_eq!(c.tick(later), 4000);
         assert_eq!(c.tick(later + Duration::from_secs(30)), 4000);
     }
@@ -119,31 +113,29 @@ mod tests {
     fn pause_reanchors_even_backwards_then_stays_frozen() {
         let t = Instant::now();
         let mut c = PlaybackClock::new();
-        c.observe(&snap(1000, true, t), "k", t);
+        observe(&mut c, 1000, true, t, t);
         let now = t + Duration::from_secs(1);
-        c.observe(&snap(1700, false, now), "k", now);
+        observe(&mut c, 1700, false, now, now);
         assert_eq!(c.tick(now + Duration::from_secs(20)), 1700);
     }
     #[test]
     fn seeks_in_both_directions() {
         let t = Instant::now();
         let mut c = PlaybackClock::new();
-        c.observe(&snap(10000, true, t), "k", t);
+        observe(&mut c, 10000, true, t, t);
         let t = t + Duration::from_secs(1);
-        c.observe(&snap(5000, true, t), "k", t);
+        observe(&mut c, 5000, true, t, t);
         assert_eq!(c.tick(t), 5000);
-        c.observe(&snap(25000, true, t), "k", t);
+        observe(&mut c, 25000, true, t, t);
         assert_eq!(c.tick(t), 25000);
     }
     #[test]
     fn delivery_age_applies_only_while_playing() {
         let t = Instant::now();
-        let mut s = snap(1000, true, t);
         let mut c = PlaybackClock::new();
-        c.observe(&s, "k", t + Duration::from_secs(1));
+        observe(&mut c, 1000, true, t, t + Duration::from_secs(1));
         assert_eq!(c.tick(t + Duration::from_secs(1)), 2000);
-        s.playing = false;
-        c.observe(&s, "k", t + Duration::from_secs(1));
+        observe(&mut c, 1000, false, t, t + Duration::from_secs(1));
         assert_eq!(c.tick(t + Duration::from_secs(10)), 1000);
     }
 }

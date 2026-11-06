@@ -1,5 +1,5 @@
 [package]
-name = "amlyric-lyrics"
+name = "amlyric-core"
 version.workspace = true
 edition.workspace = true
 

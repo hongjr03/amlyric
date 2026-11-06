@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/lyrics", "crates/playback", "crates/audio"]
+members = ["crates/core", "crates/playback", "crates/audio"]
 resolver = "3"
 
 [workspace.package]
@@ -12,7 +12,7 @@ serde_json = "1.0.154"
 sha2 = "0.10"
 windows = "0.62.2"
 windows-core = "0.62.2"
-amlyric-lyrics = { path = "crates/lyrics" }
+amlyric-core = { path = "crates/core" }
 amlyric-playback = { path = "crates/playback" }
 amlyric-audio = { path = "crates/audio" }
 
@@ -22,7 +22,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-amlyric-lyrics.workspace = true
+amlyric-core.workspace = true
 amlyric-playback.workspace = true
 amlyric-audio.workspace = true
 # WGPU presents premultiplied alpha to the Windows desktop compositor.

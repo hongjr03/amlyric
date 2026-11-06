@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-amlyric-lyrics.workspace = true
+amlyric-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

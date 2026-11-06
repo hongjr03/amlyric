@@ -4,18 +4,18 @@
 
 | Crate | Dependencies within workspace | Owns |
 | --- | --- | --- |
-| `amlyric` (root) | lyrics, playback, audio | CLI, overlay, local artwork, configuration |
-| `amlyric-lyrics` | none | TTML parsing and timed lyric model; no Windows/UI dependency |
-| `amlyric-playback` | lyrics | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state and interpolation |
+| `amlyric` (root) | core, playback, audio | CLI, overlay, local artwork, configuration |
+| `amlyric-core` | none | TTML parsing, timed lyric model and playback clock; no Windows/UI dependency |
+| `amlyric-playback` | core | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state |
 | `amlyric-audio` | none | Process capture, session meter, FFT; no lyric or playback-state dependency |
 
-Each library compiles independently with `cargo check -p <crate> --lib`. The application imports them under the short names `lyrics`, `playback` and `audio`. Native process/memory adapters and the resolver remain private; splitting crates does not introduce a plugin layer or new executable.
+Each library compiles independently with `cargo check -p <crate> --lib`. The application imports them under the short names `lyrics` (the core crate), `playback` and `audio`. Native process/memory adapters and the resolver remain private; splitting crates does not introduce a plugin layer or new executable.
 
 | Module            | Owns                                                                                                                 | Main interface                                                      |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `playback`        | Observation loop, current native resources, published state, local interpolation                                     | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase`             |
+| `playback`        | Observation loop, current native resources, published state                                                          | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase`             |
 | `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency                                | `Client::start()`, `sample()`, `Observation`; internal worker entry |
-| `lyrics`          | Timed lyric model, validation, active voices/highlighting, TTML parsing                                              | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality`                  |
+| `core` (as `lyrics`) | Timed lyric model, validation, active voices/highlighting, TTML parsing, playback clock                           | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality`, `clock::PlaybackClock` |
 | `overlay`         | Window startup, presentation state, animated bubble layout, artwork, background, fonts/config/native window handling | `run()`                                                             |
 | `audio`           | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT                                      | `Meter`, `Levels`, `Bands`                                          |
 | `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |

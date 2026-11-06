@@ -57,7 +57,7 @@ name = "amlyric"
 version = "0.1.0"
 dependencies = [
  "amlyric-audio",
- "amlyric-lyrics",
+ "amlyric-core",
  "amlyric-playback",
  "eframe",
  "egui",
@@ -83,7 +83,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "amlyric-lyrics"
+name = "amlyric-core"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.42.0",
@@ -94,7 +94,7 @@ dependencies = [
 name = "amlyric-playback"
 version = "0.1.0"
 dependencies = [
- "amlyric-lyrics",
+ "amlyric-core",
  "serde",
  "serde_json",
  "sha2",

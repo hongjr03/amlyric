@@ -205,7 +205,13 @@ impl eframe::App for App {
         if let Some(snap) = snap {
             if self.last_sampled_at != Some(snap.sampled_at) {
                 self.last_sampled_at = Some(snap.sampled_at);
-                self.clock.observe(snap, &state.track_key, now);
+                self.clock.observe(
+                    snap.raw_ms,
+                    snap.sampled_at,
+                    snap.playing,
+                    &state.track_key,
+                    now,
+                );
             }
         } else {
             self.clock.reset();
