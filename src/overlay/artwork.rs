@@ -197,6 +197,18 @@ mod tests {
         );
     }
     #[test]
+    #[ignore = "reads a previously observed native artwork URI from the local cache"]
+    fn cached_native_artwork_probe() {
+        let uri = std::env::var("AMLYRIC_TEST_ARTWORK_URI")
+            .expect("set an exact URI previously copied from native Artwork");
+        let key = NativeArtwork::parse(&uri).expect("supported native URI");
+        let cover = load(&key).expect("verified cached artwork decode");
+        println!(
+            "{}",
+            serde_json::json!({"library_id":key.library_id,"artwork_id":key.artwork_id,"cover_size":cover.image.size})
+        );
+    }
+    #[test]
     fn obsolete_artwork_job_cannot_restore_a_cover_after_identity_loss() {
         let resource = NativeArtwork {
             library_id: 42,

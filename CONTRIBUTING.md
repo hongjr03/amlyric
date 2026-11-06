@@ -18,6 +18,8 @@ Tests requiring a desktop, current client resources or audio are explicitly igno
 cargo build --locked
 cargo test --locked visual_fixture -- --ignored --nocapture
 cargo test --locked current_native_assets -- --ignored --nocapture
+# Optional: AMLYRIC_TEST_ARTWORK_URI=<exact previously observed native URI>
+cargo test --locked cached_native_artwork_probe -- --ignored --nocapture
 cargo test --locked live_meter -- --ignored --nocapture
 cargo test --locked live_spectrum -- --ignored --nocapture
 ```

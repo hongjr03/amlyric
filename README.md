@@ -36,7 +36,7 @@ cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
 
 透明承载窗口覆盖当前显示器工作区，只有封面和可见气泡的圆角联合区域接收鼠标，空白穿透到下方应用。整组拖动使用非激活的原生鼠标捕获，不抢前台焦点，不再提供旧矩形窗口的边缘缩放。见[气泡实现验证](docs/validation/bubbles.md)及[交互原型](docs/design/bubbles/README.md)。
 
-封面沿当前项现有的 Artwork URI 读取，Apple DLL 和系统 URI 实现都核对已验证的哈希；URI 尚未缓存时按未命中处理。根据 Windows Music 已知文件夹发现 `Apple Music/*.musiclibrary`，仅接受已验证文件头且资料库 ID 唯一匹配的目录，再按原生图片 UUID 查只读 `artwork.sqlite`、校验本地文件哈希。自定义外部资料库、Radio/Store 的其它 URI 或未知格式暂不支持，未命中保留中性封面；不默认地区、不猜图片、不联网回退。四区颜色驱动圆角网格背景。音频来自核实路径的 Apple Music / AMPLibraryAgent 进程树回环，只在内存分析，绝不使用整台设备回环。48 kHz 双声道独立做 4096 点 Hann FFT、1024 步进，低中高三段控制不同运动；暂停冻结。回环要求 Windows build 20348+，不可用时依次使用应用音量表、歌词活动。界面只接收能量值，音频不保存、不上传。见[频谱验证](docs/validation/spectrum.md)。
+封面沿当前项现有的 Artwork URI 读取，Apple DLL 和系统 URI 实现都核对已验证的哈希；URI 尚未缓存时按未命中处理。原生资料库 ID `1`/`2` 分别对应客户端 Store/Radio 缓存，这两条路还需通过已验证的 `AMPLibraryAgent.exe` 哈希检查；其它 ID 根据 Windows Music 已知文件夹发现 `Apple Music/*.musiclibrary`，要求资料库文件头 ID 唯一匹配。随后按原生图片 UUID 查只读 `artwork.sqlite`、校验本地文件哈希。自定义外部资料库、其它 URI 或未知格式暂不支持，未命中保留中性封面；不默认地区、不猜图片、不联网回退。四区颜色驱动圆角网格背景。音频来自核实路径的 Apple Music / AMPLibraryAgent 进程树回环，只在内存分析，绝不使用整台设备回环。48 kHz 双声道独立做 4096 点 Hann FFT、1024 步进，低中高三段控制不同运动；暂停冻结。回环要求 Windows build 20348+，不可用时依次使用应用音量表、歌词活动。界面只接收能量值，音频不保存、不上传。见[频谱验证](docs/validation/spectrum.md)。
 
 没有歌名、歌手、专辑名、下一句预览、菜单、点击操作、滚轮、全局快捷键、锁定状态或手动延迟调整。窗口不主动获取焦点。配置忽略旧偏移/锁定/固定宽高等字段。退出可关闭启动终端或结束 `amlyric`。
 
@@ -52,6 +52,6 @@ cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-当前自动检查及免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)，另有 4 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中的 Python 脚本仅用于可选的真实鼠标/像素验证，不是运行依赖。
+当前自动检查及免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)，另有 5 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中的 Python 脚本仅用于可选的真实鼠标/像素验证，不是运行依赖。
 
 当前证据见[验证索引](docs/validation/README.md)，历史调研见[文档索引](docs/README.md)。历史 Frida 实验曾崩溃，具体触发点仍未查明；生产代码已移除该路径。短时检查不等于长期稳定性或可听同步验收。

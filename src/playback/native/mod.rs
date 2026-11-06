@@ -5,6 +5,7 @@ mod profile;
 mod reader;
 mod worker;
 
+pub(crate) use profile::{PACKAGE_FAMILY, package_caches_verified};
 pub(crate) use worker::run as run_worker;
 #[derive(Debug, PartialEq, Eq)]
 enum Error {

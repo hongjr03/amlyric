@@ -11,21 +11,21 @@ use std::{
 };
 use windows::Win32::{
     System::Com::CoTaskMemFree,
-    UI::Shell::{FOLDERID_Music, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
+    UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Music, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
 };
 const MAX_LIBRARIES: usize = 32;
 const MAX_IMAGE: u64 = 4 * 1024 * 1024;
 
-fn music_folder() -> Option<PathBuf> {
+fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     unsafe {
-        let value = SHGetKnownFolderPath(&FOLDERID_Music, KF_FLAG_DEFAULT, None).ok()?;
+        let value = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let result = value.to_string().ok().map(PathBuf::from);
         CoTaskMemFree(Some(value.0.cast()));
         result
     }
 }
 fn roots() -> Option<Vec<PathBuf>> {
-    let parent = music_folder()?.join("Apple Music");
+    let parent = known_folder(&FOLDERID_Music)?.join("Apple Music");
     let mut roots = Vec::new();
     // Deliberately bounded; custom library locations outside Music remain a miss.
     // Reading one extra entry detects truncation instead of accepting a partial set.
@@ -72,7 +72,46 @@ fn library_id(header: &[u8; 160]) -> u64 {
 }
 
 pub(super) fn load(key: &NativeArtwork) -> Option<Vec<u8>> {
-    load_from(key, &roots()?)
+    let libraries = roots().unwrap_or_default();
+    let agent =
+        if matches!(key.library_id, 1 | 2) && crate::playback::native::package_caches_verified() {
+            known_folder(&FOLDERID_LocalAppData).map(|local| {
+                local
+                    .join("Packages")
+                    .join(crate::playback::native::PACKAGE_FAMILY)
+                    .join("LocalCache/Local/Apple/AMPLibraryAgent")
+            })
+        } else {
+            None
+        };
+    load_with_roots(key, &libraries, agent.as_deref())
+}
+fn load_with_roots(
+    key: &NativeArtwork,
+    roots: &[PathBuf],
+    agent: Option<&Path>,
+) -> Option<Vec<u8>> {
+    if let Some(agent) = agent {
+        let name = match key.library_id {
+            1 => "Store_1",
+            2 => "Radio_2",
+            _ => return load_from(key, roots),
+        };
+        // Do not accept a conflicting user library in a reserved namespace.
+        if roots
+            .iter()
+            .any(|root| header(root).is_some_and(|head| library_id(&head) == key.library_id))
+        {
+            return None;
+        }
+        let parent = agent.canonicalize().ok()?;
+        let root = parent.join(name).canonicalize().ok()?;
+        if root.parent()? != parent {
+            return None;
+        }
+        return read_image(key, &root);
+    }
+    load_from(key, roots)
 }
 fn load_from(key: &NativeArtwork, roots: &[PathBuf]) -> Option<Vec<u8>> {
     // Defense in depth: protocol resource keys cannot introduce path/SQL syntax.
@@ -89,6 +128,20 @@ fn load_from(key: &NativeArtwork, roots: &[PathBuf]) -> Option<Vec<u8>> {
     });
     let (root, original_header) = matching.next()?;
     if matching.next().is_some() {
+        return None;
+    }
+    let bytes = read_image(key, root)?;
+    if header(root)? != original_header {
+        return None;
+    }
+    Some(bytes)
+}
+fn read_image(key: &NativeArtwork, root: &Path) -> Option<Vec<u8>> {
+    let valid = NativeArtwork::parse(&format!(
+        "amp-artwork-id://{}.dbid/{}_1.1",
+        key.library_id, key.artwork_id
+    ))?;
+    if valid != *key {
         return None;
     }
     let index = root.join("artwork.sqlite").canonicalize().ok()?;
@@ -178,9 +231,6 @@ fn load_from(key: &NativeArtwork, roots: &[PathBuf]) -> Option<Vec<u8>> {
         {
             continue;
         }
-        if header(root)? != original_header {
-            return None;
-        }
         return Some(bytes);
     }
     None
@@ -201,6 +251,53 @@ mod tests {
         let db = Connection::open(root.join("artwork.sqlite")).unwrap();
         db.execute_batch("CREATE TABLE cache_items(artwork_id TEXT,size_kind INTEGER,extension TEXT,image_hash TEXT,width INTEGER,height INTEGER,status INTEGER)").unwrap();
         root.canonicalize().unwrap()
+    }
+    #[test]
+    fn native_store_uri_reads_headerless_store_cache_without_music_library() {
+        let temp = std::env::temp_dir().join(format!("amlyric-store-test-{}", std::process::id()));
+        let root = temp.join("Store_1");
+        fs::create_dir_all(root.join("artwork")).unwrap();
+        let key = NativeArtwork {
+            library_id: 1,
+            artwork_id: "3CC3BF0D-32C4-4C4B-88F7-7C62636D580E".into(),
+        };
+        let bytes = b"\xff\xd8\xffstore fixture";
+        fs::write(
+            root.join("artwork")
+                .join(format!("{}_sk1.jpeg", key.artwork_id)),
+            bytes,
+        )
+        .unwrap();
+        let db = Connection::open(root.join("artwork.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE cache_items(artwork_id TEXT,size_kind INTEGER,extension TEXT,image_hash TEXT,width INTEGER,height INTEGER,status INTEGER)").unwrap();
+        db.execute(
+            "INSERT INTO cache_items VALUES(?1,1,'jpeg',?2,800,800,1)",
+            rusqlite::params![key.artwork_id, format!("{:X}", Sha256::digest(bytes))],
+        )
+        .unwrap();
+        drop(db);
+        let result = load_with_roots(&key, &[], Some(&temp));
+        assert_eq!(
+            result,
+            Some(bytes.to_vec()),
+            "the current URI's dbid=1 must resolve Store_1, which has no Library.musicdb"
+        );
+        let mut wrong = key.clone();
+        wrong.library_id = 2;
+        assert!(
+            load_with_roots(&wrong, &[], Some(&temp)).is_none(),
+            "Store pixels cannot serve a Radio URI"
+        );
+        wrong.artwork_id = "../escape".into();
+        assert!(load_with_roots(&wrong, &[], Some(&temp)).is_none());
+        fs::rename(&root, temp.join("Radio_2")).unwrap();
+        wrong.artwork_id = key.artwork_id.clone();
+        assert_eq!(
+            load_with_roots(&wrong, &[], Some(&temp)),
+            Some(bytes.to_vec())
+        );
+        assert!(load_with_roots(&key, &[], Some(&temp)).is_none());
+        fs::remove_dir_all(&temp).unwrap();
     }
     #[test]
     fn exact_library_uuid_hash_and_conflict_checks() {

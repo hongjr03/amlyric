@@ -1,0 +1,306 @@
+{
+  "scope": "static read-only routing evidence; no remote calls",
+  "package": "AppleInc.AppleMusicWin_1.1792.39682.0_x64__nzyj5cx40ttqa",
+  "agent_sha256": "1fb27b064ae71bbf71ec7e99209dd1b9640e9f042ce6201269e994181afae0c4",
+  "ranges": {
+    "store_database_id_constant": [
+      {
+        "rva": "0x51d0f5",
+        "op": "xor edx, edx"
+      },
+      {
+        "rva": "0x51d0f7",
+        "op": "lea r13d, [rdx + 1]"
+      }
+    ],
+    "store_assigns_database_1": [
+      {
+        "rva": "0x51d204",
+        "op": "mov r8, r13"
+      },
+      {
+        "rva": "0x51d207",
+        "op": "mov dl, 0xf"
+      },
+      {
+        "rva": "0x51d209",
+        "op": "mov rcx, qword ptr [rsp + 0x70]"
+      },
+      {
+        "rva": "0x51d20e",
+        "op": "call 0x14049503c"
+      },
+      {
+        "rva": "0x51d213",
+        "op": "lea rdx, [rip + 0xa5197e]",
+        "referenced_string": "Store"
+      },
+      {
+        "rva": "0x51d21a",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x51d21f",
+        "op": "call 0x140208e4c"
+      },
+      {
+        "rva": "0x51d224",
+        "op": "nop "
+      },
+      {
+        "rva": "0x51d225",
+        "op": "lea r8, [rbp + 0x40]"
+      },
+      {
+        "rva": "0x51d229",
+        "op": "mov rdx, r13"
+      },
+      {
+        "rva": "0x51d22c",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x51d231",
+        "op": "call 0x140498828"
+      }
+    ],
+    "radio_assigns_database_2": [
+      {
+        "rva": "0x9b233e",
+        "op": "mov esi, 2"
+      },
+      {
+        "rva": "0x9b2343",
+        "op": "mov r8d, esi"
+      },
+      {
+        "rva": "0x9b2346",
+        "op": "mov dl, 0xf"
+      },
+      {
+        "rva": "0x9b2348",
+        "op": "mov rcx, qword ptr [rbx]"
+      },
+      {
+        "rva": "0x9b234b",
+        "op": "call 0x14049503c"
+      },
+      {
+        "rva": "0x9b2350",
+        "op": "mov r8, rdi"
+      },
+      {
+        "rva": "0x9b2353",
+        "op": "lea rdx, [rip + 0x38a6]"
+      },
+      {
+        "rva": "0x9b235a",
+        "op": "mov rcx, qword ptr [rbx]"
+      },
+      {
+        "rva": "0x9b235d",
+        "op": "call 0x140494ee4"
+      },
+      {
+        "rva": "0x9b2362",
+        "op": "mov rax, qword ptr [rbx]"
+      },
+      {
+        "rva": "0x9b2365",
+        "op": "or byte ptr [rax + 0x1e83], 4"
+      },
+      {
+        "rva": "0x9b236c",
+        "op": "lea rdx, [rip + 0x371c59]",
+        "referenced_string": "Radio"
+      },
+      {
+        "rva": "0x9b2373",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x9b2378",
+        "op": "call 0x140208e4c"
+      },
+      {
+        "rva": "0x9b237d",
+        "op": "nop "
+      },
+      {
+        "rva": "0x9b237e",
+        "op": "lea r8, [rsp + 0x40]"
+      },
+      {
+        "rva": "0x9b2383",
+        "op": "mov edx, esi"
+      },
+      {
+        "rva": "0x9b2385",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x9b238a",
+        "op": "call 0x140498828"
+      }
+    ],
+    "database_kind_selects_prefix": [
+      {
+        "rva": "0x4be6ac",
+        "op": "mov ecx, edi"
+      },
+      {
+        "rva": "0x4be6ae",
+        "op": "sub ecx, 4"
+      },
+      {
+        "rva": "0x4be6b1",
+        "op": "je 0x1404be782"
+      },
+      {
+        "rva": "0x4be6b7",
+        "op": "cmp ecx, 1"
+      },
+      {
+        "rva": "0x4be6ba",
+        "op": "je 0x1404be758"
+      }
+    ],
+    "radio_prefix_and_native_database_id": [
+      {
+        "rva": "0x4be758",
+        "op": "lea rdx, [rip + 0x86586d]",
+        "referenced_string": "Radio"
+      },
+      {
+        "rva": "0x4be75f",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x4be764",
+        "op": "call 0x140208e4c"
+      },
+      {
+        "rva": "0x4be769",
+        "op": "nop "
+      },
+      {
+        "rva": "0x4be76a",
+        "op": "lea r8, [rsp + 0x50]"
+      },
+      {
+        "rva": "0x4be76f",
+        "op": "mov rdx, rbx"
+      },
+      {
+        "rva": "0x4be772",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x4be777",
+        "op": "call 0x140498828"
+      },
+      {
+        "rva": "0x4be77c",
+        "op": "mov dword ptr [rsp + 0x40], eax"
+      },
+      {
+        "rva": "0x4be780",
+        "op": "jmp 0x1404be7aa"
+      }
+    ],
+    "store_prefix_and_native_database_id": [
+      {
+        "rva": "0x4be782",
+        "op": "lea rdx, [rip + 0xab040f]",
+        "referenced_string": "Store"
+      },
+      {
+        "rva": "0x4be789",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x4be78e",
+        "op": "call 0x140208e4c"
+      },
+      {
+        "rva": "0x4be793",
+        "op": "nop "
+      },
+      {
+        "rva": "0x4be794",
+        "op": "lea r8, [rsp + 0x50]"
+      },
+      {
+        "rva": "0x4be799",
+        "op": "mov rdx, rbx"
+      },
+      {
+        "rva": "0x4be79c",
+        "op": "lea rcx, [rsp + 0x30]"
+      },
+      {
+        "rva": "0x4be7a1",
+        "op": "call 0x140498828"
+      },
+      {
+        "rva": "0x4be7a6",
+        "op": "mov dword ptr [rsp + 0x40], eax"
+      }
+    ],
+    "directory_format_prefix_underscore_database_id": [
+      {
+        "rva": "0x4988d0",
+        "op": "xorps xmm0, xmm0"
+      },
+      {
+        "rva": "0x4988d3",
+        "op": "movups xmmword ptr [rbp - 0x20], xmm0"
+      },
+      {
+        "rva": "0x4988d7",
+        "op": "mov rcx, rdi"
+      },
+      {
+        "rva": "0x4988da",
+        "op": "call 0x140209d88"
+      },
+      {
+        "rva": "0x4988df",
+        "op": "mov r8, rax"
+      },
+      {
+        "rva": "0x4988e2",
+        "op": "mov r9, rbx"
+      },
+      {
+        "rva": "0x4988e5",
+        "op": "lea rdx, [rip + 0x883ed4]",
+        "referenced_string": "%S_%llu"
+      },
+      {
+        "rva": "0x4988ec",
+        "op": "lea rcx, [rbp - 0x20]"
+      },
+      {
+        "rva": "0x4988f0",
+        "op": "call 0x14020cf88"
+      },
+      {
+        "rva": "0x4988f5",
+        "op": "nop "
+      },
+      {
+        "rva": "0x4988f6",
+        "op": "mov rdx, rsi"
+      },
+      {
+        "rva": "0x4988f9",
+        "op": "lea rcx, [rbp - 0x20]"
+      },
+      {
+        "rva": "0x4988fd",
+        "op": "call 0x1405b41f8"
+      }
+    ]
+  }
+}

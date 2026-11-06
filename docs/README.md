@@ -10,6 +10,7 @@ Current behavior is described by the root [README](../README.md).
 
 Research records retain original paths and dates. They document observations and abandoned approaches; old source filenames, injection commands and fallback behavior in historical records do not describe current production code.
 
+- [Store artwork fix](validation/artwork-store.md): verified native database IDs → package Store/Radio caches, resolving the reported missing 800×800 cover.
 - [Client-only resource implementation](validation/client-resources.md): extra account/HTTP removal, current TTML and verified native artwork → local library image.
 - [Client cache investigation](research/client-cache.md): historical lyric audit and the native Artwork research that led to the current implementation.
 - [No extra login follow-up](research/no-login-resources.md): historical fresh-data lyrics checks and native `.dbid` → library header → local artwork evidence; implementation now documented above.

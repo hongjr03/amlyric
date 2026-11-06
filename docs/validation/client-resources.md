@@ -1,5 +1,7 @@
 # Client resources without an extra account
 
+Follow-up: [Store artwork regression](artwork-store.md) adds verified dbid=1/2 package Store/Radio routing. Its evidence and current test counts supersede this initial implementation's cache-coverage limits below.
+
 The extra amlyric login is removed. The executable has no account/session module, catalog/token/lyric HTTP client, CDN downloader, `login`/`logout`/`probe` command or storefront selection. `wry`, `tao`, WebView2 integration and the DPAPI feature were removed. Bundled SQLite is used only to read the client's artwork index. The old API lyric cache and downloaded-artwork cache are ignored; no new lyric/image copy or credential file is written.
 
 Lyrics follow the current native TTML exactly at the asset level: real Word timing remains Word, Line remains Line, and a current replacement or removal is reflected. There is no independent fetched/cache asset selected for its higher quality. The existing TTML parser and presentation rules remain responsible for rendering that asset; this is not a claim of pixel or clock equivalence with the client's own lyrics panel.
