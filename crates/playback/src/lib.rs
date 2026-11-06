@@ -1,10 +1,12 @@
 //! Observe the client's current resources; no account, catalog or network fallback.
 use amlyric_lyrics as lyrics;
+mod cache;
 pub mod clock;
 mod model;
 pub mod native;
 mod resolver;
-pub use model::{NativeArtwork, Snapshot};
+mod warm;
+pub use model::{LyricSource, NativeArtwork, Snapshot};
 use native::{Client, Observation};
 pub use resolver::Phase;
 use resolver::Resolver;

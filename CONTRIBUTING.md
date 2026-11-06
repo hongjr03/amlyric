@@ -24,6 +24,13 @@ cargo test --locked -p amlyric-audio live_meter -- --ignored --nocapture
 cargo test --locked -p amlyric-audio live_spectrum -- --ignored --nocapture
 ```
 
+Optional client-asset probe (counts only, no lyric text) reads the response the client already cached for one catalog id:
+
+```powershell
+$env:AMLYRIC_TEST_ADAM_ID = "1598246571"
+cargo test --locked -p amlyric-playback cache::tests::cached_asset_probe -- --ignored --nocapture
+```
+
 `AMLYRIC_UI_SCENE=duet`, `translation`, `short` or `no-lyrics` selects another synthetic visual fixture. Generated screenshots go to the temporary directory. Generation and geometry assertions are not human visual acceptance.
 
 Optional desktop checks require Python's standard library. The bubble check launches six synthetic Rust fixtures and briefly sends real mouse input, preserves foreground focus and restores cursor/config; it sends no playback controls. Former fixed-window corner/drag/resize scripts and the region-only experiment were removed. `win32.py` supplies shared input helpers; `bubble_region.py --host x y` supplies the independent-process backdrop. Current checks are:

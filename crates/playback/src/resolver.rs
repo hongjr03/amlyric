@@ -60,6 +60,7 @@ mod tests {
             song_id: Some("123".into()),
             queue_id: Some("8".into()),
             native_lyrics: None,
+            lyric_source: None,
             native_artwork: None,
         }
     }

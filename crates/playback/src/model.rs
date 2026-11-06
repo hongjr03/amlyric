@@ -12,7 +12,21 @@ pub struct Snapshot {
     pub song_id: Option<String>,
     pub queue_id: Option<String>,
     pub native_lyrics: Option<Arc<crate::lyrics::Lyrics>>,
+    /// Where the displayed lyric document came from, for honest diagnostics.
+    pub lyric_source: Option<LyricSource>,
     pub native_artwork: Option<NativeArtwork>,
+}
+
+/// The current item has no lyrics of its own until a client view asks for them.
+/// The client still fetches the store asset on playback, so an installed copy and
+/// an already fetched copy are the same official document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricSource {
+    /// The current item's own TTML, including genuine word timing.
+    Native,
+    /// The identical asset the client fetched but has not installed yet.
+    ClientCache,
 }
 
 /// An exact resource key copied from the current item's existing Artwork URI.

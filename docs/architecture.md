@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `amlyric` (root) | lyrics, playback, audio | CLI, overlay, local artwork, configuration |
 | `amlyric-lyrics` | none | TTML parsing and timed lyric model; no Windows/UI dependency |
-| `amlyric-playback` | lyrics | Read-only native reader, worker protocol/lifetime, resource state and interpolation |
+| `amlyric-playback` | lyrics | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state and interpolation |
 | `amlyric-audio` | none | Process capture, session meter, FFT; no lyric or playback-state dependency |
 
 Each library compiles independently with `cargo check -p <crate> --lib`. The application imports them under the short names `lyrics`, `playback` and `audio`. Native process/memory adapters and the resolver remain private; splitting crates does not introduce a plugin layer or new executable.
@@ -21,7 +21,7 @@ Each library compiles independently with `cargo check -p <crate> --lib`. The app
 | `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |
 | `paths`           | Application data directory                                                                                           | `data_dir()`                                                        |
 
-The lyric model has no egui or Windows dependency. Playback publishes only the current native TTML, including replacement and removal; no quality floor retains an independently acquired old asset. The former account/session, catalog HTTP, lyric pipeline and versioned disk cache modules have been removed. `login`, `logout`, `probe` and storefront arguments are rejected. There is no production network client or credential storage.
+`playback/cache.rs` reads the client's own fetched `syllable-lyrics` responses only when the current item has no installed TTML. It matches `playParams.catalogId` against the native AdamId exactly, bounds directories/files/size, prefers the newest copy of the same resource, and retries a bounded number of times per track, watching only newly written files after the first attempt. `playback/warm.rs` handles the windowless case: it runs only when no client window is visible, finds the hidden window's `LyricsToggleButton` through UI Automation, enables it, waits for the asset and restores the previous state, checking every 300 ms so a window the user restores is never left showing a panel. It never activates a window, and stops after two attempts per track. `Snapshot::lyric_source` records `native` or `client_cache` so diagnostics never confuse the two. The lyric model has no egui or Windows dependency. Playback publishes only the current native TTML, including replacement and removal; no quality floor retains an independently acquired old asset. The former account/session, catalog HTTP, lyric pipeline and versioned disk cache modules have been removed. `login`, `logout`, `probe` and storefront arguments are rejected. There is no production network client or credential storage.
 
 ```mermaid
 flowchart LR

@@ -1,29 +1,55 @@
-# 客户端歌词按需加载
+# 歌词从哪来：客户端资产、安装时机与兜底
 
-本轮只读调查支持用户描述的按需加载行为。**已经找到客户端主动请求歌词的内部链路，尚未完成能从外部请求并让原生当前项回填 TTML 的方案。** 正式程序继续读取当前原生资源；这轮没有接入主动请求，也没有恢复独立账号或 HTTP 补词。
+歌词不是“客户端一定有”或“一定没有”，实际取决于三个互相独立的事实：这首歌有没有官方歌词资产、客户端有没有抓到它、客户端有没有把它装进当前播放项。本页按这三层给出当前实现与边界；结构化证据见 [lyrics-demand-layout.json](lyrics-demand-layout.json)、[lyrics-source.json](../validation/lyrics-source.json)。
 
-## 现场样本
+## 一、状态模型
 
-报告时的原生 AdamId 为 `1535521679`、queue ID 为 `21811`。连续状态观察中封面存在、播放位置继续更新，但当前项没有 TTML。随后可选缓存审计枚举到 31 份歌词响应，其中没有资源 ID 与此原生 AdamId 精确匹配的响应；审计前后原生身份一致。这只能说明本次有界枚举未发现该资源，不能证明所有位置都不存在。
+| 状态 | 判定 | 行为 |
+| --- | --- | --- |
+| 原生已安装 | 当前项 `LyricsInfo` 的 TTML 非空 | 直接使用，`lyric_source = native`；含真实逐字时间 |
+| 已抓取未安装 | 原生为空，客户端自己的缓存里有该 catalogId 的响应 | 读取该响应，`lyric_source = client_cache`；同一资产，逐字时间一致 |
+| 尚未抓取 | 原生为空，缓存无该 catalogId | 先做一次隐形预热（见下节）；仍无则只有封面，不显示提示文字 |
+| 没有官方歌词 | 同上，且长期无资产 | 同上；纯音乐/无歌词曲目属于此类，不推测、不虚构 |
 
-未点击歌词页、发送播放控制、修改客户端内存或输出歌词正文。该样本没有完成同一首歌“关闭歌词页 → 打开 → 取得歌词”的受控对比，不能据此把每次缺失都归因于歌词面板。
+两张来源不会混用：只要原生 TTML 存在，就永远优先原生，即使缓存里有另一份。这样客户端更新或撤回歌词时，界面跟随客户端，而不是被旧响应钉住。
 
-## 静态证据
+## 二、为什么需要缓存兜底
 
-安装包 `AppleInc.AppleMusicWin_1.1792.39682.0_x64__nzyj5cx40ttqa`，`AMP.Services.dll` SHA-256 `88bd4325f9b9878d8fd83f14cc3a0ba393ec5e46260dd859768b5807644f5ce4`。可复查的有界反汇编见 [lyrics-demand-layout.json](lyrics-demand-layout.json)，生成工具为 [lyrics_request_layout.py](../../examples/lyrics_request_layout.py)。工具先核对哈希，再读取固定范围和包清单；不加载 DLL、不附加进程、不执行远程方法。
+客户端有歌词视图模型（`LyricsViewModel`、`KaraokeLyricsViewModel`、`FullScreenPlayerViewModel`），它们在当前项变化且本地没有 `LyricsInfo` 时才调用 Player 的 slot 49 → `GetLyricsAsync` → 命令 5028。全库只有这三个入口引用该请求（RVA 见 JSON），没有后台预取接口。
 
-1. `LyricsViewModel::NowPlayingItem` 在 RVA `0x48c3ed` 检查取出的 LyricsInfo 指针，非空时跳过请求；空时引用“NowPlayingItem changed and we don't have LyricsInfo. Requesting from Player...”诊断文字并发起调用。
-2. 调用经 `0x47b10c` 包装器选择 `0x3c85ac`，后者跳到 vtable `+0x188`，即 slot 49。现有 WinMD 定义为 `GetNowPlayingLyricsAsync`；Player vtable 中该槽确实指向 `0x2d4a74`。
-3. NowPlaying 请求协程在 `0x2d437b..0x2d4443` 建立并运行 `GetLyricsAsync` 协程 `0x2d29e4`。这依赖已有 Player 与内容描述对象。
-4. `GetLyricsAsync` 先取得现有 playback service；没有服务时走明确的错误分支。随后构建请求，在 `0x2d2ed6` 传入命令 `0x13a4`（5028），调用发送包装器。
-5. 命令名分派表把 5028 精确映射到 `GetLyrics`。发送协程检查已有 `mediaAppClient`，缺失时返回错误；它会序列化命令并进入既有客户端通道。
+同时，客户端**抓取**与**安装**是两件事。缓存时间戳给出直接证据：`1598246571` 的 `syllable-lyrics` 响应写在 `16:35:49`，正是这首开播几秒后；但那 90 秒里当前项 TTML 一直为空。同一首歌既有资产又有缓存，却没装进播放项。
 
-这些证据支持“歌词视图在缺少歌词信息时会主动请求”，也说明外部只读内存采样本身不会触发该请求。它们不证明唯一触发点是歌词面板，也不证明请求总能获得 Word TTML。
+资产一致性也已核对：`1443236067` 原生 TTML 与缓存 TTML **逐字节相同**（`identical_to_current_native_ttml = true`）。47 份缓存响应的 `id` 与 `playParams.catalogId` 全部相等（47/47），因此可以用原生 AdamId 精确匹配。
 
-## 外部触发的剩余边界
+## 三、零窗口：隐形预热
 
-包清单注册的是 `AMPLibraryAgent.exe` 的 `AMP.Core.IAMPMusicLibrary` COM server；Player 的 slot 49 不是已证实可跨进程取得的对象。已有 [WinMD 元数据](2026-10-29-native-metadata-1.1792.json) 中，Library 接口含 `MediaAppExecAgentCommandAsync`，因此仍有继续沿正式本地 IPC 研究的方向。现有 [COM 调查](native-playback-followup.md) 仅证实观察器自己的 Setup/Cleanup 和代理激活；未建立实际媒体客户端注册、命令回调及结果回填。
+- 有任意**可见**客户端窗口时，视图模型会自己请求，原生路径直接可用；本程序不碰客户端界面。
+- **零窗口**时没有任何视图存活，客户端既不抓取也不安装。实测 `1585648498` 播出 90 秒，缓存目录最新文件停在 `16:39`，该曲没有资产。
+- 因此补一层隐形预热：仅在客户端**没有任何可见窗口**、且歌曲正在播放、原生与缓存都没有歌词时，在本程序自己的后台线程里用 UI Automation 找到客户端隐藏主窗口上的 `LyricsToggleButton`，把歌词视图切到 On，等资产装入后再切回 Off。
 
-需要继续证明：观察器怎样以自己的身份连接到正确播放客户端、命令 5028 的完整信封和响应协议、请求针对哪个当前项，以及响应是否会写回 Apple Music 的当前 `LyricsInfo`。仅知道方法名或命令号不能解决这些问题。即便另一个客户端连接能获取歌词，也不能假定 Apple Music 的原生当前项会同步更新。
+实测（隐藏主窗口、前台未变）：切换 Off→On 后约 8 秒，当前项出现 `80 行 / 644 个时间单元 / Word` 的逐字 TTML，缓存同时写入新响应；再切回 Off 后歌词仍保留在当前项里。随后在零窗口下连续换歌，新曲也能在数秒内自动出现歌词，操作结束后开关回到 Off。
 
-本轮没有尝试伪装 AppleMusic PID、调用目标进程 vtable、注入线程或自动打开歌词页。未验证的 IPC 命令未进入生产轮询。当前缺少 TTML 时只保留封面；`status` 仍保留 `no_lyrics` 诊断状态，便于区分资源状态与界面呈现。
+约束：只在没有可见客户端窗口时执行；开关状态不是 Off 时不动作；等待期间每 300ms 检查窗口是否被用户恢复，一旦可见立即切回；每个 `LyricsToggleButton` 缺失、状态不是 Off、或回归时状态已被用户改变时，都不会强改。每个播放项最多两次尝试（第二次间隔 25 秒）。不激活窗口、不抢焦点、不注入、不写目标内存、不联网。
+
+## 四、读取边界
+
+`crates/playback/src/cache.rs` 只读客户端自己的 WinINet 缓存，不下载、不登录、不接触凭据：
+
+- 仅当已验证的客户端包（服务与 agent 哈希）通过时才读取；路径固定为 Windows `LocalAppData` 已知文件夹下的 `<包族>/AC/INetCache`。
+- 只接受文件名以 `syllable-lyrics` 开头、`.json` 结尾的普通文件；最多 64 个桶、512 个文件，单文件上限 1 MiB。
+- 只接受 `type = syllable-lyrics`，且 `playParams.catalogId`（缺失时退回 `id`）与原生 AdamId **完全相等**；不做相似度、标题、ISRC 或文件名猜测。
+- 载荷必须是 `<` 开头的 TTML，并交给正式 TTML 解析器；解析失败按未命中处理。
+- 同一资源的多个副本按写入时间取最新；时间只用于在同名同资源的副本之间选择，不参与身份判定。
+- 每首歌最多 7 次尝试（0/2/5/10/20/40/75 秒）。首次会读取全部候选，之后只检查上次尝试之后新写入的文件，所以一首无歌词曲目整首的开销只是几次目录列举。
+- 命中后在该曲内记住结果，不重复扫描；换曲重置。
+
+## 五、明确不采用的路径
+
+- **外部 IPC 直接请求**：`MediaAppExecAgentCommandAsync` 要求连接已通过 `MediaAppStarting` 注册为 media app，而注册会与正在运行的 AppleMusic 抢同一个连接槽（“Attempt to start a second instance…”）。这条路会干扰客户端连接，不做。
+- **在可见窗口上点歌词按钮**：会让用户看见面板变化，等于把“手动开歌词页”换个人执行，不做。预热只在窗口不可见时进行，并恢复开关状态。
+- **注入、写目标内存、调用目标 vtable**：现有红线，继续禁止。
+- **自有账号或 HTTP 补词**：已按用户要求整体移除，不恢复。
+
+## 六、覆盖边界
+
+预热依赖客户端当前版本的 `LyricsToggleButton` 自动化标识与隐藏主窗口；版本变化时只会在后台静默跳过，界面仍只显示封面。客户端完全退出时没有可预热对象。可见窗口但停留在不含歌词视图的页面时不会预热（避免可见面板变化），此时按原生/缓存状态显示。多语言副本取最新写入的响应，可能与客户端界面当时选择的语言不同。缓存被清理、桶变化或单首歌词超过 1 MiB 时按未命中处理，只显示封面。以上都保留在 `status` 的 `lyric_source` 字段里可观察，不靠界面提示猜测。

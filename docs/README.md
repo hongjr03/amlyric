@@ -11,7 +11,7 @@ Current behavior is described by the root [README](../README.md).
 Research records retain original paths and dates. They document observations and abandoned approaches; old source filenames, injection commands and fallback behavior in historical records do not describe current production code.
 
 - [Workspace and test cleanup](validation/workspace.md): four crates, modern Rust module layout, cover-only missing-lyrics state and current desktop checks.
-- [Client lyric demand path](research/lyrics-demand.md): on-demand loading evidence, Player request chain and limits of external triggering.
+- [Lyric sources](research/lyrics-demand.md): client asset vs installed TTML, cache fallback, window requirement and bounded lookup policy.
 - [Store artwork fix](validation/artwork-store.md): verified native database IDs → package Store/Radio caches, resolving the reported missing 800×800 cover.
 - [Client-only resource implementation](validation/client-resources.md): extra account/HTTP removal, current TTML and verified native artwork → local library image.
 - [Client cache investigation](research/client-cache.md): historical lyric audit and the native Artwork research that led to the current implementation.

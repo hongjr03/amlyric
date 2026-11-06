@@ -6,6 +6,11 @@ mod reader;
 mod worker;
 
 pub use profile::{PACKAGE_FAMILY, package_caches_verified};
+
+/// Client process ids for UI-less warm-up; the same verified discovery as reads.
+pub(crate) fn client_pids() -> Option<Vec<u32>> {
+    process::processes().ok()
+}
 pub use worker::run as run_worker;
 #[derive(Debug, PartialEq, Eq)]
 enum Error {
@@ -14,7 +19,11 @@ enum Error {
     Unsupported,
     Unavailable,
 }
-use crate::{NativeArtwork, Snapshot};
+use crate::{
+    LyricSource, NativeArtwork, Snapshot,
+    cache::{self, Lookup},
+    warm::Warm,
+};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -57,6 +66,8 @@ pub struct Client {
     child: Child,
     lines: mpsc::Receiver<String>,
     last_lyrics: Option<(String, String, Arc<crate::lyrics::Lyrics>)>,
+    cached_asset: Lookup,
+    warm: Warm,
 }
 impl Client {
     pub fn start() -> Result<Self, String> {
@@ -100,6 +111,8 @@ impl Client {
             child,
             lines,
             last_lyrics: None,
+            cached_asset: Lookup::new(),
+            warm: Warm::new(),
         })
     }
     pub fn sample(&mut self) -> Observation {
@@ -129,7 +142,26 @@ impl Client {
                         && id != "0"
                 });
                 let key = format!("{:?}:{:?}", id, s.play_queue_item_id);
-                let lyrics = s.raw_ttml.and_then(|raw| {
+                // The item's own TTML wins. Only when the client has not installed
+                // it do we use the asset the client already fetched for this exact
+                // catalog id; a track with no such asset simply has no lyrics.
+                let source = if s.raw_ttml.is_some() {
+                    LyricSource::Native
+                } else {
+                    LyricSource::ClientCache
+                };
+                let raw_ttml = s.raw_ttml.or_else(|| {
+                    let id = id.as_deref()?;
+                    self.cached_asset
+                        .poll(&key, Instant::now(), |since| cache::ttml(id, since))
+                });
+                // Still nothing after the client's own cache: if the client has no
+                // visible window it will never ask itself, so warm its lyrics view
+                // invisibly and pick the result up on a later sample.
+                if raw_ttml.is_none() && s.playing {
+                    self.warm.request(&key, Instant::now());
+                }
+                let lyrics = raw_ttml.and_then(|raw| {
                     if let Some((old_key, old_raw, lyrics)) = &self.last_lyrics
                         && old_key == &key
                         && old_raw == &raw
@@ -140,6 +172,7 @@ impl Client {
                     self.last_lyrics = Some((key, raw, lyrics.clone()));
                     Some(lyrics)
                 });
+                let lyric_source = lyrics.as_ref().map(|_| source);
                 Observation::Snapshot(Snapshot {
                     duration_ms: duration / 10000,
                     raw_ms: raw / 10000,
@@ -149,6 +182,7 @@ impl Client {
                     song_id: id,
                     queue_id: s.play_queue_item_id,
                     native_lyrics: lyrics,
+                    lyric_source,
                     native_artwork: s.artwork,
                 })
             }

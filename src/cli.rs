@@ -67,7 +67,7 @@ fn status(seconds: u64) {
         let snap = state.snap.as_ref();
         println!(
             "{}",
-            serde_json::json!({"phase":phase,"source":snap.map(|_|"native"),"song_id":snap.and_then(|s|s.song_id.as_deref()),"queue_id":snap.and_then(|s|s.queue_id.as_deref()),"playing":snap.map(|s|s.playing),"position_ms":snap.map(|s|s.raw_ms),"quality":quality,"lines":lines,"timed_units":units,"native_artwork":snap.is_some_and(|s|s.native_artwork.is_some())})
+            serde_json::json!({"phase":phase,"source":snap.map(|_|"native"),"song_id":snap.and_then(|s|s.song_id.as_deref()),"queue_id":snap.and_then(|s|s.queue_id.as_deref()),"playing":snap.map(|s|s.playing),"position_ms":snap.map(|s|s.raw_ms),"quality":quality,"lines":lines,"timed_units":units,"native_artwork":snap.is_some_and(|s|s.native_artwork.is_some()),"lyric_source":snap.and_then(|s|s.lyric_source)})
         );
     }
 }

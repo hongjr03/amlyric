@@ -85,6 +85,7 @@ fn visual_fixture() {
             song_id: None,
             queue_id: Some("fixture".into()),
             native_lyrics: None,
+            lyric_source: None,
             native_artwork: None,
         }),
         phase: if scene == "no-lyrics" {
