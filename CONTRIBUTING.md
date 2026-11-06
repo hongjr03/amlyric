@@ -10,6 +10,16 @@ cargo test --workspace --locked --all-targets
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
+A pinned toolchain is also available on any host through the flake. Only `amlyric-core` is platform-neutral; the root crate, `amlyric-playback` and `amlyric-audio` reach into Win32 and are deliberately not built here.
+
+```bash
+nix develop                       # cargo, rustc, rustfmt, clippy
+cargo test -p amlyric-core        # TTML model and playback clock on any host
+nix flake check                   # cargo fmt --check + the same model tests, hermetic
+```
+
+The macOS port is built with the Swift toolchain from Xcode Command Line Tools (`cd macos && swift build`); Nix does not provide Swift for Darwin. `macos/.build` is ignored, so the flake source stays small.
+
 Native model tests use deterministic sparse memory, not a live Apple process. Process integration tests invoke Cargo's built exe with an empty PATH; Apple Music need not be open. They verify worker startup/protocol, EOF/stop, bounded commands and disabled-source behavior. Do not replace missing native identity with SMTC or search to make a test pass.
 
 Tests requiring a desktop, current client resources or audio are explicitly ignored. Build the real exe first; its worker is also used by the ignored artwork diagnostic:
