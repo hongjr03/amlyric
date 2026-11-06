@@ -1,5 +1,6 @@
-//! Platform-neutral core: timed lyric model, TTML parsing and the playback clock.
+//! Platform-neutral core: lyric model, TTML, playback clock and bubble geometry.
 pub mod clock;
+pub mod layout;
 mod ttml;
 use serde::{Deserialize, Serialize};
 pub use ttml::parse;

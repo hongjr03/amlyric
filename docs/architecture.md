@@ -5,7 +5,7 @@
 | Crate | Dependencies within workspace | Owns |
 | --- | --- | --- |
 | `amlyric` (root) | core, playback, audio | CLI, overlay, local artwork, configuration |
-| `amlyric-core` | none | TTML parsing, timed lyric model and playback clock; no Windows/UI dependency |
+| `amlyric-core` | none | TTML parsing, timed lyric model, playback clock and bubble geometry; no Windows/UI dependency |
 | `amlyric-playback` | core | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state |
 | `amlyric-audio` | none | Process capture, session meter, FFT; no lyric or playback-state dependency |
 
@@ -16,7 +16,8 @@ Each library compiles independently with `cargo check -p <crate> --lib`. The app
 | `playback`        | Observation loop, current native resources, published state                                                          | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase`             |
 | `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency                                | `Client::start()`, `sample()`, `Observation`; internal worker entry |
 | `core` (as `lyrics`) | Timed lyric model, validation, active voices/highlighting, TTML parsing, playback clock                           | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality`, `clock::PlaybackClock` |
-| `overlay`         | Window startup, presentation state, animated bubble layout, artwork, background, fonts/config/native window handling | `run()`                                                             |
+| `core/layout`     | Cover-anchored bubble geometry, entrance/hold/fade state, scene output via a `TextEngine` seam                        | `Plan`, `Scene`, `Surface`, `TextEngine`, `Tones`                   |
+| `overlay`         | Window startup, egui shaping/painting adapter, artwork, background, fonts/config/native window handling               | `run()`, `layout::EguiText`                                         |
 | `audio`           | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT                                      | `Meter`, `Levels`, `Bands`                                          |
 | `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |
 | `paths`           | Application data directory                                                                                           | `data_dir()`                                                        |
@@ -49,7 +50,7 @@ Only active voices enter; finished voices remain briefly for presentation. Missi
 
 Rendering uses WGPU DX12 with `DxgiFromVisual`: wgpu owns the DirectComposition device/visual and commits the premultiplied-alpha swapchain. The default HWND swapchain discards desktop alpha, which previously made fades darken to black. The native window does not force `WS_EX_LAYERED` or constant-alpha attributes; rounded HWND regions continue to define input islands independently of pixel alpha. Both the app and desktop fixtures share the same renderer options.
 
-The native canvas covers one monitor's working area, while its HWND region is the union of visible rounded bubbles and cover. Unused space passes input to other processes. `app` owns physical cover-anchor persistence and drag state; `layout` owns text preparation, active/retiring entries and geometry; `window` owns monitor coordinates, pointer capture and GDI region lifetimes. Dragging shifts every entry as a group, and release selects the horizontal alignment and growth direction. The old fixed dimensions and edge resizing have been superseded by this design.
+The native canvas covers one monitor's working area, while its HWND region is the union of visible rounded bubbles and cover. Unused space passes input to other processes. `app` owns physical cover-anchor persistence and drag state; `core::layout` owns text preparation, active/retiring entries and geometry; `overlay/layout` implements the egui `TextEngine` (shaping and word-timed highlighting) and paints the returned scene; `window` owns monitor coordinates, pointer capture and GDI region lifetimes. Because measurement is a trait, the same geometry runs against a deterministic engine in tests and, later, against CoreText. Dragging shifts every entry as a group, and release selects the horizontal alignment and growth direction. The old fixed dimensions and edge resizing have been superseded by this design.
 
 The native cached position remains the timing source. FFT drives decoration only. No audio-derived timing correction, identity substitution or manual offset exists.
 

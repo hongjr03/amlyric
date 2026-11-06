@@ -75,6 +75,12 @@ impl Voices {
     }
 }
 
+impl amlyric_core::layout::Tones for Voices {
+    fn tone(&self, agents: &[String]) -> Option<([f32; 3], f32)> {
+        Voices::tone(self, agents)
+    }
+}
+
 /// Stable document order: declared agents first, then any newly seen id.
 fn agents_of(lyrics: &Lyrics) -> Vec<String> {
     let mut agents = lyrics.agents.clone();

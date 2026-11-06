@@ -4,5 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+emath.workspace = true
 quick-xml = "0.42.0"
 serde.workspace = true

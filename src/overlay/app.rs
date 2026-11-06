@@ -29,6 +29,7 @@ pub struct App {
     cover_texture: Option<egui::TextureHandle>,
     background: super::background::Background,
     plan: Option<Plan>,
+    layout_ppp: f32,
     voices: super::voices::Voices,
     voices_key: String,
     voices_cover: u64,
@@ -78,6 +79,7 @@ impl App {
             cover_texture: None,
             background: super::background::Background::default(),
             plan: None,
+            layout_ppp: 0.0,
             track_key: String::new(),
             desktop: None,
             anchor: None,
@@ -270,20 +272,29 @@ impl eframe::App for App {
             }
             if self.plan.as_ref().is_none_or(|p| !p.same_lyrics(lyrics)) {
                 self.plan = Some(Plan::build(
-                    &painter,
                     lyrics.clone(),
                     width,
                     self.direction.right,
                     Some(&self.voices),
                 ));
-            } else if let Some(plan) = &mut self.plan {
-                plan.configure(&painter, width, self.direction.right);
+                self.layout_ppp = 0.0;
+            } else {
+                let text = layout::EguiText::new(&painter);
+                let ppp = ctx.pixels_per_point();
+                if let Some(plan) = &mut self.plan {
+                    if self.layout_ppp != ppp {
+                        plan.reprepare(&text);
+                        self.layout_ppp = ppp;
+                    }
+                    plan.configure(&text, width, self.direction.right);
+                }
             }
         } else {
             self.plan = None;
         }
+        let text = layout::EguiText::new(&painter);
         let mut scene = if let Some(plan) = &mut self.plan {
-            plan.update(&painter, ms, now, placement, self.reduced)
+            plan.update(&text, ms, now, placement, self.reduced)
         } else {
             Scene {
                 cover: placement.cover(),
@@ -320,6 +331,8 @@ impl eframe::App for App {
                 role: Role::Lead,
                 tint: [1.0; 3],
                 mesh: 1.0,
+                content: None,
+                line: None,
             });
             status = Some((text, rect));
         }
@@ -389,9 +402,7 @@ impl eframe::App for App {
                 egui::Stroke::new(1.0, Color32::from_rgb(110, 125, 117)),
             );
         }
-        if let Some(plan) = &self.plan {
-            plan.draw(&painter, ms, &scene);
-        }
+        layout::draw(&painter, &scene, ms);
         if let Some((text, rect)) = status {
             let bounds = text.rect.union(text.mesh_bounds);
             let origin = rect.center() - bounds.size() * 0.5 - bounds.min.to_vec2();

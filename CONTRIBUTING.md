@@ -14,7 +14,7 @@ A pinned toolchain is also available on any host through the flake. Only `amlyri
 
 ```bash
 nix develop                       # cargo, rustc, rustfmt, clippy
-cargo test -p amlyric-core        # TTML model and playback clock on any host
+cargo test -p amlyric-core        # TTML, clock and bubble geometry on any host
 nix flake check                   # cargo fmt --check + the same model tests, hermetic
 ```
 
