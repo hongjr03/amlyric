@@ -1,5 +1,4 @@
-//! Timed lyric model, TTML parsing and versioned asset cache.
-pub(crate) mod cache;
+//! Timed lyric model and parsing of the current client's TTML.
 mod ttml;
 use serde::{Deserialize, Serialize};
 pub use ttml::parse;

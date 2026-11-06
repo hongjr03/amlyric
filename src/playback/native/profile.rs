@@ -11,6 +11,14 @@ pub(super) const ITEM: u64 = 0xb3bcb8;
 pub(super) const STATE: u64 = 0xb3c560;
 pub(super) const DESCRIPTOR: u64 = 0xb0ffd8;
 pub(super) const LYRICS: u64 = 0xb3bba0;
+pub(super) const ARTWORK: u64 = 0xb11450;
+pub(super) const URI_RAW_GETTER: u64 = 0x41760;
+pub(super) const URI_ABSOLUTE_GETTER: u64 = 0x43b90;
+const URI_SHA256: &str = "bb005953b1d8a44c36394662bd16425dacced13e9716b1f3e14b4108e285542a";
+
+pub(super) fn verify_uri(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| format!("{:x}", Sha256::digest(bytes)) == URI_SHA256)
+}
 
 pub(super) fn verify(path: &Path) -> Result<(), Error> {
     if std::mem::size_of::<usize>() != 8

@@ -2,12 +2,13 @@
 
 Current implementation and build instructions are in the root [README](../../README.md). Counts and short checks below do not imply long-term host stability or audible synchronization accuracy.
 
-| Area | Current evidence | Scope |
-|---|---|---|
-| Bubble UI / desktop input | [bubbles.md](bubbles.md), [bubbles-desktop.json](bubbles-desktop.json) | Four-corner baseline/height/alignment, independent timed bubbles, actual Rust region passthrough and nonactivating group drag |
-| Bubble fade / desktop alpha | [bubbles.md](bubbles.md#desktop-alpha-regression), [bubbles-alpha.json](bubbles-alpha.json) | Actual desktop RGB over another process, DirectComposition alpha, 240ms hold followed by 180ms fade |
-| Rust refactor / Python removal | [refactor.md](refactor.md), [refactor.json](refactor.json) | Module organization, deterministic model tests, actual worker without Python, live reads and desktop smoke checks |
-| Process audio FFT | [spectrum.md](spectrum.md), [spectrum.json](spectrum.json) | RAM-only process capture, calibrated bands, short live observations; not device-switch/long-run acceptance |
+| Area                                    | Current evidence                                                                            | Scope                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Client-only resources / account removal | [client-resources.md](client-resources.md), [client-resources.json](client-resources.json)  | No account/HTTP fallback, current native TTML, exact local Artwork lookup, fresh-data and lifecycle checks                    |
+| Bubble UI / desktop input               | [bubbles.md](bubbles.md), [bubbles-desktop.json](bubbles-desktop.json)                      | Four-corner baseline/height/alignment, independent timed bubbles, actual Rust region passthrough and nonactivating group drag |
+| Bubble fade / desktop alpha             | [bubbles.md](bubbles.md#desktop-alpha-regression), [bubbles-alpha.json](bubbles-alpha.json) | Actual desktop RGB over another process, DirectComposition alpha, 240ms hold followed by 180ms fade                           |
+| Rust refactor / Python removal          | [refactor.md](refactor.md), [refactor.json](refactor.json)                                  | Module organization, deterministic model tests, actual worker without Python, live reads and desktop smoke checks             |
+| Process audio FFT                       | [spectrum.md](spectrum.md), [spectrum.json](spectrum.json)                                  | RAM-only process capture, calibrated bands, short live observations; not device-switch/long-run acceptance                    |
 
 Older records remain available as evidence for the implementation at that time:
 

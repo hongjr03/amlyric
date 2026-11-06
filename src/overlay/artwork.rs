@@ -1,8 +1,9 @@
-//! Cover acquisition and spatial palette extraction, away from the render thread.
+//! Current native artwork acquisition and spatial palette extraction, off the UI thread.
+mod cache;
+use crate::playback::NativeArtwork;
 use egui::{Color32, ColorImage};
 use std::{
     io::Cursor,
-    process::{Command, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc,
@@ -24,7 +25,7 @@ pub const NEUTRAL: [[f32; 3]; 4] = [
 static JOBS: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Artwork {
-    key: Option<(String, String)>,
+    key: Option<(String, NativeArtwork)>,
     pending: Option<mpsc::Receiver<Option<Cover>>>,
     pub cover: Option<Cover>,
     retry_at: std::time::Instant,
@@ -38,8 +39,8 @@ impl Artwork {
             retry_at: std::time::Instant::now(),
         }
     }
-    pub fn update(&mut self, id: Option<&str>, storefront: &str) -> bool {
-        let key = id.map(|id| (storefront.to_string(), id.to_string()));
+    pub fn update(&mut self, track: &str, resource: Option<&NativeArtwork>) -> bool {
+        let key = resource.map(|key| (track.to_owned(), key.clone()));
         let mut changed = key != self.key;
         if changed {
             self.key = key.clone();
@@ -53,7 +54,8 @@ impl Artwork {
                     changed = true;
                     self.cover = cover;
                     self.pending = None;
-                    self.retry_at = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                    self.retry_at = std::time::Instant::now()
+                        + std::time::Duration::from_secs(if self.cover.is_some() { 60 } else { 3 });
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
@@ -64,7 +66,7 @@ impl Artwork {
         if self.pending.is_none()
             && self.cover.is_none()
             && std::time::Instant::now() >= self.retry_at
-            && let Some((sf, id)) = key
+            && let Some((_, resource)) = key
             && JOBS
                 .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
                     (n < 2).then_some(n + 1)
@@ -81,66 +83,15 @@ impl Artwork {
                     }
                 }
                 let _slot = Slot;
-                let _ = tx.send(load(&sf, &id));
+                let _ = tx.send(load(&resource));
             });
         }
         changed
     }
 }
 
-fn load(sf: &str, id: &str) -> Option<Cover> {
-    if sf.len() != 2
-        || !sf.bytes().all(|b| b.is_ascii_lowercase())
-        || id.is_empty()
-        || !id.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let path = crate::paths::data_dir()
-        .join("artwork")
-        .join(sf)
-        .join(format!("{id}.img"));
-    if let Ok(bytes) = std::fs::read(&path)
-        && let Some(cover) = decode(&bytes)
-    {
-        return Some(cover);
-    }
-    let url = crate::apple::catalog::artwork_url(sf, id).ok()??;
-    // Only Apple's artwork CDN, with no credentials and no redirect forwarding.
-    let host = url.strip_prefix("https://")?.split('/').next()?;
-    if !(host == "mzstatic.com" || host.ends_with(".mzstatic.com")) || host.contains(['@', ':']) {
-        return None;
-    }
-    let mut command = Command::new("curl");
-    command
-        .args([
-            "-fsS",
-            "--max-time",
-            "15",
-            "--max-filesize",
-            "4194304",
-            "--proto",
-            "=https",
-            &url,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let output = command.output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let cover = decode(&output.stdout)?;
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, output.stdout);
-    Some(cover)
+fn load(resource: &NativeArtwork) -> Option<Cover> {
+    decode(&cache::load(resource)?)
 }
 
 fn decode(bytes: &[u8]) -> Option<Cover> {
@@ -217,7 +168,7 @@ pub fn color(rgb: [f32; 3]) -> Color32 {
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "uses the current native ID and Apple's artwork CDN"]
+    #[ignore = "reads the current client's native resources and local library"]
     fn current_native_assets() {
         let mut client = crate::playback::native::Client::start_test().unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
@@ -235,11 +186,8 @@ mod tests {
         fn backgrounds(line: &crate::lyrics::Line) -> usize {
             usize::from(line.is_background) + line.background.iter().map(backgrounds).sum::<usize>()
         }
-        let sf = crate::apple::session::load()
-            .ok()
-            .map(|s| s.storefront)
-            .unwrap_or_else(|| "cn".into());
-        let cover = load(&sf, &id).expect("cover download and decode");
+        let resource = snap.native_artwork.expect("current native Artwork URI");
+        let cover = load(&resource).expect("verified local cover decode");
         println!(
             "{}",
             serde_json::json!({"song_id":id,"cover_size":cover.image.size,"palette":cover.palette,
@@ -247,6 +195,32 @@ mod tests {
                 "native_agents":lyrics.as_ref().map(|l|l.agents.len()),
                 "native_background_parts":lyrics.as_ref().map(|l|l.lines.iter().map(backgrounds).sum::<usize>())})
         );
+    }
+    #[test]
+    fn obsolete_artwork_job_cannot_restore_a_cover_after_identity_loss() {
+        let resource = NativeArtwork {
+            library_id: 42,
+            artwork_id: "874F2145-5D3F-47ED-81AC-797D092DC321".into(),
+        };
+        let mut artwork = Artwork::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        artwork.key = Some(("native:123:1".into(), resource));
+        artwork.pending = Some(rx);
+        artwork.cover = Some(Cover {
+            image: ColorImage::filled([2, 2], Color32::RED),
+            palette: NEUTRAL,
+        });
+        assert!(artwork.update("", None));
+        assert!(artwork.cover.is_none());
+        assert!(
+            tx.send(Some(Cover {
+                image: ColorImage::filled([2, 2], Color32::BLUE),
+                palette: NEUTRAL
+            }))
+            .is_err()
+        );
+        assert!(!artwork.update("", None));
+        assert!(artwork.cover.is_none());
     }
     #[test]
     fn light_and_monochrome_covers_keep_a_readable_neutral_palette() {

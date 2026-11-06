@@ -10,8 +10,9 @@ Current behavior is described by the root [README](../README.md).
 
 Research records retain original paths and dates. They document observations and abandoned approaches; old source filenames, injection commands and fallback behavior in historical records do not describe current production code.
 
-- [Client cache investigation](research/client-cache.md): verified on-disk lyric identity and native Artwork linkage; research only.
-- [No extra login follow-up](research/no-login-resources.md): fresh-data production lyrics check, line-only cache limits, and native `.dbid` → library header → local artwork evidence.
+- [Client-only resource implementation](validation/client-resources.md): extra account/HTTP removal, current TTML and verified native artwork → local library image.
+- [Client cache investigation](research/client-cache.md): historical lyric audit and the native Artwork research that led to the current implementation.
+- [No extra login follow-up](research/no-login-resources.md): historical fresh-data lyrics checks and native `.dbid` → library header → local artwork evidence; implementation now documented above.
 - [Cover palette and lead voice study](design/voices/README.md): cover-derived stable voice colors, single-voice mesh and smooth transitions; not shipped.
 - [Lyrics research](research/apple-music-lyrics.md)
 - [Playback clock investigation](research/native-playback-clock.md)

@@ -200,15 +200,10 @@ impl eframe::App for App {
             })
             .unwrap_or(0);
         let playing = snap.is_some_and(|s| s.playing);
-        let storefront = if state.storefront.is_empty() {
-            "cn"
-        } else {
-            &state.storefront
-        };
-        if self
-            .artwork
-            .update(snap.and_then(|s| s.song_id.as_deref()), storefront)
-        {
+        if self.artwork.update(
+            &state.track_key,
+            snap.and_then(|s| s.native_artwork.as_ref()),
+        ) {
             self.cover_texture = self.artwork.cover.as_ref().map(|c| {
                 ctx.load_texture(
                     "current-cover",
@@ -260,10 +255,7 @@ impl eframe::App for App {
             let message = match state.phase {
                 Phase::NoPlayer => "等待 Apple Music",
                 Phase::SourceUnavailable => "无法读取播放信息",
-                Phase::Fetching => "正在获取歌词",
-                Phase::SessionExpired => "请运行 amlyric login 登录",
-                Phase::Error => "歌词暂时不可用，稍后重试",
-                Phase::NoLyrics => "本曲没有同步歌词",
+                Phase::NoLyrics => "客户端暂无同步歌词",
                 Phase::Ready(_) => "",
             };
             let text = layout::shape(

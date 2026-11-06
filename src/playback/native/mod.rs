@@ -13,7 +13,7 @@ enum Error {
     Unsupported,
     Unavailable,
 }
-use crate::playback::Snapshot;
+use crate::playback::{NativeArtwork, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -41,6 +41,8 @@ struct Sample {
     adam_id: Option<String>,
     play_queue_item_id: Option<String>,
     raw_ttml: Option<String>,
+    #[serde(default)]
+    artwork: Option<NativeArtwork>,
 }
 
 pub enum Observation {
@@ -148,7 +150,6 @@ impl Client {
                     Some(lyrics)
                 });
                 Observation::Snapshot(Snapshot {
-                    title: s.title,
                     duration_ms: duration / 10000,
                     raw_ms: raw / 10000,
                     // Receipt is an upper bound, not a verified native field-update timestamp.
@@ -157,6 +158,7 @@ impl Client {
                     song_id: id,
                     queue_id: s.play_queue_item_id,
                     native_lyrics: lyrics,
+                    native_artwork: s.artwork,
                 })
             }
             Some(Frame::Snapshot { .. }) => {

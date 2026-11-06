@@ -190,6 +190,56 @@ impl<M: Memory> Reader<M> {
         }
         Ok(value)
     }
+    /// Optional artwork failure never invalidates otherwise usable lyrics/time.
+    fn artwork(
+        &mut self,
+        item: u64,
+        artwork: u64,
+    ) -> Result<Option<crate::playback::NativeArtwork>, Error> {
+        let Some((uri_base, uri_size)) = self.memory.uri_module() else {
+            return Ok(None);
+        };
+        if artwork == 0 {
+            return Ok(None);
+        }
+        self.typed(artwork, profile::ARTWORK)?;
+        let uri = self.number(artwork + 0x38)?;
+        if uri == 0 {
+            return Ok(None);
+        }
+        let vtable = self.number(uri)?;
+        if vtable < uri_base
+            || vtable
+                .checked_add(17 * 8)
+                .is_none_or(|end| end > uri_base + uri_size)
+            || self.number(vtable + 16 * 8)? != uri_base + profile::URI_RAW_GETTER
+            || self.number(vtable + 6 * 8)? != uri_base + profile::URI_ABSOLUTE_GETTER
+        {
+            return Ok(None);
+        }
+        // Copy only a cached string; never call a getter to materialize one.
+        let raw = self.number(uri + 0x78)?;
+        let offset = if raw != 0 { 0x78 } else { 0x80 };
+        let handle = if raw != 0 {
+            raw
+        } else {
+            self.number(uri + offset)?
+        };
+        if handle == 0 {
+            return Ok(None);
+        }
+        let text = self.hstring(handle, 512)?;
+        let key = crate::playback::NativeArtwork::parse(&text);
+        if self.number(item + 0xd0)? != artwork
+            || self.number(artwork)? != self.base + profile::ARTWORK
+            || self.number(artwork + 0x38)? != uri
+            || self.number(uri)? != vtable
+            || self.number(uri + offset)? != handle
+        {
+            return Ok(None);
+        }
+        Ok(key)
+    }
     pub fn snapshot(&mut self) -> Result<Sample, Error> {
         if self.factory.is_none() {
             self.discover()?;
@@ -231,7 +281,9 @@ impl<M: Memory> Reader<M> {
             duration_100ns: duration.to_string(),
             playing: flags[1] != 0 || (flags[0] == 0 && flags[2] != 0),
             raw_ttml: None,
+            artwork: None,
         };
+        sample.artwork = self.artwork(item, u64_at(&fields, 0xd0)).ok().flatten();
         let lyrics = u64_at(&fields, 0x1e8);
         if lyrics != 0 {
             self.typed(lyrics, profile::LYRICS)?;
@@ -271,6 +323,12 @@ impl<M: Memory> Reader<M> {
             || Some(self.adam_id(descriptor)?) != sample.adam_id
         {
             return Err(Error::Transition);
+        }
+        // A replacement artwork object during the rest of this copy is a miss.
+        if self.number(item + 0xd0)? != u64_at(&fields, 0xd0)
+            || self.artwork(item, u64_at(&fields, 0xd0)).ok().flatten() != sample.artwork
+        {
+            sample.artwork = None;
         }
         Ok(sample)
     }

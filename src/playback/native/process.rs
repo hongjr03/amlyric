@@ -55,7 +55,7 @@ pub(super) fn processes() -> Result<Vec<u32>, Error> {
     }
     Ok(pids)
 }
-fn module(pid: u32) -> Result<(u64, PathBuf), Error> {
+fn module(pid: u32, name: &str) -> Result<(u64, u64, PathBuf), Error> {
     let h = Handle(
         unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) }
             .map_err(|_| Error::Unavailable)?,
@@ -67,9 +67,10 @@ fn module(pid: u32) -> Result<(u64, PathBuf), Error> {
     unsafe {
         Module32FirstW(h.0, &mut entry).map_err(|_| Error::Unavailable)?;
         loop {
-            if wide(&entry.szModule).eq_ignore_ascii_case("AMP.Services.dll") {
+            if wide(&entry.szModule).eq_ignore_ascii_case(name) {
                 return Ok((
                     entry.modBaseAddr as u64,
+                    u64::from(entry.modBaseSize),
                     PathBuf::from(wide(&entry.szExePath)),
                 ));
             }
@@ -89,23 +90,34 @@ pub(super) struct Region {
 pub(super) trait Memory {
     fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error>;
     fn region(&mut self, address: u64) -> Result<Option<Region>, Error>;
+    /// Only present when the system URI implementation's exact binary is verified.
+    fn uri_module(&self) -> Option<(u64, u64)> {
+        None
+    }
 }
 pub(super) struct Process {
     handle: Handle,
+    uri_module: Option<(u64, u64)>,
 }
 impl Process {
     pub fn open(pid: u32) -> Result<(Self, u64), Error> {
-        let (base, path) = module(pid)?;
+        let (base, _, path) = module(pid, "AMP.Services.dll")?;
         // Gate layout access before acquiring a target-process handle.
         profile::verify(&path)?;
         let handle = Handle(
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }
                 .map_err(|_| Error::Unavailable)?,
         );
-        Ok((Self { handle }, base))
+        let uri_module = module(pid, "iertutil.dll")
+            .ok()
+            .and_then(|(base, size, path)| profile::verify_uri(&path).then_some((base, size)));
+        Ok((Self { handle, uri_module }, base))
     }
 }
 impl Memory for Process {
+    fn uri_module(&self) -> Option<(u64, u64)> {
+        self.uri_module
+    }
     fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error> {
         if !(0x10000..0x7fffffffffff).contains(&address)
             || !(1..=8 * 1024 * 1024).contains(&size)

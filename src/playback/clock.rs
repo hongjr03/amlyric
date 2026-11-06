@@ -78,7 +78,6 @@ mod tests {
     use std::time::Duration;
     fn snap(ms: i64, playing: bool, at: Instant) -> Snapshot {
         Snapshot {
-            title: "x".into(),
             duration_ms: 200_000,
             raw_ms: ms,
             sampled_at: at,
@@ -86,6 +85,7 @@ mod tests {
             song_id: Some("123".into()),
             queue_id: None,
             native_lyrics: None,
+            native_artwork: None,
         }
     }
     #[test]

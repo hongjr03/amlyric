@@ -86,10 +86,47 @@ fn worker_rejects_unbounded_commands_and_ignores_unknown_commands() {
     worker.exit();
 }
 #[test]
+fn removed_account_commands_are_rejected_without_launching_an_overlay() {
+    for command in ["login", "logout", "probe"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_amlyric"))
+            .arg(command)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_amlyric"))
+        .arg("help")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(help.status.success());
+    assert!(
+        !["login", "logout", "probe", "--sf"]
+            .iter()
+            .any(|s| text.contains(s))
+    );
+}
+
+#[test]
 fn disabled_native_reports_unavailability_without_substitution() {
+    let directory =
+        std::env::temp_dir().join(format!("amlyric-no-account-test-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("amlyric/lyrics/v3/cn")).unwrap();
+    std::fs::write(
+        directory.join("amlyric/session.bin"),
+        b"obsolete invalid session",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("amlyric/lyrics/v3/cn/123.json"),
+        b"obsolete cached lyrics",
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_amlyric"))
         .args(["status", "--seconds", "1"])
         .env("AMLYRIC_DISABLE_NATIVE", "1")
+        .env("LOCALAPPDATA", &directory)
         .env("PATH", "")
         .output()
         .unwrap();
@@ -99,5 +136,11 @@ fn disabled_native_reports_unavailability_without_substitution() {
         assert_eq!(frame["phase"], "source_unavailable");
         assert!(frame["song_id"].is_null());
         assert!(frame["source"].is_null());
+        assert_eq!(frame["native_artwork"], false);
     }
+    assert_eq!(
+        std::fs::read(directory.join("amlyric/session.bin")).unwrap(),
+        b"obsolete invalid session"
+    );
+    std::fs::remove_dir_all(directory).unwrap();
 }

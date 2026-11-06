@@ -2,28 +2,24 @@
 
 `main.rs` only declares modules and starts `cli::run`. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks.
 
-| Module | Owns | Main interface |
-|---|---|---|
-| `playback` | Observation loop, published state, request generations, quality/retry pipeline, local interpolation | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase` |
-| `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency | `Client::start()`, `sample()`, `Observation`; internal worker entry |
-| `lyrics` | Timed lyric model, validation, active voices/highlighting, TTML parsing, v3 cache | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality` |
-| `apple` | DPAPI session, WebView login, authenticated catalog/token/lyric access | `session`, `login()`, `catalog` |
-| `overlay` | Window startup, presentation state, animated bubble layout, artwork, background, fonts/config/native window handling | `run()` |
-| `audio` | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT | `Meter`, `Levels`, `Bands` |
-| `cli` | Public command parsing, structure-only status/probe diagnostics | `run()` |
-| `paths` | Application data directory | `data_dir()` |
+| Module            | Owns                                                                                                                 | Main interface                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `playback`        | Observation loop, current native resources, published state, local interpolation                                     | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase`             |
+| `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency                                | `Client::start()`, `sample()`, `Observation`; internal worker entry |
+| `lyrics`          | Timed lyric model, validation, active voices/highlighting, TTML parsing                                              | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality`                  |
+| `overlay`         | Window startup, presentation state, animated bubble layout, artwork, background, fonts/config/native window handling | `run()`                                                             |
+| `audio`           | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT                                      | `Meter`, `Levels`, `Bands`                                          |
+| `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |
+| `paths`           | Application data directory                                                                                           | `data_dir()`                                                        |
 
-The lyric model has no egui or Windows dependency. Its TTML parser and cache are separate implementations of parsing/storage responsibilities. The playback runtime orchestrates observation and publication; `pipeline.rs` owns complete-asset selection, retry scheduling, session errors and stale-request rejection. Pipeline internals are private: runtime does not manipulate pending/quality/cache fields.
+The lyric model has no egui or Windows dependency. Playback publishes only the current native TTML, including replacement and removal; no quality floor retains an independently acquired old asset. The former account/session, catalog HTTP, lyric pipeline and versioned disk cache modules have been removed. `login`, `logout`, `probe` and storefront arguments are rejected. There is no production network client or credential storage.
 
 ```mermaid
 flowchart LR
     AM[Apple Music process] -->|ReadProcessMemory| W[Rust worker]
-    W -->|validated observations| P[Playback runtime]
-    S[DPAPI session] --> A[Apple catalog]
-    A -->|whole lyric assets| Q[Lyric pipeline]
-    C[Versioned lyric cache] <--> Q
-    P <--> Q
+    W -->|current TTML and exact artwork key| P[Playback runtime]
     P -->|immutable view state| O[Overlay]
+    L[Client library header and artwork SQLite] -->|verified local image| O
     AM -->|process loopback in RAM| F[FFT and session meter]
     F -->|bands and peak only| O
 ```
@@ -34,7 +30,9 @@ flowchart LR
 
 The parent launches `current_exe --native-worker`, exchanges sample/stop messages over anonymous pipes, bounds receipt waits, and owns shutdown. Worker EOF, stop, output failure and process replacement release owned read-only handles. Discovery is limited to 64 MiB/about 350ms per response and 2 GiB overall. Unsupported profiles block for that PID; temporary errors back off. PID changes clear old backoff so a new process can be read immediately.
 
-The internal worker protocol contains TTML in memory and pipes, never in command arguments or diagnostic logs. `status` prints only identity/state/counts. Version validation and snapshot checks remain observations rather than atomic target transactions or complete ABA prevention.
+The internal worker protocol contains TTML in memory and pipes, never in command arguments or diagnostic logs. `status` prints only identity/state/counts and native artwork availability. Artwork reads reuse the existing discovered reader: the verified Artwork vtable points to an existing URI; the system URI module hash and both known getter addresses gate cached HSTRING reads. No getter is invoked. URI/layout failure is an artwork miss and does not block lyrics. Snapshot and artwork links are rechecked, but remain observations rather than atomic target transactions or complete ABA prevention.
+
+`overlay/artwork/cache.rs` resolves the exact native `.dbid`/UUID through uniquely matching library headers under the Windows Music known folder's `Apple Music/*.musiclibrary` directories. Discovery has entry/library limits, accepts only the observed `hfma` header/version, and rejects duplicate library IDs. SQLite uses read-only open, query-only/trusted-schema settings, a busy timeout, query progress deadline and bounded rows/values. Images remain within canonical library roots, have size/decode bounds, and must match the index SHA-256; library headers are rechecked. At most two background jobs run; changing native identity detaches obsolete results, misses retry after three seconds. Unsupported locations, URI forms, uncached strings, evicted files and unknown formats retain neutral artwork. No old amlyric image/lyric cache or default storefront is used.
 
 ## Presentation invariants
 

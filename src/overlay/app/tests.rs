@@ -78,7 +78,6 @@ fn visual_fixture() {
     let shared = playback::shared();
     *shared.lock().unwrap() = Arc::new(playback::ViewState {
         snap: Some(crate::playback::Snapshot {
-            title: String::new(),
             duration_ms: 12000,
             raw_ms: if scene == "short" { 9000 } else { 3500 },
             sampled_at: Instant::now(),
@@ -86,10 +85,10 @@ fn visual_fixture() {
             song_id: None,
             queue_id: Some("fixture".into()),
             native_lyrics: None,
+            native_artwork: None,
         }),
         phase: Phase::Ready(Arc::new(lyrics)),
         track_key: "fixture".into(),
-        storefront: "cn".into(),
     });
     let cfg = Config::default();
     let width = 680.0;

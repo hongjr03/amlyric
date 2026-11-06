@@ -1,6 +1,6 @@
 # Development
 
-Build on Windows x64 with stable Rust and a DX12-capable adapter. Runtime uses Windows curl and WebView2 for login; it does not require Python. See [architecture](docs/architecture.md) for ownership and [README](README.md) for product behavior.
+Build on Windows x64 with stable Rust and a DX12-capable adapter. Runtime has no extra login, HTTP client, curl, WebView2 or Python dependency. SQLite is bundled for read-only client artwork indices. See [architecture](docs/architecture.md) for ownership and [README](README.md) for product behavior.
 
 Run the normal checks before committing:
 
@@ -12,7 +12,7 @@ cargo clippy --locked --all-targets -- -D warnings
 
 Native model tests use deterministic sparse memory, not a live Apple process. Process integration tests invoke Cargo's built exe with an empty PATH; Apple Music need not be open. They verify worker startup/protocol, EOF/stop, bounded commands and disabled-source behavior. Do not replace missing native identity with SMTC or search to make a test pass.
 
-Tests requiring desktop/network/audio are explicitly ignored. Build the real exe first; its worker is also used by the ignored artwork diagnostic:
+Tests requiring a desktop, current client resources or audio are explicitly ignored. Build the real exe first; its worker is also used by the ignored artwork diagnostic:
 
 ```powershell
 cargo build --locked

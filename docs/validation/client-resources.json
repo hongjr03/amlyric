@@ -1,0 +1,249 @@
+{
+  "utc": "2026-11-06T07:07:16.331594+00:00",
+  "executable_sha256": "beefea538875c566d4ea64cc61c4a05f6bbd9cc1fb9a0cd9d276b628c2e6326f",
+  "fresh_application_data": true,
+  "path_empty": true,
+  "exit_code": 0,
+  "samples": [
+    {
+      "lines": 0,
+      "native_artwork": false,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "native_artwork": false,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "native_artwork": false,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 0,
+      "native_artwork": false,
+      "phase": "no_player",
+      "playing": null,
+      "position_ms": null,
+      "quality": null,
+      "queue_id": null,
+      "song_id": null,
+      "source": null,
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 81289,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 82319,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 82319,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 83339,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 83339,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 84359,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 84359,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 85379,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 85379,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 86409,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 86409,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    },
+    {
+      "lines": 54,
+      "native_artwork": true,
+      "phase": "ready",
+      "playing": true,
+      "position_ms": 87429,
+      "quality": "Line",
+      "queue_id": "23818",
+      "song_id": "1507812035",
+      "source": "native",
+      "timed_units": 0
+    }
+  ],
+  "session_created": false,
+  "application_files_created": 0,
+  "old_session_files_removed": [
+    "session.bin"
+  ],
+  "config_preserved": true,
+  "playback_controls_sent": false,
+  "network_traffic_monitored": false,
+  "overlay_lifecycle": {
+    "first_exit_code": 0,
+    "running_pid": 9236,
+    "visible_window": true,
+    "foreground_preserved": true,
+    "config_preserved": true,
+    "playback_controls_sent": false
+  },
+  "local_artwork_decode": {
+    "cover_size": [
+      128,
+      128
+    ],
+    "native_agents": 0,
+    "native_background_parts": 0,
+    "native_lines": 54,
+    "palette": [
+      [
+        0.1204102486371994,
+        0.11835974454879761,
+        0.11636146157979965
+      ],
+      [
+        0.11014841496944427,
+        0.10775180160999298,
+        0.10591365396976471
+      ],
+      [
+        0.10262204706668854,
+        0.09951414167881012,
+        0.1001679003238678
+      ],
+      [
+        0.09731341898441315,
+        0.094205342233181,
+        0.09496910870075226
+      ]
+    ],
+    "song_id": "1507812035"
+  }
+}

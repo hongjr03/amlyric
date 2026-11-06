@@ -16,7 +16,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
-    "Win32_Security_Cryptography",
+    "Win32_UI_Shell",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_Debug",
@@ -31,9 +31,8 @@ windows-core = "0.62.2"
 rustfft = "6.4"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 raw-window-handle = "0.6"
-wry = "0.57.1"
-tao = "0.37.2"
 winit = "0.30.13"
+rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
 
 # Only the independent SMTC diagnostic example needs these WinRT features.
 [dev-dependencies]

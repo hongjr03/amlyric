@@ -4,30 +4,25 @@ Apple Music for Windows 的桌面歌词悬浮窗。正式运行链路全部使�
 
 ## 构建与运行
 
-需要 Windows x64、支持 DX12 的显卡、Rust 和 Windows 自带的 curl。网页登录使用系统 WebView2 Runtime。
+需要 Windows x64、支持 DX12 的显卡和 Rust。程序无需额外登录，也不依赖 curl、WebView2 或 Python；Apple Music 客户端自己负责账号与资源获取。
 
 ```powershell
 cargo build --locked
 cargo run                         # 悬浮窗
 cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
-cargo run -- login                # 可选：登录以补充歌词/目录封面，默认 cn
-cargo run -- login --sf us
-cargo run -- probe 1736268194      # 显式歌曲 ID 的歌词接口诊断
-cargo run -- logout
 ```
 
 构建后可直接运行 `target/debug/amlyric.exe`，或使用 `cargo build --release --locked` 构建发布版本。字体与读取 worker 均包含在同一个 exe 内。`AMLYRIC_DISABLE_NATIVE` 可禁止原生读取；旧 `AMLYRIC_PYTHON` 设置已移除。
 
-原生歌词可以在不运行 `amlyric login` 的情况下直接显示：前提是 Apple Music 客户端自己已登录并提供当前项 TTML。额外登录用于现有目录接口补充，不是基础歌词显示的前置步骤。当前正式封面路径仍依赖有效 storefront；免额外登录的客户端封面读取已取得只读实测证据，尚未接入，见[资源研究进展](docs/research/no-login-resources.md)。
+直接启动即可使用客户端当前项已有的同步歌词和已验证的本地封面。独立网页登录、会话存储、目录接口补词和 CDN 封面下载已移除；程序不再读取旧的 `session.bin`、接口歌词缓存或自行下载的封面缓存。
 
 ## 歌曲与歌词
 
 - 只读布局目前支持 Apple Music **1.1792.39682.0 x64**。在打开目标进程前核对包名和 `AMP.Services.dll` SHA-256，未知版本明确报告不可用。
 - 读取 worker 由同一个 exe 的内部模式运行，只申请查询与读取权限。分批寻找唯一有效工厂，再沿 `Current → NowPlayingItem → ContentDescriptor` 取得 AdamId，复制后复核身份、类型、状态和歌词句柄。无注入、远程调用或目标内存写入。
-- 原生当前项是身份来源；SMTC、目录搜索、缓存顺序、ISRC 和邻近时间都不会替代它。`probe` 没有指定 ID 时也只读取原生 ID。独立 SMTC 诊断保留在 `examples/playback_health.rs`，不进入正式链路。
-- 原生 TTML 无需登录。行级原生歌词可通过登录会话补充 `/syllable-lyrics`，缺少逐字资源时请求普通歌词。只选择完整资产，Line 不覆盖 Word，不拼接时间轴，也不生成虚假逐字时间。
-- TTML 保留混合文本、词间空格、翻译、agents、重叠主唱和独立伴唱。缓存位于 `%LOCALAPPDATA%/amlyric/lyrics/v3/<storefront>/<songId>.json`，校验版本、身份和时间范围。同曲失败退避重试；切歌、源消失、会话更新使旧请求失效。
-- 会话用 Windows DPAPI 加密存储在 `session.bin`，HTTP 凭据通过 stdin 传给 curl，不进入命令行或诊断输出。
+- 原生当前项是身份来源；SMTC、目录搜索、缓存顺序、ISRC 和邻近时间都不会替代它。独立 SMTC 诊断保留在 `examples/playback_health.rs`，不进入正式链路。
+- 歌词直接跟随当前项 TTML：客户端有真实逐字时间就显示逐字，只有逐行就显示逐行，更新或撤回也跟随客户端。没有独立接口、持久化资产回退、时间轴拼接或虚构逐字时间。
+- TTML 保留混合文本、词间空格、翻译、agents、重叠主唱和独立伴唱。原生读取与解析结果仅在内存复用，不保存歌词正文或认证信息。
 
 时间仍来自**客户端缓存位置和本地单调时钟插值**，暂停和 seek 重锚定，连续 3 秒没有进度更新时停止外推。外部快照不是播放器内部原子事务；尚未接入引擎时钟，不承诺毫秒级可听同步精度。
 
@@ -41,7 +36,7 @@ cargo run -- logout
 
 透明承载窗口覆盖当前显示器工作区，只有封面和可见气泡的圆角联合区域接收鼠标，空白穿透到下方应用。整组拖动使用非激活的原生鼠标捕获，不抢前台焦点，不再提供旧矩形窗口的边缘缩放。见[气泡实现验证](docs/validation/bubbles.md)及[交互原型](docs/design/bubbles/README.md)。
 
-封面按原生 ID/storefront 获取，四区颜色驱动实心圆角网格背景，Windows 原生圆角裁剪露出桌面。音频来自核实路径的 Apple Music / AMPLibraryAgent 进程树回环，只在内存分析，绝不使用整台设备回环。48 kHz 双声道独立做 4096 点 Hann FFT、1024 步进，低中高三段控制不同运动；暂停冻结。回环要求 Windows build 20348+，不可用时依次使用应用音量表、歌词活动。界面只接收能量值，音频不保存、不上传。见[频谱验证](docs/validation/spectrum.md)。
+封面沿当前项现有的 Artwork URI 读取，Apple DLL 和系统 URI 实现都核对已验证的哈希；URI 尚未缓存时按未命中处理。根据 Windows Music 已知文件夹发现 `Apple Music/*.musiclibrary`，仅接受已验证文件头且资料库 ID 唯一匹配的目录，再按原生图片 UUID 查只读 `artwork.sqlite`、校验本地文件哈希。自定义外部资料库、Radio/Store 的其它 URI 或未知格式暂不支持，未命中保留中性封面；不默认地区、不猜图片、不联网回退。四区颜色驱动圆角网格背景。音频来自核实路径的 Apple Music / AMPLibraryAgent 进程树回环，只在内存分析，绝不使用整台设备回环。48 kHz 双声道独立做 4096 点 Hann FFT、1024 步进，低中高三段控制不同运动；暂停冻结。回环要求 Windows build 20348+，不可用时依次使用应用音量表、歌词活动。界面只接收能量值，音频不保存、不上传。见[频谱验证](docs/validation/spectrum.md)。
 
 没有歌名、歌手、专辑名、下一句预览、菜单、点击操作、滚轮、全局快捷键、锁定状态或手动延迟调整。窗口不主动获取焦点。配置忽略旧偏移/锁定/固定宽高等字段。退出可关闭启动终端或结束 `amlyric`。
 
@@ -57,6 +52,6 @@ cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-当前自动检查为 66 项单元测试和 3 项进程集成测试，另有 4 项需要桌面、网络或实时音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中的 Python 脚本仅用于可选的真实鼠标/像素验证，不是运行依赖。
+当前自动检查及免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)，另有 4 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中的 Python 脚本仅用于可选的真实鼠标/像素验证，不是运行依赖。
 
 当前证据见[验证索引](docs/validation/README.md)，历史调研见[文档索引](docs/README.md)。历史 Frida 实验曾崩溃，具体触发点仍未查明；生产代码已移除该路径。短时检查不等于长期稳定性或可听同步验收。

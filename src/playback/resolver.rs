@@ -1,176 +1,109 @@
-//! Native track identity and lyric state; IO lives in playback runtime and pipeline.
-
+//! Native identity and current TTML. No persisted or independently fetched assets.
+use crate::{lyrics::Lyrics, playback::Snapshot};
 use std::sync::Arc;
-
-use crate::lyrics::Lyrics;
-use crate::playback::Snapshot;
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Track {
-    pub key: String,
-    pub song_id: Option<String>,
-}
-
-impl Track {
-    pub fn from_snap(s: &Snapshot) -> Self {
-        let queue = s.queue_id.as_deref().unwrap_or("");
-        let key = if let Some(id) = &s.song_id {
-            format!("native:{id}:{queue}")
-        } else {
-            let title: String = s
-                .title
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .flat_map(|c| c.to_lowercase())
-                .collect();
-            format!("native-local:{queue}:{title}")
-        };
-        Self {
-            key,
-            song_id: s.song_id.clone(),
-        }
-    }
-}
 
 #[derive(Clone)]
 pub enum Phase {
     NoPlayer,
     SourceUnavailable,
-    Fetching,
     Ready(Arc<Lyrics>),
     NoLyrics,
-    SessionExpired,
-    Error,
-}
-
-pub enum Change {
-    None,
-    Track { track: Track },
 }
 
 pub struct Resolver {
-    track: Option<Track>,
+    track_key: String,
     phase: Phase,
-    generation: u64,
 }
-
 impl Resolver {
     pub fn new() -> Self {
         Self {
-            track: None,
+            track_key: String::new(),
             phase: Phase::NoPlayer,
-            generation: 0,
         }
     }
-
     pub fn clear(&mut self) {
-        if self.track.take().is_some() {
-            self.generation += 1;
-        }
+        self.track_key.clear();
         self.phase = Phase::NoPlayer;
     }
-
-    pub fn restart(&mut self) -> Option<Track> {
-        let track = self.track.clone()?;
-        self.generation += 1;
-        Some(track)
+    pub fn unavailable(&mut self) {
+        self.phase = Phase::SourceUnavailable;
     }
-
     pub fn track_key(&self) -> &str {
-        self.track.as_ref().map(|t| t.key.as_str()).unwrap_or("")
-    }
-
-    pub fn generation(&self) -> u64 {
-        self.generation
+        &self.track_key
     }
     pub fn phase(&self) -> &Phase {
         &self.phase
     }
-    pub fn set_phase(&mut self, phase: Phase) {
-        self.phase = phase;
-    }
-
-    pub fn on_snapshot(&mut self, snap: &Snapshot) -> Change {
-        let track = Track::from_snap(snap);
-        if self
-            .track
-            .as_ref()
-            .is_some_and(|current| current.key == track.key)
-        {
-            return Change::None;
-        }
-        self.track = Some(track.clone());
-        self.generation += 1;
-        self.phase = Phase::NoLyrics;
-        Change::Track { track }
+    pub fn observe(&mut self, snap: &Snapshot) {
+        let queue = snap.queue_id.as_deref().unwrap_or("");
+        self.track_key = if let Some(id) = &snap.song_id {
+            format!("native:{id}:{queue}")
+        } else {
+            format!("native-local:{queue}")
+        };
+        self.phase = snap
+            .native_lyrics
+            .clone()
+            .map(Phase::Ready)
+            .unwrap_or(Phase::NoLyrics);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
-
     fn snap() -> Snapshot {
         Snapshot {
-            title: "same".into(),
             duration_ms: 200_000,
             raw_ms: 0,
-            sampled_at: Instant::now(),
+            sampled_at: std::time::Instant::now(),
             playing: true,
             song_id: Some("123".into()),
             queue_id: Some("8".into()),
             native_lyrics: None,
+            native_artwork: None,
         }
     }
-
     #[test]
-    fn song_id_and_queue_changes_invalidate_pending_work() {
-        let mut s = snap();
+    fn identity_uses_native_ids_and_queue_not_metadata() {
         let mut r = Resolver::new();
-        r.on_snapshot(&s);
-        let generation = r.generation();
-        s.song_id = Some("456".into());
-        assert!(matches!(r.on_snapshot(&s), Change::Track { .. }));
-        s.queue_id = Some("9".into());
-        assert!(matches!(r.on_snapshot(&s), Change::Track { .. }));
-        assert_eq!(r.generation(), generation + 2);
-    }
-
-    #[test]
-    fn metadata_and_progress_do_not_replace_native_identity() {
         let mut s = snap();
-        let mut r = Resolver::new();
-        r.on_snapshot(&s);
-        let generation = r.generation();
-        s.title = "updated metadata".into();
+        r.observe(&s);
+        let key = r.track_key().to_owned();
         s.duration_ms += 1000;
-        s.raw_ms = 5000;
-        assert!(matches!(r.on_snapshot(&s), Change::None));
-        assert_eq!(r.generation(), generation);
-    }
-
-    #[test]
-    fn local_items_remain_separate_without_catalog_ids() {
-        let mut s = snap();
-        s.song_id = None;
-        let mut r = Resolver::new();
-        r.on_snapshot(&s);
+        s.raw_ms = 9000;
+        r.observe(&s);
+        assert_eq!(r.track_key(), key);
         s.queue_id = Some("9".into());
-        assert!(matches!(r.on_snapshot(&s), Change::Track { .. }));
-        assert!(r.track_key().starts_with("native-local:"));
+        r.observe(&s);
+        assert_ne!(r.track_key(), key);
+        let key = r.track_key().to_owned();
+        s.song_id = Some("456".into());
+        r.observe(&s);
+        assert_ne!(r.track_key(), key);
+        s.song_id = None;
+        r.observe(&s);
+        assert_eq!(r.track_key(), "native-local:9");
     }
-
     #[test]
-    fn clearing_or_reloading_the_session_invalidates_pending_work() {
+    fn native_replacement_and_removal_are_reflected_without_cached_fallback() {
         let mut r = Resolver::new();
-        r.on_snapshot(&snap());
-        let generation = r.generation();
-        assert!(r.restart().is_some());
-        assert_eq!(r.generation(), generation + 1);
+        let mut s = snap();
+        let word = Arc::new(crate::lyrics::parse(r#"<tt><body><p begin="1" end="3"><span begin="1" end="2">current</span></p></body></tt>"#).unwrap());
+        s.native_lyrics = Some(word.clone());
+        r.observe(&s);
+        assert!(matches!(r.phase(), Phase::Ready(asset) if Arc::ptr_eq(asset, &word)));
+        let line = Arc::new(
+            crate::lyrics::parse(r#"<tt><body><p begin="1" end="3">updated</p></body></tt>"#)
+                .unwrap(),
+        );
+        s.native_lyrics = Some(line.clone());
+        r.observe(&s);
+        assert!(matches!(r.phase(), Phase::Ready(asset) if Arc::ptr_eq(asset, &line)));
+        s.native_lyrics = None;
+        r.observe(&s);
+        assert!(matches!(r.phase(), Phase::NoLyrics));
         r.clear();
-        assert_eq!(r.generation(), generation + 2);
         assert_eq!(r.track_key(), "");
-        assert!(r.restart().is_none());
+        assert!(matches!(r.phase(), Phase::NoPlayer));
     }
 }
