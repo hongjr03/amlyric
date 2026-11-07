@@ -20,6 +20,16 @@ public enum CoreFFI {
         public let bold: Bool
         public let hant: Bool
         public let right: Bool
+
+        public init(text: String, size: CGFloat, maxWidth: CGFloat,
+                    bold: Bool, hant: Bool, right: Bool) {
+            self.text = text
+            self.size = size
+            self.maxWidth = maxWidth
+            self.bold = bold
+            self.hant = hant
+            self.right = right
+        }
     }
 
     public struct Surface: Equatable, Sendable {
@@ -31,11 +41,28 @@ public enum CoreFFI {
         public let mesh: CGFloat
         public let voice: UInt32
         public let content: Content?
+
+        public init(id: String, rect: CGRect, opacity: CGFloat, role: Role,
+                    tint: [Float], mesh: CGFloat, voice: UInt32, content: Content?) {
+            self.id = id
+            self.rect = rect
+            self.opacity = opacity
+            self.role = role
+            self.tint = tint
+            self.mesh = mesh
+            self.voice = voice
+            self.content = content
+        }
     }
 
     public struct Scene: Equatable, Sendable {
         public var cover: CGRect
         public var surfaces: [Surface]
+
+        public init(cover: CGRect, surfaces: [Surface]) {
+            self.cover = cover
+            self.surfaces = surfaces
+        }
     }
 
     public struct Direction: Equatable, Sendable {

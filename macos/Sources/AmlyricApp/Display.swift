@@ -60,8 +60,8 @@ final class DisplayResolver {
     }
 
     func direction(for local: CGPoint) -> Direction {
-        Direction.at(CGPoint(x: local.x + Layout.COVER / 2,
-                             y: local.y + Layout.COVER / 2), area: area)
+        let centre = CGPoint(x: local.x + Layout.COVER / 2, y: local.y + Layout.COVER / 2)
+        return Direction(right: centre.x > area.midX, bottom: centre.y > area.midY)
     }
 
     func frame(for rect: CGRect) -> NSRect {

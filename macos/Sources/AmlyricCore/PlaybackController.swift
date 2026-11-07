@@ -170,7 +170,7 @@ public final class PlaybackController {
         lookupAttempts += 1
         lastLookup = Date()
         guard let (asset, kind) = cache.asset(for: track.descriptor, force: true),
-              let parsed = TTML.parse(asset.ttml)
+              let parsed = Lyrics(ttml: asset.ttml)
         else { return }
         lyrics = parsed
         match = kind

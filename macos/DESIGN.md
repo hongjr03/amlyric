@@ -1,5 +1,7 @@
 # 取舍：Windows 版的各种 trick 在 macOS 上怎么办
 
+> **2026-11 更新**：Swift 侧的 TTML、布局、时钟、色调、调色板和网格已删除，改为链接 `crates/ffi` 的共享 Rust 核心。下表记录的是设计判断；标为「共享」的行由两端同一份实现提供，只有窗口、文本渲染、AppleScript 和缓存读取仍在 Swift。
+
 Windows 版为了拿到**官方客户端手里的逐字歌词**，做了大量逆向。有些是必要的工程判断，有些是为了绕过 Windows 平台缺少公开接口而付出的代价。macOS 的脚本接口、窗口模型和缓存布局完全不同，所以这里不移植 hack，而是逐条判断：**哪些思想要留，哪些实现要换掉，哪些直接删掉**。
 
 ## 判断表
@@ -11,16 +13,16 @@ Windows 版为了拿到**官方客户端手里的逐字歌词**，做了大量�
 | UI Automation 找 `LyricsToggleButton`，把歌词开关切到开、等资产出现再切回（用户窗口可见时会闪一下） | **删** | 不自动改动客户端界面。只读客户端**自己已经抓取**的歌词资产；没有就只显示封面，状态栏说明原因，菜单里告诉用户如何在「音乐」里打开歌词。 |
 | 扫 `INetCache` 的 `syllable-lyrics[n].json` 文件名，核对 `playParams.catalogId`，按写入时间取最新 | **留思想，换实现** | 读 `~/Library/Caches/com.apple.Music/fsCachedData` 里的 JSON **正文**：`data[].id` / `playParams.catalogId` 精确匹配，必要时用歌名+艺人+专辑+时长四字段严格校验且要求唯一命中。不依赖文件名、不读 `Cache.db` 的私有 schema、不联网、不碰凭据。 |
 | `artwork.sqlite` + 资料库文件头 `hfma` + 图片 SHA-256 + 三个缓存根目录路由 | **删** | `data of artwork 1 of current track` 直接给 JPEG，系统 API 已经替我们做了身份绑定。 |
-| 封面四色流动网格（四个旋转各向异性高斯**加权平均** + 正弦 warp + 一张 1200×1000 共享场按 UV 取样） | **留（移植）** | `MeshRenderer` 用同一套公式生成一张共享纹理，每个气泡把自己那块 clip 出来，所以相邻气泡背景连续。不是「每个气泡画四个径向渐变」——那个写法会糊成一片刺眼的线性色带。 |
+| 封面四色流动网格（四个旋转各向异性高斯**加权平均** + 正弦 warp + 一张 1200×1000 共享场按 UV 取样） | **留（移植）** | `crates/core` 生成同一张 1200×1000 场；Swift 只负责上传纹理并把自己那块 clip 出来。 |
 | WASAPI 进程树回环 + 48 kHz 双声道 4096 点 Hann FFT 驱动网格背景 | **删频段项** | flow 由歌词活动驱动（Windows 版本来就有这个 fallback），公式里的 `bands` 项恒为 0。macOS 的公开进程音频 tap 需要录音授权，为纯装饰索要权限不划算；不采集、不保存任何音频。 |
 | WGPU DX12 + `DxgiFromVisual` DirectComposition 视觉，才能让预乘 alpha 正确合成淡出 | **删** | 原生 `NSWindow` + `NSView` 就是透明合成；淡出直接设 `NSWindow.alphaValue`，由 WindowServer 合成。 |
 | 覆盖整个工作区的透明 HWND + GDI 圆角 region 做"输入岛"，空白穿透 | **删，换成更彻底的做法** | **每个气泡就是一个独立小 `NSPanel`**。窗口本身就等于可见区域，气泡之间的空隙根本没有窗口覆盖，点击天然落到下层应用；不需要全屏画布、不需要 region、不需要全局鼠标监听、不需要切换 `ignoresMouseEvents`。 |
 | 非激活鼠标捕获、不抢前台焦点、整组拖动 | **留** | `.nonactivatingPanel` + `canBecomeKey = false`。但**不用**阻塞式 `nextEvent(... .eventTracking)` 拖循环：它会让 default 模式的 60fps Timer 停摆，窗口只在 mouseUp 时跳过去。改为标准 `mouseDragged`/`mouseUp` 覆写 + 逐事件直接平移窗口，Timer 挂到 `.common` 模式。 |
 | 窗口不占任务栏 | **改** | Windows 的「不占任务栏」在 macOS 上等价于 `.accessory` + `LSUIElement`，结果连 Dock 和 ⌘Tab 都找不到程序、也不好退出。默认改为 `.regular`（有 Dock 图标、⌘Q 可退），`--background` 才恢复无 Dock 模式；气泡窗口本身仍然不抢焦点。 |
 | 缓存位置 + 本地单调时钟插值、暂停/seek 重锚、连续 3 秒无进度即停止外推 | **留并改进** | 官方 `player position` 是活值而非陈旧缓存字段；另外把 Apple Event 往返**中点**作为采样时刻，减少事件延迟带来的偏差。停滞保护与重锚规则照搬。 |
-| TTML 模型：混合文本、词间空格、真实逐字时间、agents、翻译、伴唱独立生命周期、不虚报质量 | **留（移植）** | Swift 版用 `LyricPart` 列表 + UTF-16 进度替代 UTF-8 字节偏移；高亮用**逐字着色**（只改颜色，不改排版），因此不会出现重排或字形测量误差。 |
-| 气泡布局：64pt 封面锚点、29/18/14 字号、共同边对齐、上下生长、240 ms 停留 + 180 ms 淡出、reduced motion、seek 重建 | **留（移植）** | 纯 `LayoutEngine` 输出 `Scene`，`WindowPool` 按稳定 id 对账窗口。布局和窗口彻底解耦，可以脱离桌面跑检查。 |
-| 封面派生多声部固定色调（CIEDE2000 精确 max-min 搜索，近纯色封面用明度阶梯 + 网格尺度） | **留思想，简化实现** | OKLab + 贪心 max-min；仍然只在**真正共现**的声部之间求区分，仍然固定不随 A/B/A 变化，单声部仍保持原封面网格。用 80 行替代 500 行。 |
+| TTML 模型：混合文本、词间空格、真实逐字时间、agents、翻译、伴唱独立生命周期、不虚报质量 | **留（移植）** | 直接使用 `crates/core` 的 TTML 模型；FFI 把逐字进度换算成 UTF-16 单元，Swift 仍按字符着色（只改颜色，不改排版）。 |
+| 气泡布局：64pt 封面锚点、29/18/14 字号、共同边对齐、上下生长、240 ms 停留 + 180 ms 淡出、reduced motion、seek 重建 | **留（移植）** | `crates/core::layout` 输出 `Scene`；`WindowPool` 按稳定 id 对账窗口。布局和窗口彻底解耦，可以脱离桌面跑检查。 |
+| 封面派生多声部固定色调（CIEDE2000 精确 max-min 搜索，近纯色封面用明度阶梯 + 网格尺度） | **留思想，简化实现** | 直接使用 `crates/core` 的 CIEDE2000 max-min 实现；两端读同一份 64×64 封面像素，因此同一首歌得到同一组色。 |
 | 内嵌 IBM Plex Sans / SC / TC，并给 CJK 加 `y_offset_factor = 0.495` 基线 hack | **删** | 系统字体 + CoreText 原生 CJK 回退与基线对齐；不强制 `lineHeight = 1.4×字号`（固定行框会把空白塞在字形下方，实测墨迹中心偏 4.2pt），改用自然行高 + 适度行距。 |
 | 按 `galley.rect ∪ mesh_bounds`（**字形墨迹**边界）居中文字 | **留（等价实现）** | `TextRenderer` 用 AppKit 自然排版 + 墨迹对齐的居中；离屏像素断言保证墨迹中心落在气泡中心 ±2pt。 |
 | 不登录、不联网、不读凭据、不注入、不写目标内存、不保存歌词正文 | **留** | 全部只读；不发起网络请求；不解析 token / cookie；歌词 TTML 只在内存里，诊断只输出结构计数。 |
@@ -52,10 +54,11 @@ macOS 上并没有公开的逐字歌词接口：
 ## 结构
 
 ```
-Sources/AmlyricCore/     平台无关：TTML、时钟、缓存、身份、布局、色调、文本、配置
-Sources/AmlyricApp/      AppKit：窗口池、绘制、拖动、状态栏、CLI
-Sources/AmlyricChecks/   一组不依赖 XCTest 的断言，供 selftest 与 swift test 共用
-Tests/AmlyricCoreTests/  标准 XCTest 包装（需要完整 Xcode）
+crates/core + crates/ffi  模型、TTML、时钟、几何、调色板、色调、网格（Rust，两端共用）
+Sources/AmlyricCore/      共享核心的 Swift 封装（CoreFFI）+ 平台侧：缓存、身份、配置、文本渲染、封面解码
+Sources/AmlyricApp/       AppKit：窗口池、绘制、拖动、状态栏、CLI
+Sources/AmlyricChecks/    macOS 边界断言（缓存、cnID、AppKit 渲染、FFI 集成）
+Tests/AmlyricCoreTests/   标准 XCTest 包装（需要完整 Xcode）
 ```
 
 `AmlyricCore` 不依赖窗口；`LayoutEngine` 输出纯 `Scene`；`WindowPool` 把 `Scene` 对账成窗口。这样布局、时钟、解析、缓存都能在无桌面的环境下验证。

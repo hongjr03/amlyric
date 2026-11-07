@@ -1,67 +1,5 @@
-import Foundation
 import AppKit
 import CoreGraphics
-
-public enum Role: Equatable, Sendable {
-    case lead
-    case backing
-    case translation
-    case status
-}
-
-/// Everything a bubble needs to lay out and draw its text. Metrics never depend
-/// on `sungUnits`: only colours change between frames, so a line cannot reflow
-/// while it is being sung.
-public struct TextContent: Equatable, Sendable {
-    public let string: String
-    public let size: CGFloat
-    public let bold: Bool
-    public let role: Role
-    public let sungUnits: Double
-    public let right: Bool
-
-    public init(string: String, size: CGFloat, bold: Bool, role: Role,
-                sungUnits: Double = 0, right: Bool) {
-        self.string = string
-        self.size = size
-        self.bold = bold
-        self.role = role
-        self.sungUnits = sungUnits
-        self.right = right
-    }
-}
-
-public protocol TextMeasuring {
-    func measure(_ content: TextContent, width: CGFloat) -> CGSize
-}
-
-/// Real measurement through AppKit/CoreText. System fonts handle Latin/CJK
-/// fallback and baseline alignment natively — no embedded font files and no
-/// hand-tuned CJK baseline offset.
-public struct AppKitTextMeasurer: TextMeasuring {
-    public init() {}
-
-    public func measure(_ content: TextContent, width: CGFloat) -> CGSize {
-        let attributed = TextStyle.attributes(content, with: TextStyle.plain(content: content))
-        let rect = attributed.boundingRect(
-            with: NSSize(width: max(width, 1), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: ceil(rect.width), height: ceil(rect.height))
-    }
-}
-
-/// Deterministic stand-in for layout tests.
-public struct FixedTextMeasurer: TextMeasuring {
-    public let glyphWidth: CGFloat
-    public init(glyphWidth: CGFloat = 12) { self.glyphWidth = glyphWidth }
-
-    public func measure(_ content: TextContent, width: CGFloat) -> CGSize {
-        let characters = CGFloat((content.string as NSString).length)
-        let rows = max(1, (characters * glyphWidth / max(width, 1)).rounded(.up))
-        return CGSize(width: min(characters * glyphWidth, width),
-                      height: rows * content.size * 1.4)
-    }
-}
 
 public enum TextStyle {
     public static func font(_ content: TextContent) -> NSFont {
@@ -75,8 +13,6 @@ public enum TextStyle {
         // Do NOT force minimum/maximumLineHeight. A fixed line box pads the
         // space *below* the glyphs, so centring by the box pushes the visible
         // baseline several points off-centre (measured: +4.2pt at 29pt).
-        // Natural font metrics plus modest spacing keep multi-line lyrics
-        // readable and let CoreText align Latin/CJK baselines itself.
         style.lineSpacing = content.size * 0.18
         return style
     }

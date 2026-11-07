@@ -4,12 +4,10 @@ import AmlyricCore
 
 /// One small borderless panel per bubble.
 ///
-/// This is the macOS replacement for the Windows "full-screen transparent
-/// canvas + GDI rounded input regions" hack: the windows *are* the visible
-/// surfaces, so every gap between them is genuinely uncovered desktop and
-/// clicks pass through without a hit-test region, a global mouse monitor or
-/// `ignoresMouseEvents` toggling. Fades are `NSWindow.alphaValue` — the window
-/// server composites them, no premultiplied-alpha swapchain trick needed.
+/// The windows *are* the visible surfaces, so every gap between them is
+/// genuinely uncovered desktop and clicks pass through without a hit-test
+/// region, a global mouse monitor or `ignoresMouseEvents` toggling. Fades are
+/// `NSWindow.alphaValue` — the window server composites them.
 final class BubbleWindow: NSPanel {
     let bubbleView = BubbleView()
 
@@ -32,24 +30,23 @@ final class BubbleWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func apply(surface: Surface, frame: NSRect, palette: [RGB],
-               mesh: CGImage?, field: CGRect, coverImage: NSImage?, isCover: Bool) {
+    func apply(surface: Surface, frame: NSRect, mesh: CGImage?,
+               field: CGRect, coverImage: NSImage?, isCover: Bool) {
         if frame != self.frame { setFrame(frame, display: false) }
         alphaValue = min(max(surface.opacity, 0), 1)
         ignoresMouseEvents = surface.opacity <= 0.01
-        bubbleView.render(surface: surface, palette: palette, mesh: mesh,
-                          field: field, coverImage: coverImage, isCover: isCover)
+        bubbleView.render(surface: surface, mesh: mesh, field: field,
+                          coverImage: coverImage, isCover: isCover)
         if !isVisible { orderFrontRegardless() }
     }
 }
 
 /// Rounded, cover-coloured surface. Drawing is plain CoreGraphics in a flipped
-/// view, so top-left coordinates match the layout engine exactly.
+/// view, so top-left coordinates match the shared layout exactly.
 final class BubbleView: NSView {
     override var isFlipped: Bool { true }
 
     private var surface: Surface?
-    private var palette: [RGB] = Palette.neutral
     private var mesh: CGImage?
     private var field: CGRect = .zero
     private var coverImage: NSImage?
@@ -62,10 +59,9 @@ final class BubbleView: NSView {
     private var dragging = false
     private var lastMouseLocation: NSPoint = .zero
 
-    func render(surface: Surface, palette: [RGB], mesh: CGImage?,
-                field: CGRect, coverImage: NSImage?, isCover: Bool) {
+    func render(surface: Surface, mesh: CGImage?, field: CGRect,
+                coverImage: NSImage?, isCover: Bool) {
         self.surface = surface
-        self.palette = palette
         self.mesh = mesh
         self.field = field
         self.coverImage = coverImage
@@ -98,16 +94,12 @@ final class BubbleView: NSView {
             }
         } else {
             if let mesh {
-                MeshRenderer.draw(mesh, surface: surface, field: field,
+                MeshRenderer.draw(mesh, rect: surface.rect, mesh: surface.mesh,
+                                  role: surface.role, tint: surface.tint, field: field,
                                   bounds: bounds, context: context)
             } else {
-                // Fallback if the texture could not be built: flat dark cover tone.
-                let average = RGB(
-                    palette.reduce(0) { $0 + $1.r } / CGFloat(palette.count),
-                    palette.reduce(0) { $0 + $1.g } / CGFloat(palette.count),
-                    palette.reduce(0) { $0 + $1.b } / CGFloat(palette.count))
-                context.setFillColor(NSColor(calibratedRed: average.r, green: average.g,
-                                             blue: average.b, alpha: 1).cgColor)
+                // Fallback if the texture could not be built: flat dark tone.
+                context.setFillColor(RGB.neutral.cgColor)
                 context.fill(bounds)
             }
 

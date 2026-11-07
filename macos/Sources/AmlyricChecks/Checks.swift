@@ -47,33 +47,15 @@ public enum Checks {
         }
     }
 
+    /// The shared core owns TTML, timing, geometry, tones and mesh; those are
+    /// Rust tests now. What remains here is the macOS-only boundary: cache
+    /// matching, cnID, AppKit rendering and the FFI plan integration.
     private static var cases: [(name: String, run: () throws -> Void)] { [
-        ("TTML duet / agents / overlapping parts", ttmlDuet),
-        ("TTML background independent lifetimes", ttmlBackground),
-        ("TTML untimed background container", ttmlUntimedBackground),
-        ("TTML background-only paragraph", ttmlBackgroundOnly),
-        ("TTML preserve and trimmed ranges", ttmlPreserve),
-        ("TTML mixed text, nested spans, entities", ttmlMixed),
-        ("TTML word gaps do not fill", ttmlGaps),
-        ("TTML empty elements", ttmlEmpty),
-        ("TTML rejects malformed documents", ttmlMalformed),
-        ("TTML line timing is not word timing", ttmlLineQuality),
-        ("TTML backing keeps its own agent", ttmlBackingAgent),
-        ("TTML translations and namespaces", ttmlTranslations),
-        ("TTML time formats", ttmlTimes),
-        ("TTML real word-timed document shape", ttmlRealShape),
         ("Client cache shapes and exact identity", cacheShapes),
         ("Client cache strict metadata fallback", cacheMetadata),
         ("Client cache equivalent id falls back to verified metadata", cacheEquivalentID),
         ("Client cache rejects ambiguity and junk", cacheAmbiguity),
         ("MP4 cnID identity", mp4Identifier),
-        ("Playback clock interpolation and stall guard", clockBasics),
-        ("Playback clock pause and seek", clockPauseSeek),
-        ("Layout baseline in all four directions", layoutBaselines),
-        ("Layout hold/fade/reflow", layoutHoldFade),
-        ("Layout seek never replays expired bubbles", layoutSeek),
-        ("Layout wrapping keeps cover fixed", layoutWrapping),
-        ("Voice tones separate co-singing agents", voiceTones),
         ("Config load/save", configRoundTrip),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
         ("AppKit text measurement and per-character highlight", textRendering),
@@ -82,158 +64,9 @@ public enum Checks {
         ("Lyric text is vertically centred", textCentering),
         ("Mesh is dark, textured and shares one field", meshProperties),
         ("Shared mesh is upright in a flipped view", meshOrientation),
+        ("Shared plan anchors and fades in all four directions", sharedLayout),
         ("Shared Rust core round trip", CoreFFICheck.run),
     ] }
-
-    // MARK: - TTML
-
-    private static func wrap(_ body: String) -> String {
-        """
-        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en"><body>\(body)</body></tt>
-        """
-    }
-
-    private static func ttmlDuet() throws {
-        let xml = """
-        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><div ttm:agent="a"><p begin="1" end="5">first</p></div><p begin="3" end="6" ttm:agent="b">second</p><p begin="7" end="9" ttm:agent="a b">together</p></body></tt>
-        """
-        let lyrics = try need(TTML.parse(xml), "parse duet")
-        try expect(lyrics.activeLines(at: 500).isEmpty, "instrumental gap has no history")
-        try equal(lyrics.activeLines(at: 3500).count, 2, "two voices at 3.5s")
-        try equal(lyrics.activeLines(at: 5500).count, 1, "only b at 5.5s")
-        try equal(lyrics.activeLines(at: 5500)[0].line.agents, ["b"], "b is singing")
-        try equal(lyrics.activeLines(at: 7500)[0].line.agents, ["a", "b"], "joint line")
-        try equal(lyrics.agents, ["a", "b"], "declared agent order")
-    }
-
-    private static func ttmlBackground() throws {
-        let xml = """
-        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="1" end="3" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b" begin="2" end="5"><span begin="2" end="5">echo</span></span></p><p begin="3" end="6" ttm:agent="a">next</p><p begin="4" end="5" ttm:role="x-bg" ttm:agent="b">harmony</p></body></tt>
-        """
-        let lyrics = try need(TTML.parse(xml), "parse background")
-        try equal(lyrics.lines[0].text, "lead", "lead text excludes backing")
-        let active = lyrics.activeLines(at: 4500)
-        try equal(active.count, 3, "three active parts")
-        try equal(active.filter(\.background).count, 2, "two backing parts")
-        try expect(active.contains { $0.background && $0.line.text == "echo" && $0.line.agents == ["b"] },
-                   "echo keeps agent b")
-        try equal(lyrics.activeLines(at: 5500).count, 1, "backing can outlive parent")
-    }
-
-    private static func ttmlUntimedBackground() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="6">lead<span ttm:role="x-bg"><span begin="3" end="4">echo</span></span></p>"#)),
-            "parse untimed background")
-        try equal(lyrics.activeLines(at: 2000).count, 1, "lead only")
-        try equal(lyrics.activeLines(at: 3500).count, 2, "lead + echo")
-        try equal(lyrics.activeLines(at: 4500).count, 1, "echo ended")
-    }
-
-    private static func ttmlBackgroundOnly() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="5"><span ttm:role="x-bg"><span begin="2" end="4">echo</span></span></p>"#)),
-            "parse background-only")
-        try equal(lyrics.quality, .word, "word quality from backing span")
-        try expect(lyrics.activeLines(at: 1500).isEmpty, "no voice before 2s")
-        try equal(lyrics.activeLines(at: 2500)[0].line.text, "echo", "echo text")
-        try expect(lyrics.activeLines(at: 2500)[0].background, "echo is a backing voice")
-    }
-
-    private static func ttmlPreserve() throws {
-        let preserved = try need(TTML.parse(
-            #"<tt xml:space="preserve"><body><p begin="1" end="3">  <span begin="1" end="2">你</span>  </p></body></tt>"#),
-            "parse preserve")
-        try equal(preserved.lines[0].text, "  你  ", "preserve keeps spaces")
-        try equal(preserved.lines[0].parts.first?.text, "  ", "leading spaces are a part")
-
-        let trimmed = try need(TTML.parse(wrap(
-            #"<p begin="1" end="3">  <span begin="1" end="2">你</span>  </p>"#)), "parse trimmed")
-        try equal(trimmed.lines[0].text, "你", "trimmed text")
-        try equal(trimmed.lines[0].parts.first?.text, "你", "trimmed timed part")
-        try close(trimmed.lines[0].sungUnits(at: 1500), 0.5, "half of one UTF-16 unit")
-    }
-
-    private static func ttmlMixed() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="5">Say <span begin="2" end="3">hel<b>lo</b></span> &amp; <span begin="3" end="4">你&#x597D;</span>!</p>"#)),
-            "parse mixed")
-        let line = lyrics.lines[0]
-        try equal(line.text, "Say hello & 你好!", "mixed text and entities")
-        try equal(line.parts.filter(\.timed).count, 2, "two timed spans")
-        try equal(line.parts.filter(\.timed)[1].text, "你好", "timed span text")
-        try close(line.sungUnits(at: 2500), 6.5, "halfway through second word")
-        try close(line.sungUnits(at: 1500), 0, "before first span")
-    }
-
-    private static func ttmlGaps() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="5"><span begin="1" end="2">Hello</span> <span begin="3" end="4">world</span></p>"#)),
-            "parse gaps")
-        let line = lyrics.lines[0]
-        try equal(line.text, "Hello world", "inter-word space survives")
-        try equal(lyrics.quality, .word, "word quality")
-        try close(line.sungUnits(at: 2500), 5, "gap is not filled")
-        try close(line.sungUnits(at: 3500), 8.5, "half of world")
-    }
-
-    private static func ttmlEmpty() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="5"><span begin="1" end="2"/>plain<br/>text</p>"#)), "parse empty")
-        try equal(lyrics.lines[0].text, "plain\ntext", "br becomes a newline")
-        try expect(!lyrics.lines[0].hasWordTiming, "empty spans do not create timing")
-    }
-
-    private static func ttmlMalformed() throws {
-        try expect(TTML.parse("<tt><body>") == nil, "truncated")
-        try expect(TTML.parse(#"<tt><body><p begin="1" end="3">text</body></tt>"#) == nil, "mismatched")
-        try expect(TTML.parse("<tt/><tt/>") == nil, "two roots")
-        try expect(TTML.parse(wrap(#"<p begin="oops" end="5">text</p>"#)) == nil, "broken time")
-    }
-
-    private static func ttmlLineQuality() throws {
-        let lyrics = try need(TTML.parse(wrap(#"<p begin="1" end="3">hello</p>"#)), "parse line")
-        try equal(lyrics.quality, .line, "line timing is not word timing")
-        try close(lyrics.lines[0].sungUnits(at: 1500), 5, "whole line lit")
-        try expect(lyrics.activeLines(at: 500).isEmpty, "not active before begin")
-    }
-
-    private static func ttmlBackingAgent() throws {
-        let lyrics = try need(TTML.parse(wrap(
-            #"<p begin="1" end="6" ttm:agent="a">lead<span ttm:role="x-bg" ttm:agent="b"><span begin="2" end="4">echo</span></span></p>"#)),
-            "parse backing agent")
-        try equal(lyrics.lines[0].agents, ["a"], "lead agent")
-        try equal(lyrics.lines[0].background[0].agents, ["b"], "backing agent")
-    }
-
-    private static func ttmlTranslations() throws {
-        let xml = #"<t:tt xmlns:t="http://www.w3.org/ns/ttml" xml:lang="en"><head><translation xml:lang="zh-Hans"><text for="L1">你<b>好</b></text></translation></head><t:body><t:p begin="1" end="2" itunes:key="L1">hello</t:p></t:body></t:tt>"#
-        let lyrics = try need(TTML.parse(xml), "parse translation")
-        try equal(lyrics.lines[0].translation, "你好", "translation attached by key")
-        try equal(lyrics.lang, "en+zh-Hans", "translation language recorded")
-    }
-
-    private static func ttmlTimes() throws {
-        try equal(TTML.parseTime("1:19.1234"), 79123, "mm:ss.ms")
-        try equal(TTML.parseTime("1:02:03.4"), 3_723_400, "h:mm:ss.ms")
-        try equal(TTML.parseTime("2.5s"), 2500, "seconds suffix")
-        try equal(TTML.parseTime("125ms"), 125, "milliseconds suffix")
-        for bad in ["-1", "NaN", "1.xyz", "1:60", "-1:99", "99999999999999999999"] {
-            try expect(TTML.parseTime(bad) == nil, "reject \(bad)")
-        }
-    }
-
-    private static func ttmlRealShape() throws {
-        let xml = """
-        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="zh-Hans"><head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head><body><div begin="1:00.000" end="1:08.000" itunes:songPart="Verse"><p begin="1:00.000" end="1:05.000" itunes:key="L1" ttm:agent="v1"><span begin="1:00.000" end="1:00.500">只要</span><span begin="1:00.500" end="1:01.000">你说</span> <span begin="1:02.000" end="1:03.000">我就可以</span></p></div></body></tt>
-        """
-        let lyrics = try need(TTML.parse(xml), "parse real-shaped TTML")
-        try equal(lyrics.quality, .word, "word quality")
-        try equal(lyrics.agents, ["v1"], "agent metadata")
-        try equal(lyrics.lines[0].beginMs, 60_000, "mm:ss.mmm paragraph begin")
-        try equal(lyrics.lines[0].parts.filter(\.timed).count, 3, "three timed spans")
-        try equal(lyrics.activeLines(at: 60_250).count, 1, "active inside line")
-        try expect(lyrics.activeLines(at: 59_000).isEmpty, "inactive before line")
-    }
 
     // MARK: - Client cache
 
@@ -269,7 +102,7 @@ public enum Checks {
         try equal(hit.0.catalogID, "1601637543", "exact catalog id")
         try equal(hit.1, .catalogID, "match kind")
         try expect(hit.0.ttml.contains("hello"), "TTML body")
-        try expect(TTML.parse(hit.0.ttml) != nil, "TTML parses")
+        try expect(CoreFFI.Lyrics(ttml: hit.0.ttml) != nil, "TTML parses in the shared core")
     }
 
     private static func cacheMetadata() throws {
@@ -340,167 +173,7 @@ public enum Checks {
         try expect(TrackIdentifier.catalogID(in: atom("ftyp", Data())) == nil, "no atom -> no id")
     }
 
-    // MARK: - Clock
-
-    private static func clockBasics() throws {
-        var clock = PlaybackClock()
-        let t = 1000.0
-        func sample(_ ms: Int, _ playing: Bool = true) -> (Int, Bool, TimeInterval, String, TimeInterval) {
-            (ms, playing, t, "k", t)
-        }
-        clock.observe(rawMs: 1000, playing: true, sampledAt: t, trackKey: "k", now: t)
-        for i in 1...5 {
-            let now = t + Double(i) * 0.5
-            clock.observe(rawMs: 1000, playing: true, sampledAt: now, trackKey: "k", now: now)
-        }
-        try equal(clock.tick(t + 2.5), 3500, "repeated values do not pull the clock back")
-        _ = sample
-
-        var stalled = PlaybackClock()
-        stalled.observe(rawMs: 1000, playing: true, sampledAt: t, trackKey: "k", now: t)
-        stalled.observe(rawMs: 1000, playing: true, sampledAt: t + 30, trackKey: "k", now: t + 30)
-        try equal(stalled.tick(t + 30), 4000, "3s stall guard")
-        try equal(stalled.tick(t + 60), 4000, "no infinite extrapolation")
-    }
-
-    private static func clockPauseSeek() throws {
-        let t = 1000.0
-        var clock = PlaybackClock()
-        clock.observe(rawMs: 1000, playing: true, sampledAt: t, trackKey: "k", now: t)
-        clock.observe(rawMs: 1700, playing: false, sampledAt: t + 1, trackKey: "k", now: t + 1)
-        try equal(clock.tick(t + 21), 1700, "pause re-anchors and freezes")
-        clock.observe(rawMs: 5000, playing: true, sampledAt: t + 1, trackKey: "k", now: t + 1)
-        try equal(clock.tick(t + 1), 5000, "backward seek")
-        clock.observe(rawMs: 25_000, playing: true, sampledAt: t + 1, trackKey: "k", now: t + 1)
-        try equal(clock.tick(t + 1), 25_000, "forward seek")
-    }
-
-    // MARK: - Layout
-
-    private static func fixture() throws -> Lyrics {
-        let xml = """
-        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="7">主唱<span ttm:role="x-bg" begin="2" end="9">伴唱</span></p><p begin="3" end="6" ttm:agent="b">另一主唱</p><p begin="11" end="14">沿着没有名字的街道把远处的灯光带回身旁</p></body></tt>
-        """
-        return try need(TTML.parse(xml), "layout fixture")
-    }
-
-    private static func placement(_ right: Bool, _ bottom: Bool) -> Placement {
-        Placement(anchor: CGPoint(x: right ? 850 : 40, y: bottom ? 700 : 150),
-                  direction: Direction(right: right, bottom: bottom))
-    }
-
-    private static func layoutBaselines() throws {
-        let lyrics = try fixture()
-        let measurer = FixedTextMeasurer(glyphWidth: 12)
-        for right in [false, true] {
-            for bottom in [false, true] {
-                let engine = LayoutEngine()
-                engine.configure(width: 400, right: right, measurer: measurer)
-                engine.setDocument(lyrics, tones: .plain)
-                let scene = engine.update(ms: 1000, now: 0, placement: placement(right, bottom), reduced: true)
-                let lead = try need(scene.surfaces.first, "lead surface")
-                try equal(lead.role, .lead, "lead role")
-                try equal(lead.rect.height, Layout.COVER, "single-line lead matches cover height")
-                try close(lead.rect.minY, scene.cover.minY, "lead top aligned to cover top", epsilon: 0.01)
-                try close(lead.rect.maxY, scene.cover.maxY, "lead bottom aligned to cover bottom", epsilon: 0.01)
-                if let translation = scene.surfaces.dropFirst().first {
-                    if bottom {
-                        try close(translation.rect.minY - lead.rect.maxY, Layout.RELATED_GAP,
-                                  "translation below original", epsilon: 0.01)
-                    } else {
-                        try close(lead.rect.minY - translation.rect.maxY, Layout.RELATED_GAP,
-                                  "translation above original", epsilon: 0.01)
-                    }
-                    let a = right ? lead.rect.maxX : lead.rect.minX
-                    let b = right ? translation.rect.maxX : translation.rect.minX
-                    try close(a, b, "common side", epsilon: 0.01)
-                }
-                let later = engine.update(ms: 4000, now: 0.03,
-                                          placement: placement(right, bottom), reduced: true)
-                try equal(later.surfaces.filter { $0.role == .lead }.count, 2, "two leads")
-                let edge = right ? later.surfaces[0].rect.maxX : later.surfaces[0].rect.minX
-                for surface in later.surfaces {
-                    let value = right ? surface.rect.maxX : surface.rect.minX
-                    try close(value, edge, "all bubbles share one side", epsilon: 0.01)
-                }
-                for (index, a) in later.surfaces.enumerated() {
-                    for b in later.surfaces.dropFirst(index + 1) {
-                        try expect(!a.rect.intersects(b.rect), "surfaces do not overlap")
-                    }
-                }
-            }
-        }
-    }
-
-    private static func layoutHoldFade() throws {
-        let lyrics = try fixture()
-        let engine = LayoutEngine()
-        engine.configure(width: 400, right: false, measurer: FixedTextMeasurer())
-        engine.setDocument(lyrics, tones: .plain)
-        let place = placement(false, true)
-        _ = engine.update(ms: 5990, now: 0, placement: place, reduced: false)
-        // First end frame arrives 100ms late and consumes that part of the hold.
-        var scene = engine.update(ms: 6100, now: 0.11, placement: place, reduced: false)
-        try equal(scene.surfaces.filter { $0.opacity == 1 }.count >= 1, true, "hold is fully opaque")
-        scene = engine.update(ms: 6330, now: 0.34, placement: place, reduced: false)
-        try expect(scene.surfaces.contains { $0.opacity > 0 && $0.opacity < 1 }, "fade in progress")
-        scene = engine.update(ms: 6330, now: 0.44, placement: place, reduced: false)
-        try expect(!scene.surfaces.contains { $0.opacity < 0.99 }, "retired slot released")
-
-        let reducedEngine = LayoutEngine()
-        reducedEngine.configure(width: 400, right: false, measurer: FixedTextMeasurer())
-        reducedEngine.setDocument(lyrics, tones: .plain)
-        _ = reducedEngine.update(ms: 5990, now: 0, placement: place, reduced: true)
-        _ = reducedEngine.update(ms: 6100, now: 0.11, placement: place, reduced: true)
-        let reducedScene = reducedEngine.update(ms: 6240, now: 0.25, placement: place, reduced: true)
-        try expect(!reducedScene.surfaces.contains { $0.opacity < 0.99 },
-                   "reduced motion removes immediately after hold")
-    }
-
-    private static func layoutSeek() throws {
-        let lyrics = try fixture()
-        let engine = LayoutEngine()
-        engine.configure(width: 400, right: false, measurer: FixedTextMeasurer())
-        engine.setDocument(lyrics, tones: .plain)
-        let place = placement(false, true)
-        _ = engine.update(ms: 4000, now: 0, placement: place, reduced: false)
-        let gap = engine.update(ms: 10_000, now: 0.016, placement: place, reduced: false)
-        try expect(gap.surfaces.isEmpty, "instrumental gap has no bubbles")
-        let back = engine.update(ms: 1000, now: 0.032, placement: place, reduced: false)
-        try expect(!back.surfaces.isEmpty, "seek back rebuilds active vocals")
-        try expect(back.surfaces.allSatisfy { $0.opacity == 1 }, "no replayed fade")
-    }
-
-    private static func layoutWrapping() throws {
-        let lyrics = try fixture()
-        let engine = LayoutEngine()
-        // Narrow width forces the long line to wrap.
-        engine.configure(width: 260, right: false, measurer: FixedTextMeasurer(glyphWidth: 24))
-        engine.setDocument(lyrics, tones: .plain)
-        let scene = engine.update(ms: 12_000, now: 0, placement: placement(false, true), reduced: true)
-        let lead = try need(scene.surfaces.first, "wrapped lead")
-        try expect(lead.rect.height > Layout.COVER, "wrapped bubble is taller than cover")
-        try equal(scene.cover.size.width, Layout.COVER, "cover stays 64x64")
-        try equal(scene.cover.size.height, Layout.COVER, "cover stays 64x64")
-        try close(lead.rect.maxY, scene.cover.maxY, "bottom baseline stays fixed", epsilon: 0.01)
-    }
-
-    // MARK: - Voices and config
-
-    private static func voiceTones() throws {
-        let xml = """
-        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="a"/><ttm:agent xml:id="b"/></metadata></head><body><p begin="0" end="8" ttm:agent="a">lead</p><p begin="2" end="8" ttm:agent="b">second</p></body></tt>
-        """
-        let lyrics = try need(TTML.parse(xml), "voice fixture")
-        let tones = Voices.build(palette: [RGB(0.6, 0.2, 0.1), RGB(0.1, 0.3, 0.5),
-                                           RGB(0.5, 0.4, 0.1), RGB(0.1, 0.5, 0.3)], lyrics: lyrics)
-        let a = tones.tone(["a"]).0
-        let b = tones.tone(["b"]).0
-        try expect(a != b, "co-singing agents must not share a tone")
-        let single = try need(TTML.parse(wrap(#"<p begin="1" end="3">solo</p>"#)), "single fixture")
-        try expect(Voices.build(palette: Palette.neutral, lyrics: single).tone(["x"]).0 == .white,
-                   "one voice keeps the plain cover mesh")
-    }
+    // MARK: - Config
 
     private static func configRoundTrip() throws {
         // Use an isolated file: a self-test must never touch the user's config.
@@ -515,6 +188,8 @@ public enum Checks {
         try equal(loaded.anchor, [123, 456], "anchor persists")
         try equal(loaded.bubbleWidth, 333, "width persists")
     }
+
+    // MARK: - Text
 
     private static func textRendering() throws {
         let content = TextContent(string: "测试 ABC 歌词", size: 29, bold: true,
@@ -589,11 +264,28 @@ public enum Checks {
     }
 
     private static func paletteOrientation() throws {
-        let (_, colours) = Palette.cover(from: try twoColourPNG())
+        // Red above blue; the decoder and the shared palette must agree.
+        var rgba = [UInt8](repeating: 255, count: 64 * 64 * 4)
+        for y in 0..<64 {
+            for x in 0..<64 {
+                let offset = (y * 64 + x) * 4
+                let top = y < 32
+                rgba[offset] = top ? 255 : 0
+                rgba[offset + 1] = 0
+                rgba[offset + 2] = top ? 0 : 255
+                rgba[offset + 3] = 255
+            }
+        }
+        let cover = try need(CoreFFI.Cover(rgba: rgba), "cover")
+        let colours = cover.palette.map { RGB($0) }
         try expect(colours[0].r > colours[0].b, "upper-left quadrant keeps the warm half")
         try expect(colours[1].r > colours[1].b, "upper-right quadrant keeps the warm half")
         try expect(colours[2].b > colours[2].r, "lower-left quadrant keeps the cool half")
         try expect(colours[3].b > colours[3].r, "lower-right quadrant keeps the cool half")
+        // A 64x64 PNG round trip must produce the same orientation.
+        let decoded = CoverImage.decode(try twoColourPNG())
+        try expect(decoded.palette[0].r > decoded.palette[0].b, "decoded upper half is warm")
+        try expect(decoded.palette[2].b > decoded.palette[2].r, "decoded lower half is cool")
     }
 
     // MARK: - Offscreen pixel checks for the bubble surface
@@ -638,6 +330,8 @@ public enum Checks {
                    "glyph ink centre \(centre) must sit at the bubble centre 32")
     }
 
+    // MARK: - Shared mesh
+
     private static func meshProperties() throws {
         let cover = CGRect(x: 100, y: 200, width: 64, height: 64)
         let field = MeshRenderer.fieldRect(cover: cover)
@@ -646,9 +340,16 @@ public enum Checks {
         try close(field.midX, cover.minX, "field centred on the cover anchor x", epsilon: 0.01)
         try close(field.midY, cover.minY, "field centred on the cover anchor y", epsilon: 0.01)
 
-        guard let image = MeshRenderer.image(palette: Palette.neutral, flow: Flow()) else {
-            throw Failure(message: "mesh image not generated")
+        let background = try need(CoreFFI.Background(), "background")
+        var now = nowSeconds()
+        for _ in 0..<40 {
+            now += 0.05
+            background.advance(now: now, palette: RGB.neutralPalette.map(\.floats),
+                               level: 0.45, bands: nil, playing: true)
         }
+        let data = try need(background.mesh(width: 64, height: 24), "mesh bytes")
+        try equal(data.count, 64 * 24 * 4, "mesh dimensions")
+        let image = try need(MeshRenderer.image(data, width: 64, height: 24), "mesh image")
         let rep = NSBitmapImageRep(cgImage: image)
         var low: CGFloat = 1, high: CGFloat = 0
         for y in 0..<rep.pixelsHigh {
@@ -686,23 +387,20 @@ public enum Checks {
     private final class MeshProbeView: NSView {
         override var isFlipped: Bool { true }
         var image: CGImage?
-        var surface: Surface?
+        var rect: CGRect = .zero
         var field: CGRect = .zero
         override func draw(_ rect: NSRect) {
-            guard let ctx = NSGraphicsContext.current?.cgContext,
-                  let image, let surface else { return }
-            MeshRenderer.draw(image, surface: surface, field: field,
-                              bounds: bounds, context: ctx)
+            guard let ctx = NSGraphicsContext.current?.cgContext, let image else { return }
+            MeshRenderer.draw(image, rect: self.rect, mesh: 1, role: .lead,
+                              tint: .white, field: field, bounds: bounds, context: ctx)
         }
     }
 
     private static func meshOrientation() throws {
-        let rect = CGRect(x: 10, y: 20, width: 400, height: 64)
-        let surface = Surface(id: "probe", rect: rect, opacity: 1, role: .lead,
-                              tint: .white, mesh: 1)
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 64)
         let view = MeshProbeView(frame: NSRect(x: 0, y: 0, width: rect.width, height: rect.height))
         view.image = try twoColourCGImage()
-        view.surface = surface
+        view.rect = rect
         view.field = rect // the field coincides exactly with this bubble
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw Failure(message: "no offscreen bitmap")
@@ -717,6 +415,56 @@ public enum Checks {
         let bottomIsRed = try isRed(w / 2, h * 5 / 6)
         try expect(topIsRed, "mesh top row must stay on top")
         try expect(!bottomIsRed, "mesh bottom row must stay at bottom")
+    }
+
+    // MARK: - Shared plan through the FFI
+
+    private static func sharedLayout() throws {
+        let xml = #"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="7">主唱<span ttm:role="x-bg" begin="2" end="9">伴唱</span></p></body></tt>"#
+        let lyrics = try need(CoreFFI.Lyrics(ttml: xml), "parse")
+        let measurer = FixedTextMeasurer()
+        for right in [false, true] {
+            for bottom in [false, true] {
+                let plan = try need(CoreFFI.Plan(lyrics: lyrics, width: 400,
+                                                 right: right, cover: nil), "plan")
+                let placement = Placement(
+                    anchor: CGPoint(x: right ? 800 : 40, y: bottom ? 600 : 100),
+                    direction: Direction(right: right, bottom: bottom))
+                let scene = plan.update(ms: 500, now: 1000, placement: placement,
+                                        reduced: true, measurer: measurer)
+                try equal(scene.cover.width, Layout.COVER, "cover width")
+                let lead = try need(scene.surfaces.first { $0.role == .lead }, "lead")
+                if bottom {
+                    try close(lead.rect.minY, scene.cover.minY, "top edge meets the cover")
+                } else {
+                    try close(lead.rect.maxY, scene.cover.maxY, "bottom edge meets the cover")
+                }
+                if right {
+                    try close(lead.rect.maxX, scene.cover.minX - Layout.HORIZONTAL, "right edge")
+                } else {
+                    try close(lead.rect.minX, scene.cover.maxX + Layout.HORIZONTAL, "left edge")
+                }
+            }
+        }
+
+        let single = try need(
+            CoreFFI.Lyrics(ttml: #"<tt><body><p begin="0" end="4">abc</p></body></tt>"#),
+            "single fixture")
+        let plan = try need(CoreFFI.Plan(lyrics: single, width: 400, right: false, cover: nil),
+                            "single plan")
+        let place = Placement(anchor: CGPoint(x: 40, y: 100),
+                              direction: Direction(right: false, bottom: true))
+        _ = plan.update(ms: 3990, now: 1000, placement: place, reduced: true, measurer: measurer)
+        var scene = plan.update(ms: 4000, now: 1000.01, placement: place,
+                                reduced: false, measurer: measurer)
+        try equal(scene.surfaces.count, 1, "holding")
+        try equal(scene.surfaces[0].opacity, 1, "full opacity during the hold")
+        scene = plan.update(ms: 4300, now: 1000.30, placement: place,
+                            reduced: false, measurer: measurer)
+        try expect(scene.surfaces[0].opacity < 1 && scene.surfaces[0].opacity > 0, "fading")
+        scene = plan.update(ms: 4430, now: 1000.43, placement: place,
+                            reduced: false, measurer: measurer)
+        try expect(scene.surfaces.isEmpty, "released after the fade")
     }
 
     // MARK: - End-to-end pipeline (no windows, no Music.app)
@@ -769,7 +517,7 @@ public enum Checks {
         try equal(value.lyricMatch, .verifiedMetadata, "strict metadata match")
         try equal(value.resolvedCatalogID, "1601637543", "asset id resolved")
         try expect(value.track?.artworkData != nil, "artwork carried through")
-        try equal(value.lyrics?.lines.count, 1, "parsed lyric document")
+        try equal(value.lyrics?.lineCount, 1, "parsed lyric document")
         try equal(value.sample?.state, .playing, "playback state published")
     }
 }

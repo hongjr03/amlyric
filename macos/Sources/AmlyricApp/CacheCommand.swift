@@ -13,16 +13,16 @@ enum CacheCommand {
         for asset in assets.sorted(by: { $0.modified > $1.modified }) {
             let key = asset.catalogID + "|" + asset.file.lastPathComponent
             if !seen.insert(key).inserted { continue }
-            let parsed = TTML.parse(asset.ttml)
+            let parsed = Lyrics(ttml: asset.ttml)
             rows.append([
                 "catalog_id": asset.catalogID,
                 "name": asset.name as Any? ?? NSNull(),
                 "duration_ms": asset.durationMs as Any? ?? NSNull(),
                 "ttml_bytes": asset.ttml.utf8.count,
                 "parsed": parsed != nil,
-                "lines": parsed?.lines.count as Any? ?? NSNull(),
+                "lines": parsed?.lineCount as Any? ?? NSNull(),
                 "timed_units": parsed?.timedUnitCount as Any? ?? NSNull(),
-                "quality": parsed?.quality.rawValue as Any? ?? NSNull(),
+                "quality": parsed?.quality as Any? ?? NSNull(),
             ])
         }
         let payload: [String: Any] = ["root": cache.root.path, "assets": rows]

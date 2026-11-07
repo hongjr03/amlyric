@@ -37,7 +37,7 @@ open dist/Amlyric.app
 | `amlyric demo` | 合成场景预览，完全不读取「音乐」 |
 | `amlyric pipeline` | 用固定假源跑完整链路（缓存 → TTML → 布局 → 窗口），用于桌面验证 |
 | `amlyric render [路径]` | 离屏渲染真实气泡预览 PNG（同时导出 `-mesh.png` 网格纹理），不需要屏幕录制权限 |
-| `amlyric selftest` | 28 项内置检查，无需 Xcode/XCTest |
+| `amlyric selftest` | 15 项内置检查，无需 Xcode/XCTest |
 | `amlyric help` | 用法 |
 | `--no-status-item` | 隐藏菜单栏图标 |
 
@@ -61,9 +61,9 @@ swift test                                     # 需要完整 Xcode（同一个�
 1. `AppleScriptMusicSource` 用官方字典取 `player position` / `player state` / `current track` 元数据 / 封面数据。
 2. 曲目有本地文件时，从其 MP4 `cnID` atom 读出精确 Adam ID；流媒体曲目没有文件。
 3. `ClientCache` 读 `~/Library/Caches/com.apple.Music/fsCachedData` 中客户端自己的 `syllable-lyrics` 响应 JSON，先按精确 ID 匹配；未命中（含 `filter[equivalents]` 造成的等价 ID）时，用歌名＋艺人＋专辑＋时长四字段严格校验且要求唯一。
-4. `TTML.parse` 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。
-5. `PlaybackClock` 在两次 Apple Event 之间用单调时钟插值，暂停/seek 重锚，进度停滞 3 秒后停止外推。
-6. `LayoutEngine` 产出气泡几何，`WindowPool` 把每个气泡变成独立的小 `NSPanel`。
+4. 共享 core 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。
+5. 共享 `PlaybackClock` 在两次 Apple Event 之间用单调时钟插值，暂停/seek 重锚，进度停滞 3 秒后停止外推。
+6. 共享 `layout::Plan` 产出气泡几何，`WindowPool` 把每个气泡变成独立的小 `NSPanel`。
 
 **重要**：macOS 没有公开的逐字歌词 API。客户端没抓过歌词时，悬浮窗只显示封面，不会编造、不会联网补词、也不会偷偷点开客户端的歌词按钮。在「音乐」里打开「窗口 → 歌词」后，客户端会把资产写入自己的缓存，这里会在几次轮询内自动显示。菜单栏的「歌词没有出现？」有同样说明。
 

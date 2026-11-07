@@ -11,10 +11,19 @@ enum RenderCommand {
         // the command still works without Apple Events authorisation.
         let live = ProcessInfo.processInfo.environment["AMLYRIC_RENDER_LIVE_COVER"] == "1"
         let coverData = (live ? AppleScriptMusicSource().artworkData() : nil) ?? gradientPNG()
-        let (coverImage, palette) = Palette.cover(from: coverData)
-        var flow = Flow()
-        for _ in 0..<40 { flow.advance(dt: 0.05, level: 0.45, playing: true) }
-        guard let mesh = MeshRenderer.image(palette: palette, flow: flow) else {
+        let decoded = CoverImage.decode(coverData)
+        guard let background = Background() else {
+            fputs("背景初始化失败\n", stderr)
+            return
+        }
+        var now = nowSeconds()
+        for _ in 0..<40 {
+            now += 0.05
+            background.advance(now: now, palette: decoded.palette.map(\.floats),
+                               level: 0.45, bands: nil, playing: true)
+        }
+        guard let data = background.mesh(width: 64, height: 24),
+              let mesh = MeshRenderer.image(data, width: 64, height: 24) else {
             fputs("mesh 生成失败\n", stderr)
             return
         }
@@ -28,21 +37,20 @@ enum RenderCommand {
         coverView.frame = NSRect(x: coverRect.minX, y: coverRect.minY,
                                  width: coverRect.width, height: coverRect.height)
         coverView.render(
-            surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status),
-            palette: palette, mesh: nil, field: field,
-            coverImage: coverImage, isCover: true)
+            surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status,
+                             tint: .white, mesh: 1, content: nil),
+            mesh: nil, field: field, coverImage: decoded.image, isCover: true)
         parent.addSubview(coverView)
 
         let content = TextContent(string: "沿着灯火 慢慢走向远方", size: 29, bold: true,
-                                 role: .lead, sungUnits: 6, right: false)
+                                  role: .lead, sungUnits: 6, right: false)
         let lead = BubbleView()
         lead.frame = NSRect(x: bubbleRect.minX, y: bubbleRect.minY,
                             width: bubbleRect.width, height: bubbleRect.height)
         lead.render(
             surface: Surface(id: "lead:original", rect: bubbleRect, opacity: 1,
                              role: .lead, tint: .white, mesh: 1, content: content),
-            palette: palette, mesh: mesh, field: field,
-            coverImage: nil, isCover: false)
+            mesh: mesh, field: field, coverImage: nil, isCover: false)
         parent.addSubview(lead)
 
         guard let rep = parent.bitmapImageRepForCachingDisplay(in: parent.bounds),

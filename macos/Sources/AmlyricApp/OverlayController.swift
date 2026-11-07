@@ -2,8 +2,8 @@ import AppKit
 import CoreGraphics
 import AmlyricCore
 
-/// Drives the pure layout engine and reconciles it with the window pool.
-/// Owns no playback source and no window drawing details.
+/// Drives the shared plan and reconciles the returned scene with the window
+/// pool. Owns no playback source and no window drawing details.
 final class OverlayController {
     var state: PlaybackViewState = .idle {
         didSet { onStatus?(statusDescription) }
@@ -13,19 +13,22 @@ final class OverlayController {
     private let config: Config
     private let display: DisplayResolver
     private let pool: WindowPool
-    private let layout = LayoutEngine()
     private let measurer = AppKitTextMeasurer()
-    private var clock = PlaybackClock()
+    private let clock = Clock()!
+    private var plan: Plan?
+    private var planLyrics: Lyrics?
+    private var planWidth: CGFloat = 0
+    private var planRight = false
+    private var background = Background()!
+    private var cover: Cover?
+    private var coverImage: NSImage?
+    private var palette: [RGB] = RGB.neutralPalette
     private var timer: Timer?
     private var lastSampledAt: TimeInterval?
-    private var lastFrame: TimeInterval = 0
     private var lastTrackKey = ""
-    private var lastLyrics: Lyrics?
-    private var palette: [RGB] = Palette.neutral
-    private var coverImage: NSImage?
-    private var flow = Flow()
-    private var lastScene: Scene?
-    private var lastFlow = Flow()
+    private var lastScene: CoreFFI.Scene?
+    private var lastSurfaces: [Surface]?
+    private var lastMesh: Data?
     private var direction: Direction
     private var dragging = false
     private var lastSaved = Date.distantPast
@@ -55,7 +58,8 @@ final class OverlayController {
             // Force one full content redraw at the new anchor (the mesh is a
             // shared global field, so it must be re-sampled after a move).
             lastScene = nil
-            lastFlow = Flow()
+            lastSurfaces = nil
+            lastMesh = nil
             saveConfig()
         }
     }
@@ -85,7 +89,7 @@ final class OverlayController {
         case .sourceUnavailable(let reason): return "无法读取播放信息 (\(reason))"
         case .ready:
             let source = state.lyricMatch == .verifiedMetadata ? "客户端缓存·元数据校验" : "客户端缓存"
-            return "歌词：\(source) · \(state.lyrics?.quality.rawValue ?? "")"
+            return "歌词：\(source) · \(state.lyrics?.quality ?? "")"
         case .noLyrics: return "仅封面（客户端尚无歌词资产）"
         }
     }
@@ -100,8 +104,6 @@ final class OverlayController {
 
     private func tick() {
         let now = nowSeconds()
-        let dt = lastFrame == 0 ? 0 : min(max(now - lastFrame, 0), 0.1)
-        lastFrame = now
 
         if let sample = state.sample {
             if lastSampledAt != sample.sampledAt {
@@ -122,49 +124,107 @@ final class OverlayController {
 
         if state.trackKey != lastTrackKey {
             lastTrackKey = state.trackKey
-            layout.clear()
-            lastLyrics = nil
-            let (image, colours) = state.track?.artworkData.map { Palette.cover(from: $0) }
-                ?? (nil, Palette.neutral)
-            coverImage = image
-            palette = colours
-            flow = Flow()
+            plan = nil
+            planLyrics = nil
+            planWidth = 0
+            planRight = false
+            if let data = state.track?.artworkData {
+                let decoded = CoverImage.decode(data)
+                coverImage = decoded.image
+                cover = decoded.cover
+                palette = decoded.palette
+            } else {
+                coverImage = nil
+                cover = nil
+                palette = RGB.neutralPalette
+            }
+            background = Background()!
+            lastScene = nil
+            lastSurfaces = nil
+            lastMesh = nil
         }
 
         let placement = Placement(anchor: display.localAnchor, direction: direction)
-        var scene: Scene
+        var scene: CoreFFI.Scene
         if let lyrics = state.lyrics {
-            if lyrics != lastLyrics {
-                lastLyrics = lyrics
-                layout.setDocument(lyrics, tones: Voices.build(palette: palette, lyrics: lyrics))
+            if planLyrics !== lyrics {
+                plan = Plan(lyrics: lyrics, width: bubbleWidth(),
+                            right: direction.right, cover: cover)
+                planLyrics = lyrics
+                planWidth = bubbleWidth()
+                planRight = direction.right
             }
-            layout.configure(width: bubbleWidth(), right: direction.right, measurer: measurer)
-            scene = layout.update(ms: ms, now: now, placement: placement, reduced: reduced)
+            let width = bubbleWidth()
+            if let plan, width != planWidth || direction.right != planRight {
+                plan.configure(width: width, right: direction.right, measurer: measurer)
+                planWidth = width
+                planRight = direction.right
+            }
+            scene = plan?.update(ms: ms, now: now, placement: placement,
+                                 reduced: reduced, measurer: measurer)
+                ?? CoreFFI.Scene(cover: coverRect(placement), surfaces: [])
         } else {
-            layout.clear()
-            lastLyrics = nil
-            scene = Scene(cover: placement.cover)
+            plan = nil
+            planLyrics = nil
+            scene = CoreFFI.Scene(cover: coverRect(placement), surfaces: [])
         }
 
+        var surfaces = scene.surfaces.map { surface in
+            let sung = surface.voice != UInt32.max && surface.role != .translation
+                ? (plan?.sungUnits(voice: surface.voice, ms: ms) ?? 0)
+                : 0
+            return Surface(
+                id: surface.id,
+                rect: surface.rect,
+                opacity: surface.opacity,
+                role: surface.role,
+                tint: RGB(surface.tint),
+                mesh: surface.mesh,
+                content: surface.content.map {
+                    TextContent(string: $0.text, size: $0.size, bold: $0.bold,
+                                role: surface.role, sungUnits: sung,
+                                right: $0.right, hant: $0.hant)
+                })
+        }
         if let message = statusMessage {
-            scene.surfaces.append(statusSurface(message, cover: scene.cover))
+            let content = TextContent(string: message, size: 16, bold: false,
+                                      role: .status, right: direction.right)
+            let measured = measurer.measure(
+                message, size: 16,
+                maxWidth: bubbleWidth() - Layout.HORIZONTAL * 2,
+                bold: false, hant: false)
+            let size = CGSize(width: ceil(measured.width + Layout.HORIZONTAL * 2),
+                              height: Layout.COVER)
+            let x = direction.right
+                ? scene.cover.minX - Layout.HORIZONTAL - size.width
+                : scene.cover.maxX + Layout.HORIZONTAL
+            let rect = CGRect(origin: CGPoint(x: x, y: scene.cover.minY), size: size)
+            surfaces.append(Surface(id: "status", rect: rect, opacity: 1, role: .status,
+                                    tint: .white, mesh: 1, content: content))
         }
 
-        flow.advance(dt: CGFloat(dt), level: layout.activity(at: ms), playing: playing)
-        // While dragging, the windows are moved directly by `translate`, so
-        // skip the expensive re-layout/redraw until the button is released.
-        if !dragging, scene != lastScene || flow != lastFlow {
+        let level = playing ? (plan?.activity(at: ms) ?? 0) : 0
+        background.advance(now: now, palette: palette.map(\.floats),
+                           level: level, bands: nil, playing: playing)
+        let meshData = background.mesh(width: 64, height: 24)
+        let mesh = meshData.flatMap { MeshRenderer.image($0, width: 64, height: 24) }
+
+        if !dragging,
+           scene != lastScene || surfaces != lastSurfaces || meshData != lastMesh {
             lastScene = scene
-            lastFlow = flow
-            // One shared mesh texture per frame; every bubble clips its own
-            // window onto the same field, so neighbours stay continuous.
-            let mesh = MeshRenderer.image(palette: palette, flow: flow)
-            pool.apply(scene: scene, palette: palette, mesh: mesh, coverImage: coverImage)
+            lastSurfaces = surfaces
+            lastMesh = meshData
+            pool.apply(scene: scene, surfaces: surfaces, mesh: mesh, coverImage: coverImage)
         }
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
             lastSaved = Date()
             saveConfig()
         }
+    }
+
+    private func coverRect(_ placement: Placement) -> CGRect {
+        CGRect(origin: placement.anchor,
+               size: CGSize(width: Layout.COVER, height: Layout.COVER))
     }
 
     private var statusMessage: String? {
@@ -175,23 +235,8 @@ final class OverlayController {
         }
     }
 
-    private func statusSurface(_ message: String, cover: CGRect) -> Surface {
-        let content = TextContent(string: message, size: 16, bold: false,
-                                  role: .status, right: direction.right)
-        let measured = measurer.measure(content, width: bubbleWidth() - Layout.HORIZONTAL * 2)
-        let size = CGSize(width: ceil(measured.width + Layout.HORIZONTAL * 2),
-                          height: Layout.COVER)
-        let x = direction.right
-            ? cover.minX - Layout.HORIZONTAL - size.width
-            : cover.maxX + Layout.HORIZONTAL
-        return Surface(id: "status", rect: CGRect(origin: CGPoint(x: x, y: cover.minY), size: size),
-                       opacity: 1, role: .status, content: content)
-    }
-
     private func saveConfig() {
         let anchor = display.anchorGlobal
-        // Only write when the anchor actually moved. Avoids needless disk IO
-        // and stops two short-lived instances from overwriting each other.
         if let previous = lastSavedAnchor,
            abs(previous.x - anchor.x) < 0.5, abs(previous.y - anchor.y) < 0.5 {
             return

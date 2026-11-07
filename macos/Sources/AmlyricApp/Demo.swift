@@ -7,23 +7,12 @@ import AmlyricCore
 enum Demo {
     static func state() -> PlaybackViewState {
         let xml = """
-        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="zh-Hans"><head><metadata><ttm:agent xml:id="v1"/><ttm:agent xml:id="v2"/></metadata></head><body>
+        <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hans"><head><metadata><ttm:agent xml:id="v1"/><ttm:agent xml:id="v2"/></metadata><translation xml:lang="zh-Hans"><text for="L1">Follow the lights, slowly into the distance</text></translation></head><body>
         <p begin="0" end="8" itunes:key="L1" ttm:agent="v1"><span begin="0" end="2">沿着灯火 </span><span begin="2" end="5">穿过这座城市</span><span begin="5" end="8">慢慢走向远方</span><span ttm:role="x-bg" ttm:agent="v2" begin="2" end="8"><span begin="2" end="8">轻轻回应，在你的身旁</span></span></p>
         <p begin="2" end="8" itunes:key="L2" ttm:agent="v2"><span begin="2" end="8">We find our way through the quiet night</span></p>
         </body></tt>
         """
-        var lyrics = TTML.parse(xml)
-        // Synthetic translation, matching the Windows fixture scenes.
-        if let first = lyrics?.lines.first {
-            var lines = lyrics!.lines
-            lines[0] = LyricLine(beginMs: first.beginMs, endMs: first.endMs,
-                                 parts: first.parts, text: first.text,
-                                 translation: "Follow the lights, slowly into the distance",
-                                 key: first.key, agents: first.agents,
-                                 isBackground: first.isBackground,
-                                 background: first.background)
-            lyrics = Lyrics(lang: lyrics!.lang, agents: lyrics!.agents, lines: lines)
-        }
+        let lyrics = Lyrics(ttml: xml)
         let artwork = gradientCover()
         let track = TrackInfo(persistentID: "demo", name: "合成场景", artist: "amlyric",
                               album: "demo", durationSeconds: 12, fileURL: nil,
