@@ -1,0 +1,4 @@
+module CAmlyric {
+    header "amlyric.h"
+    export *
+}

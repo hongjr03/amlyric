@@ -1,11 +1,12 @@
 # Architecture
 
-`main.rs` imports three workspace libraries and starts `cli::run`. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks. Ordinary modules use `name.rs` with a `name/` directory for children; crate roots use `lib.rs`. There are no `mod.rs` files.
+`main.rs` imports three workspace libraries and starts `cli::run`. `amlyric-ffi` is not linked by the Windows binary; it exposes the same core to the macOS app. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks. Ordinary modules use `name.rs` with a `name/` directory for children; crate roots use `lib.rs`. There are no `mod.rs` files.
 
 | Crate | Dependencies within workspace | Owns |
 | --- | --- | --- |
 | `amlyric` (root) | core, playback, audio | CLI, overlay, local artwork, configuration |
 | `amlyric-core` | none | TTML parsing, lyric model, playback clock, bubble geometry, cover palette, voice tones and flow mesh; no Windows/UI dependency |
+| `amlyric-ffi` | core | C ABI (static library) for the macOS app; no platform or UI dependency |
 | `amlyric-playback` | core | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state |
 | `amlyric-audio` | none | Process capture, session meter, FFT; no lyric or playback-state dependency |
 
@@ -20,6 +21,7 @@ Each library compiles independently with `cargo check -p <crate> --lib`. The app
 | `core/cover`      | Canonical 64x64 cover pixels and the four spatial swatches                                                            | `Cover`, `palette()`, `SIDE`, `NEUTRAL`                             |
 | `core/tones`      | Fixed per-agent cover tones with CIEDE2000 max-min assignment                                                         | `VoiceTones`, `layout::Tones`                                       |
 | `core/background` | Palette easing, band/activity-driven flow and the shared mesh texture bytes                                           | `Background`, `Flow`, `mesh()`                                      |
+| `ffi`             | Opaque handles, C layout, timebase mapping and the text-measure callback                                              | `include/amlyric.h`                                                 |
 | `overlay`         | Window startup, egui shaping/painting, artwork acquisition, fonts/config/native window handling                        | `run()`, `layout::EguiText`                                         |
 | `audio`           | Worker-owned COM, session peaks, verified process-loopback roots, in-memory FFT                                      | `Meter`, `Levels`, `Bands`                                          |
 | `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |

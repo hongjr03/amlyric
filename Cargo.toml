@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/playback", "crates/audio"]
+members = ["crates/core", "crates/ffi", "crates/playback", "crates/audio"]
 resolver = "3"
 
 [workspace.package]
@@ -14,6 +14,7 @@ sha2 = "0.10"
 windows = "0.62.2"
 windows-core = "0.62.2"
 amlyric-core = { path = "crates/core" }
+amlyric-ffi = { path = "crates/ffi" }
 amlyric-playback = { path = "crates/playback" }
 amlyric-audio = { path = "crates/audio" }
 

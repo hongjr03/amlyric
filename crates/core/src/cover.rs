@@ -34,8 +34,8 @@ impl Cover {
     /// Uniform fixture cover; also handy for tests and diagnostics.
     pub fn filled(width: u32, height: u32, [r, g, b]: [u8; 3]) -> Self {
         let mut rgba = vec![0; (width * height * 4) as usize];
-        for pixel in rgba.chunks_exact_mut(4) {
-            pixel.copy_from_slice(&[r, g, b, 255]);
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            *pixel = [r, g, b, 255];
         }
         Self::new(width, height, rgba)
     }

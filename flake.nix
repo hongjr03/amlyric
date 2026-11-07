@@ -27,6 +27,26 @@
         pkgs.rustfmt
         pkgs.clippy
       ];
+
+      # The two crates that build off Windows; everything else reaches Win32.
+      rustCheck =
+        pkgs: crate:
+        pkgs.rustPlatform.buildRustPackage {
+          pname = crate;
+          version = "0.1.0";
+          src = self;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [
+            "-p"
+            crate
+          ];
+          cargoTestFlags = [
+            "-p"
+            crate
+          ];
+          # Library/staticlib only: the tests are the result.
+          installPhase = "mkdir -p $out";
+        };
     in
     {
       devShells = eachSystem (pkgs: {
@@ -36,6 +56,7 @@
           shellHook = ''
             echo "amlyric dev shell — Rust $(rustc --version | cut -d' ' -f2)"
             echo "  cargo test -p ${pureCrate}   # platform-neutral model, runs on any host"
+            echo "  cargo test -p amlyric-ffi    # C ABI the macOS app links"
             echo "  cargo fmt --all --check"
             if [ "$(uname -s)" = Darwin ]; then
               echo "  macOS port: cd macos && swift build   # Swift comes from Xcode CLT, not Nix"
@@ -61,29 +82,16 @@
           installPhase = "touch $out";
         };
 
-        # Hermetic build + test of the only crate that can run on Linux/macOS.
+        # Hermetic build + test of the crates that run on Linux/macOS.
         # `cargoLock.lockFile` vendors the whole workspace lock once; the flags
         # keep the Windows-only members out of the build.
-        core = pkgs.rustPlatform.buildRustPackage {
-          pname = pureCrate;
-          version = "0.1.0";
-          src = self;
-          cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [
-            "-p"
-            pureCrate
-          ];
-          cargoTestFlags = [
-            "-p"
-            pureCrate
-          ];
-          # Library only: there is no binary to install, the tests are the result.
-          installPhase = "mkdir -p $out";
-        };
+        core = rustCheck pkgs "amlyric-core";
+        ffi = rustCheck pkgs "amlyric-ffi";
       });
 
       packages = eachSystem (pkgs: {
         core = self.checks.${pkgs.stdenv.hostPlatform.system}.core;
+        ffi = self.checks.${pkgs.stdenv.hostPlatform.system}.ffi;
       });
 
       formatter = eachSystem (pkgs: pkgs.nixfmt);

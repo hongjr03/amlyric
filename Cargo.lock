@@ -92,6 +92,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "amlyric-ffi"
+version = "0.1.0"
+dependencies = [
+ "amlyric-core",
+ "emath",
+]
+
+[[package]]
 name = "amlyric-playback"
 version = "0.1.0"
 dependencies = [

@@ -10,11 +10,12 @@ cargo test --workspace --locked --all-targets
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
-A pinned toolchain is also available on any host through the flake. Only `amlyric-core` is platform-neutral; the root crate, `amlyric-playback` and `amlyric-audio` reach into Win32 and are deliberately not built here.
+A pinned toolchain is also available on any host through the flake. Only `amlyric-core` and `amlyric-ffi` are platform-neutral; the root crate, `amlyric-playback` and `amlyric-audio` reach into Win32 and are deliberately not built here.
 
 ```bash
 nix develop                       # cargo, rustc, rustfmt, clippy
 cargo test -p amlyric-core        # model, clock, geometry, tones and flow on any host
+cargo test -p amlyric-ffi         # the C ABI the macOS app links
 nix flake check                   # cargo fmt --check + the same model tests, hermetic
 ```
 

@@ -70,7 +70,9 @@ fn mesh_is_dark_opaque_and_palette_driven() {
     let warm = mesh([[0.28, 0.12, 0.08]; 4], &flow, 32, 12);
     assert_eq!(warm.len(), 32 * 12 * 4);
     assert!(
-        warm.chunks_exact(4)
+        warm.as_chunks::<4>()
+            .0
+            .iter()
             .all(|pixel| pixel[3] == 255 && pixel[..3].iter().all(|c| *c <= 77))
     );
     let cool = mesh([[0.08, 0.14, 0.28]; 4], &flow, 32, 12);

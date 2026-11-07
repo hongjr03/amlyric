@@ -397,6 +397,7 @@ fn rounded_hit_testing_excludes_corners_and_gaps() {
             mesh: 1.0,
             content: None,
             line: None,
+            voice: None,
         }],
     };
     assert!(scene.hit(cover.center()));

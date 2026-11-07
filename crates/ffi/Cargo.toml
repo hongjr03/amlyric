@@ -1,0 +1,14 @@
+[package]
+name = "amlyric-ffi"
+version.workspace = true
+edition.workspace = true
+
+# The macOS app links the static library; Rust users can still call the same
+# functions through the rlib in tests.
+[lib]
+name = "amlyric_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+amlyric-core.workspace = true
+emath.workspace = true

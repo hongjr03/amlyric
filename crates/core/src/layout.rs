@@ -189,6 +189,8 @@ pub struct Surface {
     pub content: Option<Arc<TextContent>>,
     /// Original line for word-timed highlighting; `None` for translations.
     pub line: Option<Arc<Line>>,
+    /// Voice index for timing queries; `None` for app-owned surfaces.
+    pub voice: Option<usize>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -520,6 +522,7 @@ impl Plan {
                 mesh: self.voices[*i].mesh,
                 content: Some(Arc::clone(&original.content)),
                 line: Some(Arc::clone(&self.voices[*i].line)),
+                voice: Some(*i),
             });
             if let Some(tr) = &entry.prepared.translation {
                 let tx = if self.right { size.x - tr.size.x } else { 0.0 };
@@ -542,6 +545,7 @@ impl Plan {
                     mesh: self.voices[*i].mesh,
                     content: Some(Arc::clone(&tr.content)),
                     line: None,
+                    voice: Some(*i),
                 });
             }
             let next = ordered.get(slot + 1).map(|i| &self.voices[*i]);

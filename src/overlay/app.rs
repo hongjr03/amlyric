@@ -333,6 +333,7 @@ impl eframe::App for App {
                 mesh: 1.0,
                 content: None,
                 line: None,
+                voice: None,
             });
             status = Some((text, rect));
         }

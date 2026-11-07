@@ -143,7 +143,7 @@ fn analyse(cover: &Cover) -> (Vec<f32>, bool) {
     let mut buckets = [0.0_f64; 24];
     let mut chroma_total = 0.0;
     let mut weight_total = 0.0;
-    for pixel in cover.rgba.chunks_exact(4) {
+    for pixel in cover.rgba.as_chunks::<4>().0 {
         let alpha = pixel[3] as f64 / 255.0;
         if alpha < 0.5 {
             continue;
