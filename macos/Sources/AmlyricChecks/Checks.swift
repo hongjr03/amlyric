@@ -82,6 +82,7 @@ public enum Checks {
         ("Lyric text is vertically centred", textCentering),
         ("Mesh is dark, textured and shares one field", meshProperties),
         ("Shared mesh is upright in a flipped view", meshOrientation),
+        ("Shared Rust core round trip", CoreFFICheck.run),
     ] }
 
     // MARK: - TTML

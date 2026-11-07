@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 configuration="${1:-release}"
+./Scripts/build-ffi.sh
 swift build -c "$configuration"
 binary="$(swift build -c "$configuration" --show-bin-path)/amlyric"
 app="dist/Amlyric.app"

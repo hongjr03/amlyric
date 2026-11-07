@@ -6,16 +6,18 @@ Apple Music（「音乐」）的桌面歌词悬浮窗 macOS 实现。**完全只
 
 ## 构建与运行
 
-只需要 macOS 13+ 和 Swift 工具链（CommandLineTools 即可，不需要完整 Xcode）：
+需要 macOS 14+、Swift 工具链（CommandLineTools 即可，不需要完整 Xcode），
+以及 `cargo` 或 `nix`：共享核心是 Rust，编译成静态库后由 Swift 包链接。
 
 ```bash
 cd macos
-swift build                       # 或者 swift build -c release
+./Scripts/build-ffi.sh             # 构建 crates/ffi 的 libamlyric_ffi.a
+swift build                        # 或者 swift build -c release
 ./.build/debug/amlyric             # 悬浮窗
 ./.build/debug/amlyric status --seconds 8
 ```
 
-打成可双击运行的 app（带自动化权限说明、`LSUIElement`）：
+打成可双击运行的 app（带自动化权限说明、`LSUIElement`）。脚本会先构建共享核心：
 
 ```bash
 ./Scripts/make-app.sh
@@ -73,4 +75,4 @@ swift test                                     # 需要完整 Xcode（同一个�
 
 ## 技术栈
 
-Swift 5.9 / SwiftPM，AppKit + CoreGraphics + Foundation + CoreText（经 AppKit）+ Foundation 的 `XMLParser`。没有第三方依赖，没有 Rust/Python/WebView/网络客户端，也没有 SQLite 依赖（缓存正文是纯 JSON 文件）。
+Swift 5.9 / SwiftPM，AppKit + CoreGraphics + Foundation + CoreText（经 AppKit）。包链接 `crates/ffi` 的共享 Rust 核心静态库；窗口、文本渲染、AppleScript 与缓存读取仍在 Swift 侧。没有第三方 Swift 依赖，没有 Python/WebView/网络客户端，也没有 SQLite 依赖（缓存正文是纯 JSON 文件）。

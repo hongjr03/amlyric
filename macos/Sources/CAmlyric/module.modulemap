@@ -1,0 +1,5 @@
+module CAmlyric {
+    header "amlyric.h"
+    link "amlyric_ffi"
+    export *
+}
