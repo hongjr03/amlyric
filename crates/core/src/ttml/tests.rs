@@ -161,3 +161,55 @@ fn times_and_invalid_times() {
         assert_eq!(parse_time(bad), None);
     }
 }
+
+#[test]
+fn inline_translation_and_romanization_never_become_lyric_text() {
+    let xml = wrap(
+        r#"<p begin="1" end="5" ttm:agent="v1"><span begin="1" end="2">君</span><span begin="2" end="3">の</span><span ttm:role="x-translation" xml:lang="en">your</span><span ttm:role="x-translation" xml:lang="zh-CN">你的</span><span ttm:role="x-roman" xml:lang="ja-Latn">kimi no</span></p>"#,
+    );
+    let lyrics = parse(&xml).unwrap();
+    let line = &lyrics.lines[0];
+    assert_eq!(line.text, "君の");
+    assert_eq!(line.translation.as_deref(), Some("你的"));
+    assert_eq!(line.syllables.len(), 2);
+    assert_eq!(lyrics.quality(), Quality::Word);
+}
+
+#[test]
+fn translation_inside_a_backing_span_stays_with_the_backing_line() {
+    let xml = wrap(
+        r#"<p begin="1" end="5">lead<span ttm:role="x-bg" begin="2" end="4"><span begin="2" end="4">echo</span><span ttm:role="x-translation" xml:lang="zh-CN">回声</span></span></p>"#,
+    );
+    let lyrics = parse(&xml).unwrap();
+    assert_eq!(lyrics.lines[0].text, "lead");
+    assert!(lyrics.lines[0].translation.is_none());
+    let backing = &lyrics.lines[0].background[0];
+    assert_eq!(backing.text, "echo");
+    assert_eq!(backing.translation.as_deref(), Some("回声"));
+}
+
+#[test]
+fn zero_length_syllable_keeps_the_document_and_its_word_timeline() {
+    // Hand-timed lyrics occasionally give a syllable no duration.
+    let xml = wrap(
+        r#"<p begin="1" end="5"><span begin="1" end="1">You</span><span begin="1" end="2">can</span><span begin="2" end="5">go</span></p>"#,
+    );
+    let lyrics = parse(&xml).unwrap();
+    let line = &lyrics.lines[0];
+    assert_eq!(line.text, "Youcango");
+    assert_eq!(line.syllables.len(), 3);
+    assert_eq!(line.syllables[0].begin_ms, line.syllables[0].end_ms);
+    assert_eq!(lyrics.quality(), Quality::Word);
+    // A zero-length syllable is never "in progress", so no division by zero: it
+    // is simply completed as soon as the next syllable starts.
+    assert_eq!(line.highlight_at(500), (0, 0, 0.0));
+    assert_eq!(line.highlight_at(999), (0, 0, 0.0));
+    assert_eq!(line.highlight_at(1000), (3, 6, 0.0));
+    assert_eq!(line.highlight_at(5000), (8, 8, 0.0));
+}
+
+#[test]
+fn backwards_span_is_still_rejected() {
+    let xml = wrap(r#"<p begin="1" end="5"><span begin="3" end="2">x</span></p>"#);
+    assert!(parse(&xml).is_none());
+}

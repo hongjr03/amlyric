@@ -172,7 +172,9 @@ fn bounds(node: &Node, inherited: Option<(i64, i64)>) -> Option<(i64, i64)> {
         (None, Some(t)) => begin.checked_add(parse_time(t)?)?,
         _ => inherited?.1,
     };
-    (end > begin).then_some((begin, end))
+    // A zero-length span is legal: hand-timed lyrics use it for a syllable the
+    // client's own timeline gives no duration. Only a backwards span is broken.
+    (end >= begin).then_some((begin, end))
 }
 
 fn build_line(
@@ -240,6 +242,21 @@ fn build_line(
                         }
                     }
                 }
+                Content::Element(child) if child.attr("ttm:role") == Some("x-translation") => {
+                    let text = child.text();
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        // A Chinese translation wins over other languages, matching
+                        // the head-level `<translation>` choice.
+                        let chinese = child
+                            .attr("xml:lang")
+                            .is_some_and(|lang| lang.starts_with("zh"));
+                        if chinese || line.translation.is_none() {
+                            line.translation = Some(text.to_string());
+                        }
+                    }
+                }
+                Content::Element(child) if child.attr("ttm:role") == Some("x-roman") => {}
                 Content::Element(child) if child.attr("ttm:role") == Some("x-bg") => {
                     if let Some(bg) = build_line(
                         child,
@@ -415,7 +432,10 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
         return None;
     }
     fn translate(line: &mut Line, translations: &HashMap<String, String>) {
-        line.translation = translations.get(&line.key).cloned();
+        // A head-level translation wins; an inline `x-translation` fills the gap.
+        if let Some(text) = translations.get(&line.key) {
+            line.translation = Some(text.clone());
+        }
         for bg in &mut line.background {
             translate(bg, translations);
         }

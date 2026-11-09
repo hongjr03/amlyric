@@ -57,9 +57,10 @@ impl Lyrics {
                 && line.end_ms > line.begin_ms
                 && (!line.text.trim().is_empty() || !line.background.is_empty())
                 && line.syllables.iter().all(|s| {
+                    // A syllable may have no duration; the line itself may not.
                     s.begin_ms >= line.begin_ms
                         && s.end_ms <= line.end_ms
-                        && s.end_ms > s.begin_ms
+                        && s.end_ms >= s.begin_ms
                         && s.end_byte > s.start_byte
                         && line.text.get(s.start_byte..s.end_byte) == Some(s.text.as_str())
                 })
