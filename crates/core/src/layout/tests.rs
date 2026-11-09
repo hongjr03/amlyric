@@ -129,3 +129,50 @@ fn a_seek_keeps_only_voices_that_are_singing_now() {
     assert_eq!(scene.surfaces.len(), 1, "only the first lead is active");
     assert_eq!(scene.surfaces[0].opacity, 1.0);
 }
+
+#[test]
+fn a_backing_voice_keeps_its_own_translation() {
+    let lyrics = Arc::new(
+        parse(
+            r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="4">lead<span ttm:role="x-bg" begin="1" end="5"><span begin="1" end="2">hum</span><span ttm:role="x-translation" xml:lang="zh-CN">哼</span></span><span ttm:role="x-translation" xml:lang="zh-CN">主唱</span></p></body></tt>"#,
+        )
+        .unwrap(),
+    );
+    let mut plan = Plan::build(lyrics, 400.0, false, None);
+    let scene = plan.update(&Fixed, 1500, Instant::now(), place(false, false), true);
+    let text = |surface: &Surface| surface.content.as_ref().map(|c| c.text.to_string());
+    let lead = scene
+        .surfaces
+        .iter()
+        .find(|s| s.role == Role::Lead)
+        .unwrap();
+    let backing = scene
+        .surfaces
+        .iter()
+        .find(|s| s.role == Role::Backing)
+        .unwrap();
+    assert_eq!(text(lead).as_deref(), Some("lead"));
+    assert_eq!(text(backing).as_deref(), Some("hum"));
+    let translations: Vec<_> = scene
+        .surfaces
+        .iter()
+        .filter(|s| s.role == Role::Translation)
+        .collect();
+    assert_eq!(translations.len(), 2);
+    for surface in translations {
+        let expected = if surface.voice == lead.voice {
+            "主唱"
+        } else {
+            "哼"
+        };
+        assert_eq!(
+            surface.voice,
+            Some(if expected == "主唱" {
+                lead.voice.unwrap()
+            } else {
+                backing.voice.unwrap()
+            })
+        );
+        assert_eq!(text(surface).as_deref(), Some(expected));
+    }
+}
