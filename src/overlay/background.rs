@@ -1,7 +1,7 @@
 //! egui upload and paint for the shared cover-coloured flow.
 use super::layout::RADIUS;
 use amlyric_core::background as core;
-use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle};
+use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, Vec2};
 use std::time::Instant;
 
 /// Everything the mesh needs about one bubble surface.
@@ -13,53 +13,88 @@ pub struct Surface {
     pub mesh: f32,
 }
 
+/// Blurred artwork for the current track, used instead of the palette mesh.
+pub struct ArtworkField<'a> {
+    pub track: &'a str,
+    pub image: &'a ColorImage,
+}
+
+pub struct Inputs<'a> {
+    pub palette: [[f32; 3]; 4],
+    pub level: f32,
+    pub bands: Option<crate::audio::Bands>,
+    pub playing: bool,
+    pub artwork: Option<ArtworkField<'a>>,
+}
+
 pub struct Background {
     state: core::Background,
-    texture: Option<TextureHandle>,
+    /// Blurred artwork for the current track, uploaded once.
+    field: Option<TextureHandle>,
+    /// Palette flow rebuilt every frame; it carries the motion and the colour.
+    wash: Option<TextureHandle>,
+    /// Track the uploaded artwork field belongs to.
+    field_track: Option<String>,
 }
 impl Default for Background {
     fn default() -> Self {
         Self {
             state: core::Background::default(),
-            texture: None,
+            field: None,
+            wash: None,
+            field_track: None,
         }
     }
 }
 impl Background {
-    pub fn update(
-        &mut self,
-        painter: &Painter,
-        palette: [[f32; 3]; 4],
-        level: f32,
-        bands: Option<crate::audio::Bands>,
-        playing: bool,
-    ) {
+    pub fn update(&mut self, painter: &Painter, inputs: Inputs<'_>) {
         self.state.advance(
             Instant::now(),
-            palette,
-            level,
-            bands.map(|bands| bands.visual()),
-            playing,
+            inputs.palette,
+            inputs.level,
+            inputs.bands.map(|bands| bands.visual()),
+            inputs.playing,
         );
-        let image = ColorImage::from_rgba_unmultiplied(
+        // The palette flow is rebuilt every frame: it is what moves. The artwork
+        // is uploaded once per track and only supplies texture and colour.
+        let wash = ColorImage::from_rgba_unmultiplied(
             [64, 24],
             &core::mesh(self.state.palette(), self.state.flow(), 64, 24),
         );
-        match &mut self.texture {
-            Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+        upload(painter, &mut self.wash, "palette-flow", wash);
+        match inputs.artwork {
+            Some(artwork) => {
+                if self.field_track.as_deref() != Some(artwork.track) {
+                    upload(
+                        painter,
+                        &mut self.field,
+                        "artwork-field",
+                        artwork.image.clone(),
+                    );
+                    self.field_track = Some(artwork.track.to_owned());
+                }
+            }
             None => {
-                self.texture = Some(painter.ctx().load_texture(
-                    "mesh-background",
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
+                self.field = None;
+                self.field_track = None;
             }
         }
     }
-    pub fn paint_surface(&self, painter: &Painter, rect: Rect, field: Rect, style: Surface) {
-        let Some(texture) = &self.texture else {
+    /// Current sampling transform, shared by every bubble.
+    pub fn view(&self) -> core::View {
+        self.state.flow().view()
+    }
+    pub fn paint_surface(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        field: Rect,
+        style: Surface,
+        view: core::View,
+    ) {
+        if self.field.is_none() && self.wash.is_none() {
             return;
-        };
+        }
         // A mesh scale other than 1 samples the same field at a different
         // frequency, so near-monochrome voices differ by texture rather than hue.
         let scale = style.mesh.max(0.5);
@@ -81,16 +116,36 @@ impl Background {
                 (max.y - field.top()) / field.height().max(1.0),
             ),
         );
+        // Slow zoom and drift of the sampled window: the field itself is static
+        // per track, so this is what the eye reads as motion.
+        let uv = sample_window(uv, view);
+        // The artwork supplies texture; the palette flow is layered over it so a
+        // static cover still moves.
         let mut painter = painter.clone();
-        painter.multiply_opacity(style.opacity);
-        painter.add(
-            egui::epaint::RectShape::filled(
-                rect,
-                egui::CornerRadius::same(RADIUS as u8),
-                Color32::WHITE,
-            )
-            .with_texture(texture.id(), uv),
-        );
+        let wash = if self.field.is_some() { 0.45 } else { 1.0 };
+        if let Some(field) = &self.field {
+            let mut layer = painter.clone();
+            layer.multiply_opacity(style.opacity);
+            layer.add(
+                egui::epaint::RectShape::filled(
+                    rect,
+                    egui::CornerRadius::same(RADIUS as u8),
+                    Color32::WHITE,
+                )
+                .with_texture(field.id(), uv),
+            );
+        }
+        if let Some(wash_texture) = &self.wash {
+            painter.multiply_opacity(style.opacity * wash);
+            painter.add(
+                egui::epaint::RectShape::filled(
+                    rect,
+                    egui::CornerRadius::same(RADIUS as u8),
+                    Color32::WHITE,
+                )
+                .with_texture(wash_texture.id(), uv),
+            );
+        }
         if style.subordinate {
             painter.rect_filled(
                 rect,
@@ -111,5 +166,75 @@ impl Background {
                 ),
             );
         }
+    }
+}
+
+fn upload(painter: &Painter, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) {
+    match slot {
+        Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+        None => {
+            *slot = Some(
+                painter
+                    .ctx()
+                    .load_texture(name, image, egui::TextureOptions::LINEAR),
+            );
+        }
+    }
+}
+
+/// Apply the flow's zoom and drift to one bubble's UV window, keeping the window
+/// inside the texture so nothing smears off an edge.
+fn sample_window(uv: Rect, view: core::View) -> Rect {
+    let half = Vec2::new(
+        uv.width() / (2.0 * view.zoom[0].max(0.01)),
+        uv.height() / (2.0 * view.zoom[1].max(0.01)),
+    );
+    let inside = |value: f32, half: f32| {
+        if half >= 0.5 {
+            0.5
+        } else {
+            value.clamp(half, 1.0 - half)
+        }
+    };
+    Rect::from_center_size(
+        Pos2::new(
+            inside(uv.center().x + view.drift[0], half.x),
+            inside(uv.center().y + view.drift[1], half.y),
+        ),
+        half * 2.0,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_sampled_window_zooms_drifts_and_stays_inside_the_texture() {
+        let uv = Rect::from_min_max(Pos2::new(0.4, 0.4), Pos2::new(0.6, 0.5));
+        let still = core::View {
+            zoom: [1.0, 1.0],
+            drift: [0.0, 0.0],
+        };
+        let same = sample_window(uv, still);
+        assert!((same.min - uv.min).length() < 1e-6 && (same.max - uv.max).length() < 1e-6);
+        let zoomed = sample_window(
+            uv,
+            core::View {
+                zoom: [2.0, 2.0],
+                drift: [0.0, 0.0],
+            },
+        );
+        assert!((zoomed.width() - uv.width() / 2.0).abs() < 1e-6);
+        assert!((zoomed.center() - uv.center()).length() < 1e-6);
+        // Drift cannot push the window past the edge of the texture.
+        let pushed = sample_window(
+            uv,
+            core::View {
+                zoom: [1.02, 1.02],
+                drift: [5.0, -5.0],
+            },
+        );
+        assert!(pushed.left() >= -1e-6 && pushed.right() <= 1.0 + 1e-6);
+        assert!(pushed.top() >= -1e-6 && pushed.bottom() <= 1.0 + 1e-6);
     }
 }

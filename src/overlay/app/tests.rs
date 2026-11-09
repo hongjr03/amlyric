@@ -168,6 +168,7 @@ fn visual_fixture() {
                 image,
                 source,
                 palette,
+                field: None,
             });
             Ok(Box::new(Preview {
                 app,

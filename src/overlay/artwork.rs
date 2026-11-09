@@ -19,7 +19,13 @@ pub struct Cover {
     /// Canonical pixels for palette, voice tones and the mesh.
     pub source: CoverData,
     pub palette: [[f32; 3]; 4],
+    /// Blurred, cover-fitted artwork used as the shared background field.
+    pub field: Option<ColorImage>,
 }
+
+/// Field texture size: the 1200x1000 field's aspect, so a bubble samples the
+/// artwork without stretching it.
+pub const FIELD_SIZE: [usize; 2] = [160, 128];
 /// Convert any egui image, for the synthetic visual fixtures.
 pub fn source_of(image: &ColorImage) -> CoverData {
     CoverData::new(
@@ -123,10 +129,18 @@ fn decode(bytes: &[u8]) -> Option<Cover> {
     let image = ColorImage::from_rgba_unmultiplied([128, 128], full.as_raw());
     let source = CoverData::new(64, 64, small.into_raw());
     let palette = palette(&source);
+    let field = amlyric_core::background::artwork_field(
+        full.as_raw(),
+        128,
+        128,
+        FIELD_SIZE[0],
+        FIELD_SIZE[1],
+    );
     Some(Cover {
         image,
         source,
         palette,
+        field: Some(ColorImage::from_rgba_unmultiplied(FIELD_SIZE, &field)),
     })
 }
 
@@ -196,6 +210,7 @@ mod tests {
             image: ColorImage::filled([2, 2], Color32::RED),
             source: CoverData::filled(2, 2, [255, 0, 0]),
             palette: NEUTRAL,
+            field: None,
         });
         assert!(artwork.update("", None));
         assert!(artwork.cover.is_none());
@@ -203,7 +218,8 @@ mod tests {
             tx.send(Some(Cover {
                 image: ColorImage::filled([2, 2], Color32::BLUE),
                 source: CoverData::filled(2, 2, [0, 0, 255]),
-                palette: NEUTRAL
+                palette: NEUTRAL,
+                field: None,
             }))
             .is_err()
         );

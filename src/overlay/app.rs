@@ -358,13 +358,26 @@ impl eframe::App for App {
         } else {
             0.0
         };
+        let artwork = self
+            .artwork
+            .cover
+            .as_ref()
+            .and_then(|cover| cover.field.as_ref())
+            .map(|image| super::background::ArtworkField {
+                track: &state.track_key,
+                image,
+            });
         self.background.update(
             &painter,
-            palette,
-            activity,
-            audio.spectrum,
-            playing && !self.reduced,
+            super::background::Inputs {
+                palette,
+                level: activity,
+                bands: audio.spectrum,
+                playing: playing && !self.reduced,
+                artwork,
+            },
         );
+        let view = self.background.view();
         let field = Rect::from_center_size(placement.anchor, Vec2::new(1200.0, 1000.0));
         for surface in &scene.surfaces {
             self.background.paint_surface(
@@ -377,6 +390,7 @@ impl eframe::App for App {
                     tint: surface.tint,
                     mesh: surface.mesh,
                 },
+                view,
             );
         }
         if let Some(texture) = &self.cover_texture {
