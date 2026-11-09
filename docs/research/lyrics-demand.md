@@ -1,5 +1,9 @@
 # 歌词从哪来：客户端资产、安装时机与兜底
 
+> **2026-11 更新**：第三、五节的“隐形预热”（UI Automation 点歌词开关）已删除。程序不再改动客户端界面；
+> 客户端没抓过歌词的曲目只显示封面，`status` 的 `lyric_source` 说明来源。保留本节作为当时的实测记录。
+> 升级兼容与 agent 通道的结论见[升级兼容调查](agent-ipc.md)。
+
 歌词不是“客户端一定有”或“一定没有”，实际取决于三个互相独立的事实：这首歌有没有官方歌词资产、客户端有没有抓到它、客户端有没有把它装进当前播放项。本页按这三层给出当前实现与边界；结构化证据见 [lyrics-demand-layout.json](lyrics-demand-layout.json)、[lyrics-source.json](../validation/lyrics-source.json)。
 
 ## 一、状态模型

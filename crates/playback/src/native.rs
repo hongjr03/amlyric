@@ -1,5 +1,8 @@
 //! Parent-owned external native model reader. The worker only reads remote memory;
 //! unknown layouts, read failures or timeouts report source unavailability.
+mod image;
+mod layout;
+mod metadata;
 mod process;
 mod profile;
 mod reader;
@@ -7,10 +10,20 @@ mod worker;
 
 pub use profile::{PACKAGE_FAMILY, package_caches_verified};
 
-/// Client process ids for UI-less warm-up; the same verified discovery as reads.
-pub(crate) fn client_pids() -> Option<Vec<u32>> {
-    process::processes().ok()
+/// Derives the client's player layout and describes it, without touching the
+/// client's memory. Used by `amlyric doctor`.
+pub fn describe_layout() -> Result<String, String> {
+    let pids = process::processes().map_err(|_| "找不到 Apple Music 进程".to_string())?;
+    if pids.len() != 1 {
+        return Err(format!("期望一个 Apple Music 进程，实际 {}", pids.len()));
+    }
+    let (base, layout) = process::layout_for(pids[0]).map_err(|_| "布局派生失败".to_string())?;
+    Ok(format!(
+        "module base {base:#x}
+{layout}"
+    ))
 }
+
 pub use worker::run as run_worker;
 #[derive(Debug, PartialEq, Eq)]
 enum Error {
@@ -22,16 +35,11 @@ enum Error {
 use crate::{
     LyricSource, NativeArtwork, Snapshot,
     cache::{self, Lookup},
-    warm::Warm,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc,
-};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize, Serialize)]
@@ -71,8 +79,11 @@ pub struct Client {
     lines: mpsc::Receiver<String>,
     last_lyrics: Option<(String, String, Arc<crate::lyrics::Lyrics>)>,
     cached_asset: Lookup,
-    warm: Warm,
-    lyric_ready: Arc<AtomicBool>,
+    /// Last native position with its estimated production time and the time we
+    /// saw it. The client updates the field about once a second, so the change
+    /// happened between two samples; the midpoint bounds the error to half a
+    /// polling interval instead of a full one.
+    last_position: Option<(i64, Instant, Instant)>,
 }
 impl Client {
     pub fn start() -> Result<Self, String> {
@@ -117,8 +128,7 @@ impl Client {
             lines,
             last_lyrics: None,
             cached_asset: Lookup::new(),
-            warm: Warm::new(),
-            lyric_ready: Arc::new(AtomicBool::new(false)),
+            last_position: None,
         })
     }
     pub fn sample(&mut self) -> Observation {
@@ -172,21 +182,18 @@ impl Client {
                     self.last_lyrics = Some((key.clone(), raw, lyrics.clone()));
                     Some(lyrics)
                 });
-                // Nothing yet: the client will not ask for lyrics on its own unless
-                // one of its views is alive, so warm the view and let the next
-                // sample pick the document up.
-                if lyrics.is_some() {
-                    self.lyric_ready.store(true, Ordering::Release);
-                } else if s.playing {
-                    self.warm
-                        .request(&key, Instant::now(), self.lyric_ready.clone());
-                }
                 let lyric_source = lyrics.as_ref().map(|_| source);
+                let observed = Instant::now();
+                let sampled_at = match self.last_position {
+                    Some((last_raw, estimated, _)) if last_raw == raw => estimated,
+                    Some((_, _, seen)) => seen + (observed - seen) / 2,
+                    None => observed,
+                };
+                self.last_position = Some((raw, sampled_at, observed));
                 Observation::Snapshot(Snapshot {
                     duration_ms: duration / 10000,
                     raw_ms: raw / 10000,
-                    // Receipt is an upper bound, not a verified native field-update timestamp.
-                    sampled_at: Instant::now(),
+                    sampled_at,
                     playing: s.playing,
                     song_id: id,
                     queue_id: s.play_queue_item_id,

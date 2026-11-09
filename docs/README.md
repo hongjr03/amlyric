@@ -7,6 +7,7 @@ Current behavior is described by the root [README](../README.md).
 - [Development](../CONTRIBUTING.md): automated and interactive checks, evidence conventions.
 - [Validation index](validation/README.md): current results and clearly labeled historical records.
 - [Native external reader](research/native-external-reader.md): verified layout and consistency limits; implementation is now Rust.
+- [Upgrade compatibility and agent IPC](research/agent-ipc.md): why the version gate broke a no-op upgrade, and why the agent's own COM channel is single-tenant.
 
 Research records retain original paths and dates. They document observations and abandoned approaches; old source filenames, injection commands and fallback behavior in historical records do not describe current production code.
 

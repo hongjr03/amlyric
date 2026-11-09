@@ -1,5 +1,10 @@
 //! Copy a validated current-item snapshot; never invoke private media functions.
-use super::{Error, Sample, process::Memory, profile};
+//!
+//! Every vtable tag and field offset comes from [`Layout`], which is derived
+//! from the client's own binaries. Two offsets are discovered from live objects
+//! because the client exposes no getter for them: the content descriptor held by
+//! the current item, and the two string fields of the system URI object.
+use super::{Error, Sample, layout::Layout, process::Memory};
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -32,18 +37,24 @@ impl Default for Discovery {
 pub(super) struct Reader<M> {
     memory: M,
     base: u64,
+    layout: Layout,
     factory: Option<u64>,
     scan: Discovery,
     lyrics: Option<(LyricKey, String)>,
+    descriptor: Option<usize>,
+    uri: Option<(usize, usize)>,
 }
 impl<M: Memory> Reader<M> {
-    pub fn new(memory: M, base: u64) -> Self {
+    pub fn new(memory: M, base: u64, layout: Layout) -> Self {
         Self {
             memory,
             base,
+            layout,
             factory: None,
             scan: Discovery::default(),
             lyrics: None,
+            descriptor: None,
+            uri: None,
         }
     }
     pub fn reset(&mut self) {
@@ -54,14 +65,14 @@ impl<M: Memory> Reader<M> {
     fn number(&mut self, address: u64) -> Result<u64, Error> {
         Ok(u64_at(&self.memory.read(address, 8)?, 0))
     }
-    fn typed(&mut self, address: u64, kind: u64) -> Result<(), Error> {
-        if address == 0 || self.number(address)? != self.base + kind {
+    fn typed(&mut self, address: u64, kind: u32) -> Result<(), Error> {
+        if address == 0 || self.number(address)? != self.base + u64::from(kind) {
             return Err(Error::Transition);
         }
         Ok(())
     }
     fn discover(&mut self) -> Result<(), Error> {
-        let needle = (self.base + profile::FACTORY).to_le_bytes();
+        let needle = (self.base + u64::from(self.layout.factory)).to_le_bytes();
         let deadline = Instant::now() + Duration::from_millis(350);
         let mut batch = 0;
         while self.scan.address < 0x7fffffffffff {
@@ -98,7 +109,7 @@ impl<M: Memory> Reader<M> {
                                 if raw[offset..offset + 8] == needle {
                                     let candidate = cursor + offset as u64;
                                     if let Ok(player) = self.number(candidate + 8)
-                                        && self.typed(player, profile::PLAYER).is_ok()
+                                        && self.typed(player, self.layout.player).is_ok()
                                     {
                                         self.scan.candidates.insert(candidate);
                                     }
@@ -115,9 +126,9 @@ impl<M: Memory> Reader<M> {
         }
         let mut roots = Vec::new();
         for candidate in self.scan.candidates.clone() {
-            if self.typed(candidate, profile::FACTORY).is_ok()
+            if self.typed(candidate, self.layout.factory).is_ok()
                 && let Ok(player) = self.number(candidate + 8)
-                && self.typed(player, profile::PLAYER).is_ok()
+                && self.typed(player, self.layout.player).is_ok()
             {
                 roots.push(candidate);
             }
@@ -156,7 +167,8 @@ impl<M: Memory> Reader<M> {
         Ok(value)
     }
     fn adam_id(&mut self, descriptor: u64) -> Result<String, Error> {
-        let twins = self.memory.read(descriptor + 0x70, 16)?;
+        let at = descriptor + self.layout.descriptor_adam_id as u64;
+        let twins = self.memory.read(at, 16)?;
         let (wide, narrow) = (u64_at(&twins, 0), u64_at(&twins, 8));
         let pointer = if narrow != 0 { narrow } else { wide };
         let value = if pointer == 0 {
@@ -182,7 +194,7 @@ impl<M: Memory> Reader<M> {
                 .map_err(|_| Error::Unavailable)?
             }
         };
-        if self.memory.read(descriptor + 0x70, 16)? != twins {
+        if self.memory.read(at, 16)? != twins {
             return Err(Error::Transition);
         }
         if !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -190,81 +202,135 @@ impl<M: Memory> Reader<M> {
         }
         Ok(value)
     }
+    /// The item holds two descriptors: its own and its container's. The two
+    /// getters in `IContentDescriptorDriven` differ by a fixed displacement, so
+    /// the matching live pair identifies which field is the item's own.
+    fn descriptor_offset(&mut self, fields: &[u8]) -> Result<usize, Error> {
+        if let Some(offset) = self.descriptor {
+            return Ok(offset);
+        }
+        let wanted = self.base + u64::from(self.layout.descriptor);
+        let mut hits = Vec::new();
+        for offset in (0x40..fields.len().saturating_sub(7)).step_by(8) {
+            let pointer = u64_at(fields, offset);
+            if pointer != 0 && self.number(pointer).ok() == Some(wanted) {
+                hits.push(offset);
+            }
+        }
+        let delta = self.layout.descriptor_delta;
+        let mut own = None;
+        for offset in &hits {
+            if !hits.contains(&(offset + delta)) {
+                continue;
+            }
+            if own.is_some() {
+                return Err(Error::Unavailable);
+            }
+            own = Some(*offset);
+        }
+        let offset = own.ok_or(Error::Unavailable)?;
+        self.descriptor = Some(offset);
+        Ok(offset)
+    }
+    /// The artwork URI is one of two adjacent cached strings on the system URI
+    /// object. No getter names the field, so it is found by content: the only
+    /// string that parses as an artwork URI. The offsets are then reused.
+    fn uri_handle(&mut self, uri: u64) -> Option<(usize, u64)> {
+        if let Some((raw, absolute)) = self.uri {
+            let first = self.number(uri + raw as u64).ok()?;
+            if first != 0 {
+                return Some((raw, first));
+            }
+            let second = self.number(uri + absolute as u64).ok()?;
+            return (second != 0).then_some((absolute, second));
+        }
+        // The URI object must at least be a live COM object: its vtable and the
+        // first entry of that vtable have to be readable.
+        let vtable = self.number(uri).ok()?;
+        self.number(vtable).ok()?;
+        for offset in (0x20usize..0x200).step_by(8) {
+            let Some(handle) = self.number(uri + offset as u64).ok().filter(|h| *h != 0) else {
+                continue;
+            };
+            let Ok(text) = self.hstring(handle, 512) else {
+                continue;
+            };
+            if crate::NativeArtwork::parse(&text).is_some() {
+                self.uri = Some((offset, offset + 8));
+                return Some((offset, handle));
+            }
+        }
+        None
+    }
     /// Optional artwork failure never invalidates otherwise usable lyrics/time.
     fn artwork(&mut self, item: u64, artwork: u64) -> Result<Option<crate::NativeArtwork>, Error> {
-        let Some((uri_base, uri_size)) = self.memory.uri_module() else {
-            return Ok(None);
-        };
         if artwork == 0 {
             return Ok(None);
         }
-        self.typed(artwork, profile::ARTWORK)?;
-        let uri = self.number(artwork + 0x38)?;
+        self.typed(artwork, self.layout.artwork)?;
+        let uri = self.number(artwork + self.layout.artwork_uri as u64)?;
         if uri == 0 {
             return Ok(None);
         }
-        let vtable = self.number(uri)?;
-        if vtable < uri_base
-            || vtable
-                .checked_add(17 * 8)
-                .is_none_or(|end| end > uri_base + uri_size)
-            || self.number(vtable + 16 * 8)? != uri_base + profile::URI_RAW_GETTER
-            || self.number(vtable + 6 * 8)? != uri_base + profile::URI_ABSOLUTE_GETTER
-        {
-            return Ok(None);
-        }
         // Copy only a cached string; never call a getter to materialize one.
-        let raw = self.number(uri + 0x78)?;
-        let offset = if raw != 0 { 0x78 } else { 0x80 };
-        let handle = if raw != 0 {
-            raw
-        } else {
-            self.number(uri + offset)?
-        };
-        if handle == 0 {
+        let Some((offset, handle)) = self.uri_handle(uri) else {
             return Ok(None);
-        }
+        };
         let text = self.hstring(handle, 512)?;
         let key = crate::NativeArtwork::parse(&text);
-        if self.number(item + 0xd0)? != artwork
-            || self.number(artwork)? != self.base + profile::ARTWORK
-            || self.number(artwork + 0x38)? != uri
-            || self.number(uri)? != vtable
-            || self.number(uri + offset)? != handle
+        if self.number(item + self.layout.item_artwork as u64)? != artwork
+            || self.number(artwork)? != self.base + u64::from(self.layout.artwork)
+            || self.number(artwork + self.layout.artwork_uri as u64)? != uri
+            || self.number(uri + offset as u64)? != handle
         {
             return Ok(None);
         }
         Ok(key)
     }
     pub fn snapshot(&mut self) -> Result<Sample, Error> {
+        let layout = self.layout;
         if self.factory.is_none() {
             self.discover()?;
         }
         let factory = self.factory.unwrap();
-        self.typed(factory, profile::FACTORY)?;
-        let player = self.number(factory + 8)?;
-        self.typed(player, profile::PLAYER)?;
-        let item = self.number(player + 0x28)?;
-        let state = self.number(player + 0xf8)?;
+        self.typed(factory, layout.factory)?;
+        let player = self.number(factory + layout.factory_current as u64)?;
+        self.typed(player, layout.player)?;
+        let item = self.number(player + layout.player_item as u64)?;
+        let state = self.number(player + layout.player_state as u64)?;
         if item == 0 {
-            if self.number(factory + 8)? != player || self.number(player + 0x28)? != 0 {
+            if self.number(factory + layout.factory_current as u64)? != player
+                || self.number(player + layout.player_item as u64)? != 0
+            {
                 return Err(Error::Transition);
             }
             self.lyrics = None;
             return Ok(Sample::default());
         }
-        self.typed(item, profile::ITEM)?;
-        self.typed(state, profile::STATE)?;
-        let fields = self.memory.read(item, 0x1f0)?;
-        let queue = i64_at(&fields, 0x98);
-        let descriptor = u64_at(&fields, 0xa0);
-        self.typed(descriptor, profile::DESCRIPTOR)?;
-        let flags = self.memory.read(state + 0x28, 3)?;
+        self.typed(item, layout.item)?;
+        self.typed(state, layout.state)?;
+        let span = [
+            layout.item_queue,
+            layout.item_title,
+            layout.item_position,
+            layout.item_duration,
+            layout.item_lyrics,
+            layout.item_artwork,
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0)
+            + 8;
+        let fields = self.memory.read(item, span)?;
+        let queue = i64_at(&fields, layout.item_queue);
+        let descriptor = u64_at(&fields, self.descriptor_offset(&fields)?);
+        self.typed(descriptor, layout.descriptor)?;
+        let flags = self.memory.read(state + layout.state_flags as u64, 3)?;
         if flags.iter().any(|b| *b > 1) {
             return Err(Error::Transition);
         }
-        let position = i64_at(&fields, 0x158);
-        let duration = i64_at(&fields, 0x160);
+        let position = i64_at(&fields, layout.item_position);
+        let duration = i64_at(&fields, layout.item_duration);
         if position < 0 || duration < 0 {
             return Err(Error::Transition);
         }
@@ -272,57 +338,71 @@ impl<M: Memory> Reader<M> {
             item_present: true,
             adam_id: Some(self.adam_id(descriptor)?),
             play_queue_item_id: Some(queue.to_string()),
-            title: self.hstring(u64_at(&fields, 0x110), 4096)?,
+            title: self.hstring(u64_at(&fields, layout.item_title), 4096)?,
             position_100ns: position.to_string(),
             duration_100ns: duration.to_string(),
             playing: flags[1] != 0 || (flags[0] == 0 && flags[2] != 0),
             raw_ttml: None,
             artwork: None,
         };
-        sample.artwork = self.artwork(item, u64_at(&fields, 0xd0)).ok().flatten();
-        let lyrics = u64_at(&fields, 0x1e8);
+        let artwork = u64_at(&fields, layout.item_artwork);
+        sample.artwork = self.artwork(item, artwork).ok().flatten();
+        let lyrics = u64_at(&fields, layout.item_lyrics);
         if lyrics != 0 {
-            self.typed(lyrics, profile::LYRICS)?;
-            let lyric_fields = self.memory.read(lyrics + 0x30, 16)?;
-            let (status, source, handle) = (
-                u32_at(&lyric_fields, 0),
-                u32_at(&lyric_fields, 4),
-                u64_at(&lyric_fields, 8),
+            self.typed(lyrics, layout.lyrics)?;
+            let status = u32_at(
+                &self.memory.read(lyrics + layout.lyrics_state as u64, 4)?,
+                0,
             );
+            let source = u32_at(
+                &self.memory.read(lyrics + layout.lyrics_source as u64, 4)?,
+                0,
+            );
+            let handle = self.number(lyrics + layout.lyrics_ttml as u64)?;
             let key = (item, queue, lyrics, status, source, handle);
             if status == 3 {
                 if self.lyrics.as_ref().is_none_or(|(old, _)| *old != key) {
-                    self.lyrics = Some((key, self.hstring(handle, 4 * 1024 * 1024)?));
+                    let raw = self.hstring(handle, 4 * 1024 * 1024)?;
+                    if !raw.trim_start().starts_with('<') {
+                        return Err(Error::Unavailable);
+                    }
+                    self.lyrics = Some((key, raw));
                 }
                 sample.raw_ttml = self.lyrics.as_ref().map(|(_, raw)| raw.clone());
             }
-            if self.memory.read(lyrics + 0x30, 16)? != lyric_fields {
+            if u32_at(
+                &self.memory.read(lyrics + layout.lyrics_state as u64, 4)?,
+                0,
+            ) != status
+                || self.number(lyrics + layout.lyrics_ttml as u64)? != handle
+            {
                 return Err(Error::Transition);
             }
         }
         for (address, kind) in [
-            (factory, profile::FACTORY),
-            (player, profile::PLAYER),
-            (item, profile::ITEM),
-            (state, profile::STATE),
-            (descriptor, profile::DESCRIPTOR),
+            (factory, layout.factory),
+            (player, layout.player),
+            (item, layout.item),
+            (state, layout.state),
+            (descriptor, layout.descriptor),
         ] {
             self.typed(address, kind)?;
         }
-        if self.number(factory + 8)? != player
-            || self.number(player + 0x28)? != item
-            || self.number(player + 0xf8)? != state
-            || self.memory.read(item + 0x98, 16)? != fields[0x98..0xa8]
-            || self.number(item + 0x1e8)? != lyrics
-            || self.memory.read(state + 0x28, 3)? != flags
-            || self.number(item + 0x110)? != u64_at(&fields, 0x110)
+        if self.number(factory + layout.factory_current as u64)? != player
+            || self.number(player + layout.player_item as u64)? != item
+            || self.number(player + layout.player_state as u64)? != state
+            || self.memory.read(item + layout.item_queue as u64, 16)?
+                != fields[layout.item_queue..layout.item_queue + 16]
+            || self.number(item + layout.item_lyrics as u64)? != lyrics
+            || self.memory.read(state + layout.state_flags as u64, 3)? != flags
+            || self.number(item + layout.item_title as u64)? != u64_at(&fields, layout.item_title)
             || Some(self.adam_id(descriptor)?) != sample.adam_id
         {
             return Err(Error::Transition);
         }
         // A replacement artwork object during the rest of this copy is a miss.
-        if self.number(item + 0xd0)? != u64_at(&fields, 0xd0)
-            || self.artwork(item, u64_at(&fields, 0xd0)).ok().flatten() != sample.artwork
+        if self.number(item + layout.item_artwork as u64)? != artwork
+            || self.artwork(item, artwork).ok().flatten() != sample.artwork
         {
             sample.artwork = None;
         }

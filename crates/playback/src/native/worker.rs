@@ -11,7 +11,7 @@ use std::{
 trait Host {
     type Memory: Memory;
     fn processes(&mut self) -> Result<Vec<u32>, Error>;
-    fn open(&mut self, pid: u32) -> Result<(Self::Memory, u64), Error>;
+    fn open(&mut self, pid: u32) -> Result<(Self::Memory, u64, super::layout::Layout), Error>;
 }
 struct Windows;
 impl Host for Windows {
@@ -19,7 +19,7 @@ impl Host for Windows {
     fn processes(&mut self) -> Result<Vec<u32>, Error> {
         process::processes()
     }
-    fn open(&mut self, pid: u32) -> Result<(Process, u64), Error> {
+    fn open(&mut self, pid: u32) -> Result<(Process, u64, super::layout::Layout), Error> {
         Process::open(pid)
     }
 }
@@ -70,8 +70,8 @@ impl<H: Host> Controller<H> {
         }
         let result = (|| {
             if self.reader.is_none() {
-                let (memory, base) = self.host.open(pid)?;
-                self.reader = Some((pid, Reader::new(memory, base)));
+                let (memory, base, layout) = self.host.open(pid)?;
+                self.reader = Some((pid, Reader::new(memory, base, layout)));
             }
             self.reader.as_mut().unwrap().1.snapshot()
         })();
@@ -137,6 +137,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::layout::Layout;
     use std::{
         collections::VecDeque,
         sync::{
@@ -144,6 +145,34 @@ mod tests {
             atomic::{AtomicUsize, Ordering},
         },
     };
+    /// Root discovery only needs the two vtable tags used below.
+    fn test_layout() -> Layout {
+        Layout {
+            factory: 0x30000,
+            player: 0x30001,
+            item: 0,
+            state: 0,
+            descriptor: 0,
+            lyrics: 0,
+            artwork: 0,
+            factory_current: 0x8,
+            player_item: 0x28,
+            player_state: 0xf8,
+            item_artwork: 0,
+            item_title: 0,
+            item_position: 0,
+            item_duration: 0,
+            item_queue: 0,
+            item_lyrics: 0,
+            state_flags: 0,
+            descriptor_adam_id: 0,
+            descriptor_delta: 0x40,
+            lyrics_state: 0,
+            lyrics_source: 0,
+            lyrics_ttml: 0,
+            artwork_uri: 0,
+        }
+    }
     struct Empty {
         drops: Arc<AtomicUsize>,
         usable: bool,
@@ -160,10 +189,10 @@ mod tests {
             }
             let mut bytes = Vec::new();
             for offset in (0..size).step_by(8) {
-                let value = match address + offset as u64 {
-                    0x10000 => super::super::profile::FACTORY,
+                let value: u64 = match address + offset as u64 {
+                    0x10000 => 0x30000,
                     0x10008 => 0x20000,
-                    0x20000 => super::super::profile::PLAYER,
+                    0x20000 => 0x30001,
                     0x20028 | 0x200f8 => 0,
                     _ => return Err(Error::Transition),
                 };
@@ -194,7 +223,7 @@ mod tests {
         fn processes(&mut self) -> Result<Vec<u32>, Error> {
             Ok(self.pids.pop_front().unwrap())
         }
-        fn open(&mut self, _: u32) -> Result<(Empty, u64), Error> {
+        fn open(&mut self, _: u32) -> Result<(Empty, u64, Layout), Error> {
             self.opens.fetch_add(1, Ordering::SeqCst);
             if self.unsupported {
                 Err(Error::Unsupported)
@@ -205,6 +234,7 @@ mod tests {
                         usable: self.usable,
                     },
                     0,
+                    test_layout(),
                 ))
             }
         }

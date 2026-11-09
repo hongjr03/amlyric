@@ -4,7 +4,6 @@ mod cache;
 mod model;
 pub mod native;
 mod resolver;
-mod warm;
 pub use amlyric_core::clock;
 pub use model::{LyricSource, NativeArtwork, Snapshot};
 use native::{Client, Observation};

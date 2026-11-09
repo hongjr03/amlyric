@@ -1,5 +1,5 @@
 use super::*;
-use crate::native::process::Region;
+use crate::native::{layout::Layout, process::Region};
 use std::collections::BTreeMap;
 const BASE: u64 = 0x180000000;
 const FACTORY: u64 = 0x100000;
@@ -8,17 +8,48 @@ const ITEM: u64 = 0x120000;
 const STATE: u64 = 0x130000;
 const DESCRIPTOR: u64 = 0x140000;
 const LYRICS: u64 = 0x150000;
+const CONTAINER: u64 = 0x1d0000;
 const STRING: u64 = 0x160000;
 const HEADER: u64 = 0x170000;
 const TEXT: u64 = 0x180000;
 const TTML: &str = "<tt><body><p>fixture</p></body></tt>";
+
+/// The same shape the derivation produces for the shipped client.
+fn layout() -> Layout {
+    Layout {
+        factory: FACTORY as u32,
+        player: PLAYER as u32,
+        item: ITEM as u32,
+        state: STATE as u32,
+        descriptor: DESCRIPTOR as u32,
+        lyrics: LYRICS as u32,
+        artwork: ART as u32,
+        factory_current: 0x8,
+        player_item: 0x28,
+        player_state: 0xf8,
+        item_artwork: 0xd0,
+        item_title: 0x110,
+        item_position: 0x158,
+        item_duration: 0x160,
+        item_queue: 0x98,
+        item_lyrics: 0x1e8,
+        state_flags: 0x28,
+        descriptor_adam_id: 0x70,
+        descriptor_delta: 0x40,
+        lyrics_state: 0x30,
+        lyrics_source: 0x34,
+        lyrics_ttml: 0x38,
+        artwork_uri: 0x38,
+    }
+}
+
 #[derive(Default)]
 struct Fixture {
     bytes: BTreeMap<u64, u8>,
     change: Option<fn(&mut Fixture)>,
     regions: Vec<(u64, u64)>,
-    uri_verified: bool,
 }
+
 impl Fixture {
     fn put(&mut self, address: u64, bytes: &[u8]) {
         for (i, b) in bytes.iter().enumerate() {
@@ -31,12 +62,13 @@ impl Fixture {
     fn new() -> Self {
         let mut m = Self::default();
         for (address, kind) in [
-            (FACTORY, profile::FACTORY),
-            (PLAYER, profile::PLAYER),
-            (ITEM, profile::ITEM),
-            (STATE, profile::STATE),
-            (DESCRIPTOR, profile::DESCRIPTOR),
-            (LYRICS, profile::LYRICS),
+            (FACTORY, FACTORY),
+            (PLAYER, PLAYER),
+            (ITEM, ITEM),
+            (STATE, STATE),
+            (DESCRIPTOR, DESCRIPTOR),
+            (LYRICS, LYRICS),
+            (CONTAINER, DESCRIPTOR),
         ] {
             m.put(address, &[0; 0x300]);
             m.number(address, BASE + kind);
@@ -47,6 +79,7 @@ impl Fixture {
             (PLAYER + 0xf8, STATE),
             (ITEM + 0x98, 42),
             (ITEM + 0xa0, DESCRIPTOR),
+            (ITEM + 0xe0, CONTAINER),
             (ITEM + 0x158, 123450000),
             (ITEM + 0x160, 2000000000),
             (ITEM + 0x1e8, LYRICS),
@@ -73,10 +106,8 @@ impl Fixture {
         m
     }
 }
+
 impl Memory for Fixture {
-    fn uri_module(&self) -> Option<(u64, u64)> {
-        self.uri_verified.then_some((0x70000000, 0x100000))
-    }
     fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error> {
         if address == TEXT
             && let Some(change) = self.change.take()
@@ -104,11 +135,13 @@ impl Memory for Fixture {
             }))
     }
 }
+
 fn reader() -> Reader<Fixture> {
-    let mut r = Reader::new(Fixture::new(), BASE);
+    let mut r = Reader::new(Fixture::new(), BASE, layout());
     r.factory = Some(FACTORY);
     r
 }
+
 #[test]
 fn complete_asset_and_identity_from_current_item() {
     let s = reader().snapshot().unwrap();
@@ -118,6 +151,7 @@ fn complete_asset_and_identity_from_current_item() {
     assert_eq!(s.raw_ttml.as_deref(), Some(TTML));
     assert!(s.playing);
 }
+
 #[test]
 fn changes_during_lyric_copy_discard_entire_snapshot() {
     for change in [
@@ -133,6 +167,7 @@ fn changes_during_lyric_copy_discard_entire_snapshot() {
         assert_eq!(r.snapshot(), Err(Error::Transition));
     }
 }
+
 #[test]
 fn pause_gated_asset_and_empty_current_do_not_publish_old_data() {
     let mut r = reader();
@@ -143,6 +178,7 @@ fn pause_gated_asset_and_empty_current_do_not_publish_old_data() {
     r.memory.number(PLAYER + 0x28, 0);
     assert!(!r.snapshot().unwrap().item_present);
 }
+
 #[test]
 fn oversized_and_malformed_strings_rejected() {
     let mut r = reader();
@@ -156,6 +192,14 @@ fn oversized_and_malformed_strings_rejected() {
     r.memory.put(STRING + 12, b"123x56");
     assert_eq!(r.snapshot(), Err(Error::Unavailable));
 }
+
+#[test]
+fn non_ttml_lyric_string_is_rejected() {
+    let mut r = reader();
+    r.memory.put(TEXT, &[b'x', 0]);
+    assert_eq!(r.snapshot(), Err(Error::Unavailable));
+}
+
 #[test]
 fn already_materialized_wide_song_id_works_without_conversion() {
     let mut r = reader();
@@ -170,18 +214,41 @@ fn already_materialized_wide_song_id_works_without_conversion() {
     );
     assert_eq!(r.snapshot().unwrap().adam_id.as_deref(), Some("123456"));
 }
+
+#[test]
+fn descriptor_field_is_identified_by_the_container_pair() {
+    // The item exposes its own descriptor and its container's; the derived
+    // distance between the two getters picks the item's own field.
+    let mut r = reader();
+    assert_eq!(r.snapshot().unwrap().adam_id.as_deref(), Some("123456"));
+    assert_eq!(r.descriptor, Some(0xa0));
+    // Only one descriptor in the object is not enough to identify the field.
+    let mut r = reader();
+    r.memory.number(ITEM + 0xe0, 0);
+    assert_eq!(r.snapshot(), Err(Error::Unavailable));
+    // A second matching pair is ambiguous, not a guess.
+    let mut r = reader();
+    r.memory.number(ITEM + 0x140, DESCRIPTOR);
+    r.memory.number(ITEM + 0x180, CONTAINER);
+    assert_eq!(r.snapshot(), Err(Error::Unavailable));
+}
+
 #[test]
 fn discovery_requires_exactly_one_verified_root() {
-    let mut r = Reader::new(Fixture::new(), BASE);
+    let mut r = Reader::new(Fixture::new(), BASE, layout());
     assert!(r.snapshot().is_ok());
     let mut m = Fixture::new();
     let second = 0x190000;
     m.put(second, &[0; 0x300]);
-    m.number(second, BASE + profile::FACTORY);
+    m.number(second, BASE + u64::from(layout().factory));
     m.number(second + 8, PLAYER);
     m.regions.push((second, 0x300));
-    assert_eq!(Reader::new(m, BASE).snapshot(), Err(Error::Unavailable));
+    assert_eq!(
+        Reader::new(m, BASE, layout()).snapshot(),
+        Err(Error::Unavailable)
+    );
 }
+
 #[test]
 fn discovery_budget_and_continuation_are_bounded() {
     struct Sparse(Fixture);
@@ -212,36 +279,33 @@ fn discovery_budget_and_continuation_are_bounded() {
         }
     }
     let mut memory = Fixture::new();
-    memory.number(0x5000000, BASE + profile::FACTORY);
+    memory.number(0x5000000, BASE + u64::from(layout().factory));
     memory.number(0x5000008, PLAYER);
-    let mut r = Reader::new(Sparse(memory), BASE);
+    let mut r = Reader::new(Sparse(memory), BASE, layout());
     assert_eq!(r.snapshot(), Err(Error::Discovering));
     assert!(r.scan.bytes <= 64 * 1024 * 1024);
     assert!(r.scan.address > 0x10000);
     assert!(r.snapshot().is_ok());
-    let mut r = Reader::new(Fixture::new(), BASE);
+    let mut r = Reader::new(Fixture::new(), BASE, layout());
     r.scan.bytes = 2 * 1024 * 1024 * 1024;
     assert_eq!(r.snapshot(), Err(Error::Unavailable));
 }
 
 const ART: u64 = 0x190000;
 const URI: u64 = 0x1a0000;
-const URI_TABLE: u64 = 0x70010000;
+const URI_TABLE: u64 = 0x7001_0000;
 const URI_HEADER: u64 = 0x1b0000;
 const URI_TEXT: u64 = 0x1c0000;
+
 fn artwork_reader() -> Reader<Fixture> {
     let mut r = reader();
-    r.memory.uri_verified = true;
     r.memory.put(ART, &[0; 0x100]);
     r.memory.put(URI, &[0; 0x100]);
     r.memory.number(ITEM + 0xd0, ART);
-    r.memory.number(ART, BASE + profile::ARTWORK);
+    r.memory.number(ART, BASE + u64::from(layout().artwork));
     r.memory.number(ART + 0x38, URI);
     r.memory.number(URI, URI_TABLE);
-    r.memory
-        .number(URI_TABLE + 16 * 8, 0x70000000 + profile::URI_RAW_GETTER);
-    r.memory
-        .number(URI_TABLE + 6 * 8, 0x70000000 + profile::URI_ABSOLUTE_GETTER);
+    r.memory.number(URI_TABLE, 0x7000_1234);
     let text = "amp-artwork-id://42.dbid/874F2145-5D3F-47ED-81AC-797D092DC321_1.1";
     r.memory.put(URI_HEADER, &[0; 24]);
     r.memory
@@ -257,27 +321,31 @@ fn artwork_reader() -> Reader<Fixture> {
     r.memory.number(URI + 0x78, URI_HEADER);
     r
 }
+
 #[test]
 fn current_artwork_is_optional_gated_and_rechecked_without_losing_lyrics() {
     let mut r = artwork_reader();
     let s = r.snapshot().unwrap();
     assert_eq!(s.artwork.as_ref().unwrap().library_id, 42);
+    assert_eq!(r.uri, Some((0x78, 0x80)));
     assert_eq!(s.raw_ttml.as_deref(), Some(TTML));
     r.memory.number(URI + 0x78, 0);
     r.memory.number(URI + 0x80, URI_HEADER);
     assert!(r.snapshot().unwrap().artwork.is_some());
-    for change in [
-        (|m: &mut Fixture| m.uri_verified = false) as fn(&mut Fixture),
-        |m| m.number(ART, BASE + profile::ITEM),
+    for (index, change) in [
+        (|m: &mut Fixture| m.put(URI_TEXT, &[b'x', 0])) as fn(&mut Fixture),
+        |m| m.number(ART, BASE + ITEM),
         |m| m.number(URI + 0x78, 0),
-        |m| m.number(URI_TABLE + 16 * 8, 0x70000000),
         |m| m.put(URI_HEADER + 4, &513u32.to_le_bytes()),
         |m| m.number(URI, 0x1234),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut r = artwork_reader();
         change(&mut r.memory);
         let s = r.snapshot().unwrap();
-        assert!(s.artwork.is_none());
+        assert!(s.artwork.is_none(), "case {index}: {:?}", s.artwork);
         assert_eq!(s.raw_ttml.as_deref(), Some(TTML));
     }
     // The artwork was copied before TTML. Changing it during the latter must

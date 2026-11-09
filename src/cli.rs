@@ -7,6 +7,13 @@ pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--native-worker") if args.len() == 1 => playback::native::run_worker(),
+        Some("doctor") if args.len() == 1 => match playback::native::describe_layout() {
+            Ok(report) => println!("{report}"),
+            Err(reason) => {
+                eprintln!("派生失败: {reason}");
+                std::process::exit(1);
+            }
+        },
         Some("status") => {
             let seconds = match &args[1..] {
                 [] => 8,

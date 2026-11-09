@@ -46,7 +46,12 @@ raw-window-handle = "0.6"
 winit = "0.30.13"
 rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
 
-# Only the independent SMTC diagnostic example needs these WinRT features.
+# Only the independent diagnostic examples need these extra features.
 [dev-dependencies]
-windows = { workspace = true, features = ["Media_Control"] }
+windows = { workspace = true, features = [
+    "Media_Control",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+] }
 windows-future = "0.3"

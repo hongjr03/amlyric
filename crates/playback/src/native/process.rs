@@ -1,5 +1,5 @@
 //! Read-only process access. Remote addresses are never dereferenced locally.
-use super::{Error, profile};
+use super::{Error, layout::Layout, profile};
 use std::{mem::size_of, path::PathBuf};
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, HANDLE},
@@ -55,7 +55,9 @@ pub(super) fn processes() -> Result<Vec<u32>, Error> {
     }
     Ok(pids)
 }
-fn module(pid: u32, name: &str) -> Result<(u64, u64, PathBuf), Error> {
+
+/// Modules of `pid` as `(base, size, path)`.
+fn modules(pid: u32) -> Result<Vec<(u64, u64, PathBuf)>, Error> {
     let h = Handle(
         unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) }
             .map_err(|_| Error::Unavailable)?,
@@ -64,60 +66,72 @@ fn module(pid: u32, name: &str) -> Result<(u64, u64, PathBuf), Error> {
         dwSize: size_of::<MODULEENTRY32W>() as u32,
         ..Default::default()
     };
+    let mut out = Vec::new();
     unsafe {
         Module32FirstW(h.0, &mut entry).map_err(|_| Error::Unavailable)?;
         loop {
-            if wide(&entry.szModule).eq_ignore_ascii_case(name) {
-                return Ok((
-                    entry.modBaseAddr as u64,
-                    u64::from(entry.modBaseSize),
-                    PathBuf::from(wide(&entry.szExePath)),
-                ));
-            }
+            out.push((
+                entry.modBaseAddr as u64,
+                u64::from(entry.modBaseSize),
+                PathBuf::from(wide(&entry.szExePath)),
+            ));
             if Module32NextW(h.0, &mut entry).is_err() {
                 break;
             }
         }
     }
-    Err(Error::Unavailable)
+    Ok(out)
 }
+
+fn module(pid: u32, name: &str) -> Result<(u64, u64, PathBuf), Error> {
+    modules(pid)?
+        .into_iter()
+        .find(|(_, _, path)| {
+            path.file_name()
+                .is_some_and(|file| file.eq_ignore_ascii_case(name))
+        })
+        .ok_or(Error::Unavailable)
+}
+
 pub(super) struct Region {
     pub base: u64,
     pub size: u64,
     pub readable_private: bool,
 }
+
 /// Internal seam shared by Windows process memory and sparse regression fixtures.
 pub(super) trait Memory {
     fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error>;
     fn region(&mut self, address: u64) -> Result<Option<Region>, Error>;
-    /// Only present when the system URI implementation's exact binary is verified.
-    fn uri_module(&self) -> Option<(u64, u64)> {
-        None
-    }
 }
+
 pub(super) struct Process {
     handle: Handle,
-    uri_module: Option<(u64, u64)>,
 }
+
+/// Derives the layout from the client's own files, before any handle is opened.
+pub(super) fn layout_for(pid: u32) -> Result<(u64, Layout), Error> {
+    let (base, _, path) = module(pid, "AMP.Services.dll")?;
+    let directory = path.parent().ok_or(Error::Unavailable)?;
+    let layout = profile::derive(directory).map_err(|reason| {
+        eprintln!("[amlyric] 布局派生失败 ({reason})");
+        Error::Unsupported
+    })?;
+    Ok((base, layout))
+}
+
 impl Process {
-    pub fn open(pid: u32) -> Result<(Self, u64), Error> {
-        let (base, _, path) = module(pid, "AMP.Services.dll")?;
-        // Gate layout access before acquiring a target-process handle.
-        profile::verify(&path)?;
+    pub fn open(pid: u32) -> Result<(Self, u64, Layout), Error> {
+        let (base, layout) = layout_for(pid)?;
         let handle = Handle(
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }
                 .map_err(|_| Error::Unavailable)?,
         );
-        let uri_module = module(pid, "iertutil.dll")
-            .ok()
-            .and_then(|(base, size, path)| profile::verify_uri(&path).then_some((base, size)));
-        Ok((Self { handle, uri_module }, base))
+        Ok((Self { handle }, base, layout))
     }
 }
+
 impl Memory for Process {
-    fn uri_module(&self) -> Option<(u64, u64)> {
-        self.uri_module
-    }
     fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error> {
         if !(0x10000..0x7fffffffffff).contains(&address)
             || !(1..=8 * 1024 * 1024).contains(&size)

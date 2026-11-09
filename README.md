@@ -12,6 +12,7 @@ Apple Music for Windows 的桌面歌词悬浮窗。正式运行链路全部使�
 cargo build --locked
 cargo run                         # 悬浮窗
 cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
+cargo run -- doctor                # 从客户端文件派生布局并打印
 ```
 
 构建后可直接运行 `target/debug/amlyric.exe`，或使用 `cargo build --release --locked` 构建发布版本。字体与读取 worker 均包含在同一个 exe 内。`AMLYRIC_DISABLE_NATIVE` 可禁止原生读取；旧 `AMLYRIC_PYTHON` 设置已移除。
@@ -20,16 +21,16 @@ cargo run -- status --seconds 8    # 原生身份、位置和歌词结构
 
 ## 歌曲与歌词
 
-- 只读布局目前支持 Apple Music **1.1792.39682.0 x64**。在打开目标进程前核对包名和 `AMP.Services.dll` SHA-256，未知版本明确报告不可用。
+- 只读布局不按版本钉死：接口方法序取自客户端随包的 `AMP.Services.winmd`，vtable 由 `AMP.Services.dll` 的 MSVC RTTI 定位，字段偏移由对应 getter 反汇编得到（`native/{image,metadata,layout}.rs`）。派生结果必须自洽（字段相邻关系、vtable 唯一、偏移范围），否则报告源不可用而不是猜。`amlyric doctor` 会打印派生结果。
 - 读取 worker 由同一个 exe 的内部模式运行，只申请查询与读取权限。分批寻找唯一有效工厂，再沿 `Current → NowPlayingItem → ContentDescriptor` 取得 AdamId，复制后复核身份、类型、状态和歌词句柄。无注入、远程调用或目标内存写入。
 - 原生当前项是身份来源；SMTC、目录搜索、缓存顺序、ISRC 和邻近时间都不会替代它。独立 SMTC 诊断保留在 `examples/playback_health.rs`，不进入正式链路。
 - 歌词优先跟随当前项 TTML：客户端有真实逐字时间就显示逐字，只有逐行就显示逐行，更新或撤回也跟随客户端。没有独立接口、时间轴拼接或虚构逐字时间。
 - 客户端把“抓取歌词”和“装进当前项”分成两步：当前项还没有 TTML 时，按原生 AdamId 精确读取客户端自己已经落盘的同一份歌词资产（`lyric_source=client_cache`），不点客户端界面、不联网、不登录。两者字节一致性已核对。
-- 客户端不会自己为每首歌请求歌词，因此本程序会在后台把客户端的歌词开关短暂切到开，**歌词一到就立刻切回**：隐藏窗口时用户完全看不到，窗口可见时面板会短暂出现再收回；不抢焦点。开关标识与预期不符时静默退回只显示封面。实测换曲后有歌词的曲目在 0–1.5 秒内出现。详细状态与边界见[歌词来源](docs/research/lyrics-demand.md)。
+- 本程序**不改动客户端界面**，也不代替用户打开歌词页。歌词只来自客户端自己已经抓取并安装的资产：客户端把某首歌的歌词装进当前项，或写进自己的 HTTP 缓存，本程序在几次轮询内就会显示；两者都没有时只显示封面，`status` 的 `lyric_source` 说明来源。详细边界见[歌词来源](docs/research/lyrics-demand.md)。
 - 当前项没有可用歌词时只显示封面，不显示“暂无歌词”提示或空气泡。`status` 的 `lyric_source` 会标明本次来自原生还是客户端缓存。
 - TTML 保留混合文本、词间空格、翻译、agents、重叠主唱和独立伴唱。原生读取与解析结果仅在内存复用，不保存歌词正文或认证信息。
 
-时间仍来自**客户端缓存位置和本地单调时钟插值**，暂停和 seek 重锚定，连续 3 秒没有进度更新时停止外推。外部快照不是播放器内部原子事务；尚未接入引擎时钟，不承诺毫秒级可听同步精度。
+时间仍来自**客户端缓存位置和本地单调时钟插值**，暂停和 seek 重锚定，连续 3 秒没有进度更新时停止外推。该字段约每秒更新一次（毫秒精度），采样时刻取相邻两次观测的中点，因此锚点误差约为半个轮询间隔；客户端自己的逐字渲染用的是同一个锚点。外部快照不是播放器内部原子事务，不承诺毫秒级可听同步精度。
 
 ## 悬浮窗
 
@@ -59,4 +60,4 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 
 本次拆分与精简测试的结果见[workspace 验证](docs/validation/workspace.md)，免登录本地资源实测见[客户端资源验证](docs/validation/client-resources.md)。另有 5 项需要桌面或实时客户端/音频的测试默认忽略。旧 Python 读取器及其测试已删除；`tests/desktop/` 中只保留当前气泡检查及共用辅助代码，不是运行依赖。
 
-当前证据见[验证索引](docs/validation/README.md)，历史调研见[文档索引](docs/README.md)。历史 Frida 实验曾崩溃，具体触发点仍未查明；生产代码已移除该路径。短时检查不等于长期稳定性或可听同步验收。
+当前证据见[验证索引](docs/validation/README.md)，历史调研见[文档索引](docs/README.md)。升级兼容与 agent IPC 的实测结论见[升级兼容调查](docs/research/agent-ipc.md)。历史 Frida 实验曾崩溃，具体触发点仍未查明；生产代码已移除该路径。短时检查不等于长期稳定性或可听同步验收。

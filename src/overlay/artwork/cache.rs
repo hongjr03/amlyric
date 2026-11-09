@@ -58,10 +58,13 @@ fn header(root: &Path) -> Option<[u8; 160]> {
     let mut source = fs::File::open(&path).ok()?;
     let mut bytes = [0; 160];
     source.read_exact(&mut bytes).ok()?;
-    // This private format is accepted only for the observed client format version.
+    // Structural check only: the format tag, the header size and a numeric
+    // version string. Pinning the exact build would break on every upgrade.
+    let version = bytes[16..32].split(|b| *b == 0).next()?;
     if bytes[..4] != *b"hfma"
         || u32::from_le_bytes(bytes[4..8].try_into().ok()?) != 160
-        || bytes[16..32].split(|b| *b == 0).next()? != b"1.7.0.155"
+        || version.is_empty()
+        || !version.iter().all(|b| b.is_ascii_digit() || *b == b'.')
     {
         return None;
     }
