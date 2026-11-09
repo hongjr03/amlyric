@@ -37,7 +37,7 @@ open dist/Amlyric.app
 | `amlyric demo` | 合成场景预览，完全不读取「音乐」 |
 | `amlyric pipeline` | 用固定假源跑完整链路（缓存 → TTML → 布局 → 窗口），用于桌面验证 |
 | `amlyric render [路径]` | 离屏渲染真实气泡预览 PNG（同时导出 `-mesh.png` 网格纹理），不需要屏幕录制权限 |
-| `amlyric selftest` | 15 项内置检查，无需 Xcode/XCTest |
+| `amlyric selftest` | 16 项内置检查，无需 Xcode/XCTest |
 | `amlyric help` | 用法 |
 | `--no-status-item` | 隐藏菜单栏图标 |
 

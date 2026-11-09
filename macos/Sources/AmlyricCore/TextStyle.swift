@@ -3,7 +3,17 @@ import CoreGraphics
 
 public enum TextStyle {
     public static func font(_ content: TextContent) -> NSFont {
-        NSFont.systemFont(ofSize: content.size, weight: content.bold ? .semibold : .regular)
+        let weight: NSFont.Weight = content.bold ? .semibold : .regular
+        let base = NSFont.systemFont(ofSize: content.size, weight: weight)
+        // `systemFont` falls back to `.PingFangUIDisplaySC-Regular` for CJK, so
+        // Chinese lead lyrics would lose the semibold weight. Point the cascade
+        // at PingFang explicitly, in the song's script order.
+        let face = content.bold ? "Semibold" : "Regular"
+        let simplified = NSFontDescriptor(name: "PingFangSC-\(face)", size: content.size)
+        let traditional = NSFontDescriptor(name: "PingFangTC-\(face)", size: content.size)
+        let cascade = content.hant ? [traditional, simplified] : [simplified, traditional]
+        let descriptor = base.fontDescriptor.addingAttributes([.cascadeList: cascade])
+        return NSFont(descriptor: descriptor, size: content.size) ?? base
     }
 
     public static func paragraph(_ content: TextContent) -> NSParagraphStyle {

@@ -2,6 +2,7 @@ import Foundation
 import Dispatch
 import CoreGraphics
 import AppKit
+import CoreText
 @_exported import AmlyricCore
 
 /// One assertion suite, shared by `swift test` (XCTest, needs full Xcode) and
@@ -59,6 +60,7 @@ public enum Checks {
         ("Config load/save", configRoundTrip),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
         ("AppKit text measurement and per-character highlight", textRendering),
+        ("CJK keeps the requested weight through the font cascade", fontFallback),
         ("Cover artwork is upright in a flipped view", coverOrientation),
         ("Cover palette keeps the artwork's vertical order", paletteOrientation),
         ("Lyric text is vertically centred", textCentering),
@@ -214,6 +216,40 @@ public enum Checks {
             options: [.usesLineFragmentOrigin, .usesFontLeading])
         try close(measuredWithHighlight.height, size.height,
                   "highlight does not reflow text", epsilon: 1)
+    }
+
+    /// `systemFont` falls back to PingFang *Regular* for CJK; the explicit
+    /// cascade must keep the requested weight and script.
+    private static func fontFallback() throws {
+        func runs(_ content: TextContent) -> [String] {
+            let attributed = TextStyle.attributes(content, with: .white)
+            let line = CTLineCreateWithAttributedString(attributed)
+            let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+            return runs.map { run in
+                let attrs = CTRunGetAttributes(run) as NSDictionary
+                return CTFontCopyPostScriptName(attrs[kCTFontAttributeName] as! CTFont) as String
+            }
+        }
+
+        let simplified = TextContent(string: "测试中文", size: 29, bold: true,
+                                     role: .lead, right: false)
+        try expect(runs(simplified).contains { $0.contains("PingFangSC-Semibold") },
+                   "simplified lead keeps semibold: \(runs(simplified))")
+
+        let regular = TextContent(string: "测试中文", size: 18, bold: false,
+                                  role: .backing, right: false)
+        try expect(runs(regular).contains { $0.contains("PingFangSC-Regular") },
+                   "backing keeps the regular face: \(runs(regular))")
+
+        let traditional = TextContent(string: "測試中文", size: 29, bold: true,
+                                      role: .lead, right: false, hant: true)
+        try expect(runs(traditional).contains { $0.contains("PingFangTC-Semibold") },
+                   "traditional text picks the TC face: \(runs(traditional))")
+
+        let latin = TextContent(string: "Hello", size: 29, bold: true,
+                                role: .lead, right: false)
+        try expect(runs(latin).contains { $0.contains("SF") },
+                   "Latin stays on the system face: \(runs(latin))")
     }
 
     // MARK: - Artwork orientation
