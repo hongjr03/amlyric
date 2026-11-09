@@ -27,14 +27,14 @@ enum {
 
 typedef struct AmlyricMetrics {
     float width;
-    float height;
     uint32_t lines;
 } AmlyricMetrics;
 
 /*
- * Measures one wrapped text block. Return ink bounds (not the line box), the
- * wrapped line count, and the shape of the text core asked about. `bold` and
- * `hant` select the platform font; `max_width` is the wrap width.
+ * Measures one wrapped text block: the widest line's advance and the wrapped
+ * line count. The box height is the shared 1.4em line-box contract, so no
+ * ink or font metric is returned. `bold` and `hant` select the platform font;
+ * `max_width` is the wrap width.
  */
 typedef AmlyricMetrics (*AmlyricMeasure)(void *ctx, const uint8_t *text, size_t len,
                                          float size, float max_width,

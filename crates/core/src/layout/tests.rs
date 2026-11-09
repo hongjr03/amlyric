@@ -3,6 +3,7 @@ use crate::parse;
 
 /// Deterministic metrics: no fonts, no GPU, same on every host. Wrapping is
 /// character-counted so the geometry is reproducible in the parity fixtures.
+/// Only the advance width and line count matter; height is the shared contract.
 struct Fixed;
 impl TextEngine for Fixed {
     fn measure(&self, content: &TextContent) -> TextMetrics {
@@ -12,7 +13,6 @@ impl TextEngine for Fixed {
         let lines = (chars / per_line).ceil().max(1.0) as usize;
         TextMetrics {
             width: chars.min(per_line) * glyph,
-            height: lines as f32 * content.size * 1.4,
             lines,
         }
     }

@@ -2,28 +2,54 @@ import AppKit
 import CoreGraphics
 
 public enum TextStyle {
-    public static func font(_ content: TextContent) -> NSFont {
-        let weight: NSFont.Weight = content.bold ? .semibold : .regular
-        let base = NSFont.systemFont(ofSize: content.size, weight: weight)
-        // `systemFont` falls back to `.PingFangUIDisplaySC-Regular` for CJK, so
-        // Chinese lead lyrics would lose the semibold weight. Point the cascade
-        // at PingFang explicitly, in the song's script order.
+    public static func latinFont(_ content: TextContent) -> NSFont {
+        NSFont.systemFont(ofSize: content.size, weight: content.bold ? .semibold : .regular)
+    }
+
+    public static func cjkFont(_ content: TextContent) -> NSFont? {
         let face = content.bold ? "Semibold" : "Regular"
-        let simplified = NSFontDescriptor(name: "PingFangSC-\(face)", size: content.size)
-        let traditional = NSFontDescriptor(name: "PingFangTC-\(face)", size: content.size)
-        let cascade = content.hant ? [traditional, simplified] : [simplified, traditional]
-        let descriptor = base.fontDescriptor.addingAttributes([.cascadeList: cascade])
-        return NSFont(descriptor: descriptor, size: content.size) ?? base
+        return NSFont(name: content.hant ? "PingFangTC-\(face)" : "PingFangSC-\(face)",
+                      size: content.size)
+    }
+
+    /// Han, kana, CJK punctuation and full-width forms. Everything else keeps
+    /// the system face, which is what Apple's own lyrics view does.
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80...0x2EFF, 0x3000...0x303F, 0x3040...0x30FF, 0x3100...0x312F,
+             0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFE30...0xFE4F,
+             0xFF00...0xFFEF, 0x20000...0x2FA1F:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Assign fonts per composed character. `systemFont` falls back to
+    /// `.PingFangUIDisplaySC-Regular` for CJK (losing the weight) and inherits
+    /// the system UI tracking; an explicit PingFang keeps both the face and the
+    /// 1.0em advance that matches the Windows build.
+    private static func applyFonts(_ result: NSMutableAttributedString, _ content: TextContent) {
+        let latin = latinFont(content)
+        let cjk = cjkFont(content) ?? latin
+        let string = content.string as NSString
+        var index = 0
+        while index < string.length {
+            let range = string.rangeOfComposedCharacterSequence(at: index)
+            let scalar = string.substring(with: range).unicodeScalars.first
+            let font = scalar.map(isCJK) ?? false ? cjk : latin
+            result.addAttribute(.font, value: font, range: range)
+            index = NSMaxRange(range)
+        }
     }
 
     public static func paragraph(_ content: TextContent) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.alignment = content.right ? .right : .left
         style.lineBreakMode = .byWordWrapping
-        // Do NOT force minimum/maximumLineHeight. A fixed line box pads the
-        // space *below* the glyphs, so centring by the box pushes the visible
-        // baseline several points off-centre (measured: +4.2pt at 29pt).
-        style.lineSpacing = content.size * 0.18
+        // The shared core owns the line box (1.4em per line). Adding platform
+        // leading here would overflow that contract on multi-line lyrics; the
+        // natural line height is 1.4em for PingFang and 1.178em for SF Pro.
         return style
     }
 
@@ -53,21 +79,22 @@ public enum TextStyle {
     /// how far the real TTML timing has progressed. Colour-only changes keep
     /// shaping/kerning/line breaks identical — no clip-rect geometry needed.
     public static func attributes(_ content: TextContent, with colour: NSColor) -> NSAttributedString {
-        NSAttributedString(string: content.string, attributes: [
-            .font: font(content),
+        let result = NSMutableAttributedString(string: content.string, attributes: [
             .foregroundColor: colour,
             .paragraphStyle: paragraph(content),
         ])
+        applyFonts(result, content)
+        return result
     }
 
     public static func attributed(_ content: TextContent, tint: RGB) -> NSAttributedString {
         let dim = plain(content: content)
         let bright = bright(content: content, tint: tint)
         let result = NSMutableAttributedString(string: content.string, attributes: [
-            .font: font(content),
             .foregroundColor: dim,
             .paragraphStyle: paragraph(content),
         ])
+        applyFonts(result, content)
         guard content.role == .lead || content.role == .backing else { return result }
         let ns = content.string as NSString
         var location = 0

@@ -317,7 +317,7 @@ impl eframe::App for App {
                 false,
                 self.direction.right,
             );
-            let bounds = text.rect.union(text.mesh_bounds);
+            let bounds = text.rect;
             let size = Vec2::new(bounds.width() + layout::HORIZONTAL * 2.0, layout::COVER);
             let x = if self.direction.right {
                 scene.cover.left() - layout::HORIZONTAL - size.x
@@ -405,7 +405,7 @@ impl eframe::App for App {
         }
         layout::draw(&painter, &scene, ms);
         if let Some((text, rect)) = status {
-            let bounds = text.rect.union(text.mesh_bounds);
+            let bounds = text.rect;
             let origin = rect.center() - bounds.size() * 0.5 - bounds.min.to_vec2();
             painter.galley(origin, text, Color32::from_rgb(206, 217, 211));
         }

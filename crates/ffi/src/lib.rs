@@ -53,7 +53,6 @@ pub const ROLE_TRANSLATION: u32 = 2;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AmlyricMetrics {
     pub width: f32,
-    pub height: f32,
     pub lines: u32,
 }
 
@@ -153,7 +152,6 @@ impl TextEngine for CallbackEngine {
         };
         TextMetrics {
             width: metrics.width,
-            height: metrics.height,
             lines: metrics.lines as usize,
         }
     }

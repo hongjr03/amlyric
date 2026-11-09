@@ -85,11 +85,11 @@ public enum CoreFFI {
         }
     }
 
-    /// Platform text shaping. `measure` must return the block's ink bounds and
-    /// the wrapped line count for the given wrap width.
+    /// Platform text shaping. `measure` returns the widest line's advance and
+    /// the wrapped line count; the box height is the shared 1.4em contract.
     public protocol TextMeasuring: AnyObject {
         func measure(_ text: String, size: CGFloat, maxWidth: CGFloat,
-                     bold: Bool, hant: Bool) -> (width: CGFloat, height: CGFloat, lines: Int)
+                     bold: Bool, hant: Bool) -> (width: CGFloat, lines: Int)
     }
 
     public final class Lyrics {
@@ -313,7 +313,6 @@ private func measureTrampoline(
     let measured = measurer.measure(string, size: CGFloat(size), maxWidth: CGFloat(maxWidth),
                                     bold: bold != 0, hant: hant != 0)
     metrics.width = Float(measured.width)
-    metrics.height = Float(measured.height)
     metrics.lines = UInt32(max(0, measured.lines))
     return metrics
 }

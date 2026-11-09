@@ -38,12 +38,9 @@ pub fn shape(
     painter.layout_job(job)
 }
 
-fn text_bounds(galley: &Galley) -> Rect {
-    galley.rect.union(galley.mesh_bounds)
-}
+/// Real egui shaping for the shared geometry: the widest line's advance and
+/// the wrapped line count. Height is the shared 1.4em line-box contract.
 
-/// Real egui shaping for the shared geometry. Ink bounds are reported as-is so
-/// bubbles keep their existing size and optical centring.
 pub struct EguiText<'a> {
     painter: &'a Painter,
 }
@@ -63,10 +60,8 @@ impl TextEngine for EguiText<'_> {
             content.bold,
             content.right,
         );
-        let bounds = text_bounds(&galley);
         TextMetrics {
-            width: bounds.width(),
-            height: bounds.height(),
+            width: galley.rect.width(),
             lines: galley.rows.len(),
         }
     }
@@ -152,7 +147,7 @@ fn draw_text(
     let [dim, bright] = colors;
     let mut painter = painter.clone();
     painter.multiply_opacity(surface.opacity);
-    let bounds = text_bounds(galley);
+    let bounds = galley.rect;
     let x = if right {
         surface.rect.right() - HORIZONTAL - bounds.width()
     } else {

@@ -20,12 +20,12 @@ enum CoreFFICheck {
 
     private final class FixedMeasurer: CoreFFI.TextMeasuring {
         func measure(_ text: String, size: CGFloat, maxWidth: CGFloat,
-                     bold: Bool, hant: Bool) -> (width: CGFloat, height: CGFloat, lines: Int) {
+                     bold: Bool, hant: Bool) -> (width: CGFloat, lines: Int) {
             let glyph = size * 0.5
             let characters = CGFloat(text.unicodeScalars.count)
             let perLine = max((maxWidth / glyph).rounded(.down), 1)
             let lines = max((characters / perLine).rounded(.up), 1)
-            return (min(characters, perLine) * glyph, lines * size * 1.4, Int(lines))
+            return (min(characters, perLine) * glyph, Int(lines))
         }
     }
 

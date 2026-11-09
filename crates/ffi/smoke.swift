@@ -12,7 +12,6 @@ final class Measurer {
         let lines = max((chars / perLine).rounded(.up), 1)
         var metrics = AmlyricMetrics()
         metrics.width = min(chars, perLine) * glyph
-        metrics.height = lines * size * 1.4
         metrics.lines = UInt32(lines)
         return metrics
     }
@@ -24,7 +23,6 @@ func measureTrampoline(_ ctx: UnsafeMutableRawPointer?, _ text: UnsafePointer<UI
     guard let ctx, let text else {
         var zero = AmlyricMetrics()
         zero.width = 0
-        zero.height = 0
         zero.lines = 0
         return zero
     }

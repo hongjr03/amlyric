@@ -82,21 +82,14 @@ public final class AppKitTextMeasurer: CoreFFI.TextMeasuring {
     public init() {}
 
     public func measure(_ text: String, size: CGFloat, maxWidth: CGFloat,
-                        bold: Bool, hant: Bool) -> (width: CGFloat, height: CGFloat, lines: Int) {
+                        bold: Bool, hant: Bool) -> (width: CGFloat, lines: Int) {
         let content = TextContent(string: text, size: size, bold: bold,
                                   role: bold ? .lead : .backing, right: false, hant: hant)
         let attributed = TextStyle.attributes(content, with: .white)
         let rect = attributed.boundingRect(
             with: NSSize(width: max(maxWidth, 1), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return (ceil(rect.width), ceil(rect.height), lineCount(attributed, width: maxWidth))
-    }
-
-    /// Convenience for checks that already hold a `TextContent`.
-    public func measure(_ content: TextContent, width: CGFloat) -> CGSize {
-        let measured = measure(content.string, size: content.size, maxWidth: width,
-                               bold: content.bold, hant: content.hant)
-        return CGSize(width: measured.width, height: measured.height)
+        return (ceil(rect.width), lineCount(attributed, width: maxWidth))
     }
 
     private func lineCount(_ attributed: NSAttributedString, width: CGFloat) -> Int {
@@ -129,12 +122,12 @@ public final class FixedTextMeasurer: CoreFFI.TextMeasuring {
     }
 
     public func measure(_ text: String, size: CGFloat, maxWidth: CGFloat,
-                        bold: Bool, hant: Bool) -> (width: CGFloat, height: CGFloat, lines: Int) {
+                        bold: Bool, hant: Bool) -> (width: CGFloat, lines: Int) {
         let glyph = size * 0.5
         let characters = CGFloat((text as NSString).length)
         let perLine = max((max(maxWidth, 1) / glyph).rounded(.down), 1)
         let lines = max((characters / perLine).rounded(.up), 1)
-        return (min(characters, perLine) * glyph, lines * size * 1.4, Int(lines))
+        return (min(characters, perLine) * glyph, Int(lines))
     }
 }
 

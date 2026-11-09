@@ -57,12 +57,12 @@ pub struct TextContent {
     pub right: bool,
 }
 
-/// Result of shaping one block. Ink bounds, not the line box: the bubble is
-/// sized and the text is centred by what the eye sees.
+/// What the layout needs from shaping: the wrapped advance width and the line
+/// count. The box height is the shared 1.4em line-box contract, not an ink
+/// measurement, so one lyric gets one box on every platform and font.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextMetrics {
     pub width: f32,
-    pub height: f32,
     /// Wrapped line count, so callers can assert reflow without a glyph handle.
     pub lines: usize,
 }
@@ -93,9 +93,12 @@ pub struct Text {
 impl Text {
     fn new<E: TextEngine + ?Sized>(engine: &E, content: TextContent, minimum: f32) -> Self {
         let metrics = engine.measure(&content);
+        let line_height = content.size * 1.4;
         let size = Vec2::new(
             (metrics.width + HORIZONTAL * 2.0).ceil(),
-            (metrics.height + VERTICAL * 2.0).ceil().max(minimum),
+            (metrics.lines.max(1) as f32 * line_height + VERTICAL * 2.0)
+                .ceil()
+                .max(minimum),
         );
         Self {
             content: Arc::new(content),

@@ -17,7 +17,6 @@ unsafe extern "C" fn measure(
     let lines = (chars / per_line).ceil().max(1.0);
     AmlyricMetrics {
         width: chars.min(per_line) * glyph,
-        height: lines * size * 1.4,
         lines: lines as u32,
     }
 }

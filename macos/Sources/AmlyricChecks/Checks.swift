@@ -196,10 +196,12 @@ public enum Checks {
     private static func textRendering() throws {
         let content = TextContent(string: "测试 ABC 歌词", size: 29, bold: true,
                                   role: .lead, sungUnits: 3, right: false)
-        let size = AppKitTextMeasurer().measure(content, width: 300)
-        try expect(size.width > 10, "CoreText measured a real width")
-        try expect(size.height >= 29 * 1.1, "natural line height is close to the font size")
-        try expect(size.height < 29 * 1.4, "no forced 1.4x line box")
+        let natural = TextStyle.attributes(content, with: .white).boundingRect(
+            with: NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading])
+        try expect(natural.width > 10, "CoreText measured a real width")
+        try expect(natural.height >= 29 * 1.1, "natural line height is close to the font size")
+        try expect(natural.height <= 29 * 1.45, "no forced line box larger than the contract")
 
         let attributed = TextStyle.attributed(content, tint: .white)
         try equal(attributed.length, (content.string as NSString).length, "text unchanged")
@@ -214,7 +216,7 @@ public enum Checks {
         let measuredWithHighlight = attributed.boundingRect(
             with: NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
-        try close(measuredWithHighlight.height, size.height,
+        try close(measuredWithHighlight.height, natural.height,
                   "highlight does not reflow text", epsilon: 1)
     }
 
@@ -235,6 +237,12 @@ public enum Checks {
                                      role: .lead, right: false)
         try expect(runs(simplified).contains { $0.contains("PingFangSC-Semibold") },
                    "simplified lead keeps semibold: \(runs(simplified))")
+        // Han advance is exactly 1.0em, matching IBM Plex SC on Windows, so
+        // the same Chinese line wraps at the same place on both platforms.
+        let line = CTLineCreateWithAttributedString(
+            TextStyle.attributes(simplified, with: .white))
+        try close(CTLineGetTypographicBounds(line, nil, nil, nil), 4 * 29,
+                  "Han advance is 1.0em", epsilon: 0.01)
 
         let regular = TextContent(string: "测试中文", size: 18, bold: false,
                                   role: .backing, right: false)
