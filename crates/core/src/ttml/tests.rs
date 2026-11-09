@@ -213,3 +213,22 @@ fn backwards_span_is_still_rejected() {
     let xml = wrap(r#"<p begin="1" end="5"><span begin="3" end="2">x</span></p>"#);
     assert!(parse(&xml).is_none());
 }
+
+#[test]
+fn head_translation_moves_its_backing_part_to_the_backing_line() {
+    // Apple nests the backing translation inside the main line's text.
+    let xml = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en"><head><translations><translation xml:lang="zh-Hans"><text for="L1">我只是不想改变心意 <span ttm:role="x-bg">(心意)</span></text><text for="L2"><span ttm:role="x-bg">(只有伴唱)</span></text></translation></translations></head><body><p begin="1" end="4" itunes:key="L1">mind, mind<span ttm:role="x-bg"><span begin="2" end="3">(mind)</span></span></p><p begin="5" end="8" itunes:key="L2">plain<span ttm:role="x-bg"><span begin="6" end="7">(echo)</span></span></p></body></tt>"#;
+    let lyrics = parse(xml).unwrap();
+    let first = &lyrics.lines[0];
+    assert_eq!(first.text, "mind, mind");
+    assert_eq!(first.translation.as_deref(), Some("我只是不想改变心意"));
+    assert_eq!(first.background[0].text, "(mind)");
+    assert_eq!(first.background[0].translation.as_deref(), Some("(心意)"));
+    // A translation that is only a backing part leaves the line untranslated.
+    let second = &lyrics.lines[1];
+    assert_eq!(second.translation, None);
+    assert_eq!(
+        second.background[0].translation.as_deref(),
+        Some("(只有伴唱)")
+    );
+}

@@ -341,19 +341,49 @@ fn build_line(
     Some(line)
 }
 
+/// One `<text for="...">` entry: the line's own translation plus the
+/// translations of the backing spans nested in it, in document order.
+#[derive(Default)]
+struct HeadTranslation {
+    text: String,
+    backgrounds: Vec<String>,
+}
+
 pub fn parse(xml: &str) -> Option<Lyrics> {
     let root = document(xml)?;
-    let mut translations = Vec::<(String, HashMap<String, String>)>::new();
-    fn visit_translations(node: &Node, out: &mut Vec<(String, HashMap<String, String>)>) {
+    let mut translations = Vec::<(String, HashMap<String, HeadTranslation>)>::new();
+    fn visit_translations(node: &Node, out: &mut Vec<(String, HashMap<String, HeadTranslation>)>) {
         if node.name == "translation" {
             let mut map = HashMap::new();
-            fn texts(node: &Node, map: &mut HashMap<String, String>) {
+            fn texts(node: &Node, map: &mut HashMap<String, HeadTranslation>) {
                 if node.name == "text"
                     && let Some(key) = node.attr("for")
                 {
-                    let text = node.text();
-                    if !text.trim().is_empty() {
-                        map.insert(key.into(), text.trim().into());
+                    let mut entry = HeadTranslation::default();
+                    fn walk(node: &Node, entry: &mut HeadTranslation) {
+                        for child in &node.children {
+                            match child {
+                                Content::Text(text) => entry.text.push_str(text),
+                                // Apple puts the backing translation inside the
+                                // main line's text; it belongs to the backing
+                                // voice, which gets its own bubble.
+                                Content::Element(child)
+                                    if child.attr("ttm:role") == Some("x-bg") =>
+                                {
+                                    let text = child.text();
+                                    let text = text.trim();
+                                    if !text.is_empty() {
+                                        entry.backgrounds.push(text.to_string());
+                                    }
+                                }
+                                Content::Element(child) => walk(child, entry),
+                            }
+                        }
+                    }
+                    walk(node, &mut entry);
+                    entry.text = entry.text.trim().to_string();
+                    if !entry.text.is_empty() || !entry.backgrounds.is_empty() {
+                        map.insert(key.into(), entry);
                     }
                 }
                 for child in &node.children {
@@ -431,10 +461,17 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
     if lines.is_empty() {
         return None;
     }
-    fn translate(line: &mut Line, translations: &HashMap<String, String>) {
+    fn translate(line: &mut Line, translations: &HashMap<String, HeadTranslation>) {
         // A head-level translation wins; an inline `x-translation` fills the gap.
-        if let Some(text) = translations.get(&line.key) {
-            line.translation = Some(text.clone());
+        if let Some(entry) = translations.get(&line.key) {
+            if !entry.text.is_empty() {
+                line.translation = Some(entry.text.clone());
+            }
+            for (background, text) in line.background.iter_mut().zip(&entry.backgrounds) {
+                if background.translation.is_none() {
+                    background.translation = Some(text.clone());
+                }
+            }
         }
         for bg in &mut line.background {
             translate(bg, translations);
