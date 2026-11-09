@@ -72,7 +72,7 @@ impl<M: Memory> Reader<M> {
         Ok(())
     }
     fn discover(&mut self) -> Result<(), Error> {
-        let needle = (self.base + u64::from(self.layout.factory)).to_le_bytes();
+        let needle = self.base + u64::from(self.layout.factory);
         let deadline = Instant::now() + Duration::from_millis(350);
         let mut batch = 0;
         while self.scan.address < 0x7fffffffffff {
@@ -102,17 +102,23 @@ impl<M: Memory> Reader<M> {
                     }
                     match self.memory.read(cursor, size) {
                         Ok(raw) => {
-                            // Vtables and objects are pointer-aligned; scan every
-                            // aligned word, including the final complete word.
+                            // Vtables and objects are pointer-aligned, so only
+                            // aligned words are compared. A whole-word compare per
+                            // step keeps the scan near memory bandwidth.
                             let first = ((8 - cursor % 8) % 8) as usize;
-                            for offset in (first..raw.len().saturating_sub(7)).step_by(8) {
-                                if raw[offset..offset + 8] == needle {
-                                    let candidate = cursor + offset as u64;
-                                    if let Ok(player) = self.number(candidate + 8)
-                                        && self.typed(player, self.layout.player).is_ok()
-                                    {
-                                        self.scan.candidates.insert(candidate);
-                                    }
+                            let body = &raw[first..];
+                            for (index, word) in body.chunks_exact(8).enumerate() {
+                                let Ok(word) = <[u8; 8]>::try_from(word) else {
+                                    continue;
+                                };
+                                if u64::from_le_bytes(word) != needle {
+                                    continue;
+                                }
+                                let candidate = cursor + first as u64 + index as u64 * 8;
+                                if let Ok(player) = self.number(candidate + 8)
+                                    && self.typed(player, self.layout.player).is_ok()
+                                {
+                                    self.scan.candidates.insert(candidate);
                                 }
                             }
                         }
