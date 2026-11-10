@@ -210,6 +210,11 @@ fn build_line(
             .unwrap_or(preserve);
         for child in &node.children {
             match child {
+                // Ruby readings (`<rt>`, `<rp>`, or an `x-ruby` span) annotate
+                // the base text; appending them would duplicate the line as
+                // "漢字かんじ". They are dropped until the renderer can place
+                // them above the base text.
+                Content::Element(child) if is_reading(child) => {}
                 Content::Text(raw) => {
                     let start = line.text.len();
                     for c in raw.chars() {
@@ -257,6 +262,7 @@ fn build_line(
                     }
                 }
                 Content::Element(child) if child.attr("ttm:role") == Some("x-roman") => {}
+                Content::Element(child) if is_reading(child) => {}
                 Content::Element(child) if child.attr("ttm:role") == Some("x-bg") => {
                     if let Some(bg) = build_line(
                         child,
@@ -347,6 +353,17 @@ fn build_line(
 struct HeadTranslation {
     text: String,
     backgrounds: Vec<String>,
+}
+
+/// Ruby/annotation markup whose text is a *reading*, not part of the line.
+fn is_reading(node: &Node) -> bool {
+    if node.name == "rt" || node.name == "rp" {
+        return true;
+    }
+    matches!(
+        node.attr("ttm:role"),
+        Some("x-ruby" | "x-furigana" | "x-rubi")
+    )
 }
 
 pub fn parse(xml: &str) -> Option<Lyrics> {

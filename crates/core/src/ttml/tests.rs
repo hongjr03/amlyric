@@ -232,3 +232,14 @@ fn head_translation_moves_its_backing_part_to_the_backing_line() {
         Some("(只有伴唱)")
     );
 }
+
+#[test]
+fn ruby_readings_are_not_glued_into_the_line() {
+    // Japanese lyrics annotate kanji with a reading. Whatever shape it takes,
+    // the reading must never be appended to the line as "漢字かんじ".
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+<p begin="0" end="4"><ruby>漢字<rt>かんじ</rt><rp>(</rp></ruby>を<span ttm:role="x-ruby">よ</span>読む</p>
+</body></tt>"#;
+    let lyrics = parse(xml).expect("parses");
+    assert_eq!(lyrics.lines[0].text, "漢字を読む");
+}

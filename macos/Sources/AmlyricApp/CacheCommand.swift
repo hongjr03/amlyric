@@ -23,6 +23,9 @@ enum CacheCommand {
                 "lines": parsed?.lineCount as Any? ?? NSNull(),
                 "timed_units": parsed?.timedUnitCount as Any? ?? NSNull(),
                 "quality": parsed?.quality as Any? ?? NSNull(),
+                // Furigana/readings are dropped today; this flag is how a song
+                // that has them can be found in the first place.
+                "ruby": Self.hasRuby(asset.ttml),
             ])
         }
         let payload: [String: Any] = ["root": cache.root.path, "assets": rows]
@@ -30,5 +33,9 @@ enum CacheCommand {
                                                      options: [.sortedKeys, .prettyPrinted]),
               let text = String(data: data, encoding: .utf8) else { return }
         print(text)
+    }
+
+    private static func hasRuby(_ ttml: String) -> Bool {
+        ["<ruby", "<rt", "<rb", "x-ruby", "x-furigana"].contains { ttml.contains($0) }
     }
 }
