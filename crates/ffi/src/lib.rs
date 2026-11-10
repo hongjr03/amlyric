@@ -327,13 +327,6 @@ pub unsafe extern "C" fn amlyric_plan_configure(
     plan.plan.configure(&engine, width, right != 0);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amlyric_plan_activity(plan: *const AmlyricPlan, ms: f64) -> f32 {
-    unsafe { plan.as_ref() }
-        .map(|plan| plan.plan.activity(ms.round() as i64))
-        .unwrap_or(0.0)
-}
-
 /// Fills `surfaces` up to `capacity` and always writes the full count in
 /// `scene.count`. Returns the number of surfaces written.
 #[unsafe(no_mangle)]
@@ -558,6 +551,89 @@ pub unsafe extern "C" fn amlyric_artwork_field(
         unsafe { std::ptr::copy_nonoverlapping(field.as_ptr(), out, field.len()) };
     }
     field.len()
+}
+
+// MARK: - Spectrum
+
+/// Fixed 4096-point Hann FFT of pushed stereo samples. The platform owns the
+/// capture (WASAPI loopback on Windows, a CoreAudio process tap on macOS); this
+/// only turns samples into the three bands the flow consumes.
+pub struct AmlyricSpectrum {
+    analyzer: amlyric_core::spectrum::Analyzer,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_new() -> *mut AmlyricSpectrum {
+    unsafe { amlyric_spectrum_new_rate(amlyric_core::spectrum::SAMPLE_RATE as u32) }
+}
+
+/// A tap or loopback may run at 44.1 kHz; the analyzer's band edges follow the
+/// rate it is given.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_new_rate(sample_rate: u32) -> *mut AmlyricSpectrum {
+    Box::into_raw(Box::new(AmlyricSpectrum {
+        analyzer: amlyric_core::spectrum::Analyzer::with_sample_rate(sample_rate as usize),
+    }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_free(spectrum: *mut AmlyricSpectrum) {
+    if !spectrum.is_null() {
+        drop(unsafe { Box::from_raw(spectrum) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_clear(spectrum: *mut AmlyricSpectrum) {
+    if let Some(spectrum) = unsafe { spectrum.as_mut() } {
+        spectrum.analyzer.clear();
+    }
+}
+
+/// One interleaved stereo frame; non-finite or out-of-range values are clamped.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_push(
+    spectrum: *mut AmlyricSpectrum,
+    left: f32,
+    right: f32,
+) {
+    if let Some(spectrum) = unsafe { spectrum.as_mut() } {
+        spectrum.analyzer.push(left, right);
+    }
+}
+
+/// Linear RMS per band (35–250 Hz, 250 Hz–2 kHz, 2–16 kHz).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_rms(
+    spectrum: *const AmlyricSpectrum,
+    out: *mut f32,
+) -> usize {
+    let Some(spectrum) = (unsafe { spectrum.as_ref() }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let rms = spectrum.analyzer.bands().rms;
+    unsafe { std::ptr::copy_nonoverlapping(rms.as_ptr(), out, rms.len()) };
+    rms.len()
+}
+
+/// Same three bands mapped to 0..1 on a fixed dBFS scale, for the flow.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_visual(
+    spectrum: *const AmlyricSpectrum,
+    out: *mut f32,
+) -> usize {
+    let Some(spectrum) = (unsafe { spectrum.as_ref() }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let visual = spectrum.analyzer.bands().visual();
+    unsafe { std::ptr::copy_nonoverlapping(visual.as_ptr(), out, visual.len()) };
+    visual.len()
 }
 
 // MARK: - Clock

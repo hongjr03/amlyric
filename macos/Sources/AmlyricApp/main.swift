@@ -13,6 +13,7 @@ func usage() {
     用法:
       amlyric                          悬浮歌词窗
       amlyric status [--seconds 8]     只读诊断（身份、状态、歌词结构）
+      amlyric audio [--seconds 6]      只读诊断：「音乐」进程音频的三个频段
       amlyric demo                     合成场景预览，不读取「音乐」
       amlyric pipeline                 用固定假源跑完整链路（桌面验证）
       amlyric render [路径]            离屏渲染一张真实气泡预览 PNG
@@ -90,6 +91,26 @@ case "status":
         invalid()
     }
     StatusCommand.run(seconds: seconds)
+
+case "audio":
+    // `--pid <pid>` is diagnostic only: tap another process instead of 「音乐」.
+    var seconds = 6
+    var pid: pid_t?
+    var rest = Array(arguments.dropFirst())
+    while let flag = rest.first {
+        rest.removeFirst()
+        guard let value = rest.first, let number = Int(value) else { invalid() }
+        rest.removeFirst()
+        switch flag {
+        case "--seconds" where (1...120).contains(number):
+            seconds = number
+        case "--pid" where number > 0:
+            pid = pid_t(number)
+        default:
+            invalid()
+        }
+    }
+    AudioCommand.run(seconds: seconds, pid: pid)
 
 case "cache":
     CacheCommand.run()

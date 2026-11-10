@@ -160,9 +160,6 @@ public enum CoreFFI {
             )
         }
 
-        public func activity(at ms: Int) -> CGFloat {
-            CGFloat(amlyric_plan_activity(raw, Double(ms)))
-        }
 
         public func sungUnits(voice: UInt32, ms: Int) -> Double {
             amlyric_plan_sung_units(raw, voice, Double(ms))

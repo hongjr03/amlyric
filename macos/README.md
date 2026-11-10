@@ -1,6 +1,6 @@
 # amlyric for macOS
 
-Apple Music（「音乐」）的桌面歌词悬浮窗 macOS 实现。**完全只读**：不登录、不联网、不读取凭据、不注入、不修改客户端界面、不采集音频。歌词来自「音乐」自己已经抓取并缓存的 TTML；播放状态与封面来自它的官方 AppleScript 字典。
+Apple Music（「音乐」）的桌面歌词悬浮窗 macOS 实现。**完全只读**：不登录、不联网、不读取凭据、不注入、不修改客户端界面。歌词来自「音乐」自己已经抓取并缓存的 TTML；播放状态与封面来自它的官方 AppleScript 字典；背景动效的频段来自只对「音乐」进程的音频 tap（不录音、不落盘、不碰其它应用）。
 
 与 Windows 版逐条对照的取舍见 [DESIGN.md](DESIGN.md)，验证记录见 [docs/validation.md](docs/validation.md)。
 
@@ -32,6 +32,7 @@ open dist/Amlyric.app
 | --- | --- |
 | `amlyric` | 悬浮歌词窗 |
 | `amlyric status [--seconds 8]` | 只读诊断：身份、播放位置、歌词结构与来源（JSON 行，无歌词正文） |
+| `amlyric audio [--seconds 6]` | 只读诊断：进程音频 tap 的状态与三个频段（`--pid` 只用于测试别的进程） |
 | `amlyric cache` | 审计客户端已缓存的歌词资产，只输出 ID／名称／时长／行数／时间单元数 |
 | `amlyric display` | 打印屏幕列表、全局锚点、选中屏幕与局部锚点（多屏排查） |
 | `amlyric demo` | 合成场景预览，完全不读取「音乐」 |
@@ -74,6 +75,7 @@ swift test                                     # 需要完整 Xcode（同一个�
 4. 共享 core 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。
 5. 共享 `PlaybackClock` 在两次 Apple Event 之间用单调时钟插值，暂停/seek 重锚，进度停滞 3 秒后停止外推。
 6. 共享 `layout::Plan` 产出气泡几何，`WindowPool` 把每个气泡变成独立的小 `NSPanel`。
+7. `MusicAudioTap` 用 macOS 14.2+ 的 CoreAudio **进程 tap** 只截「音乐」自己的输出，交给共享 core 的 4096 点 Hann FFT，低/中/高三段驱动背景动效；峰值驱动整体强度。首次使用会请求「系统音频录制」授权（`NSAudioCaptureUsageDescription`）。
 
 **重要**：macOS 没有公开的逐字歌词 API。客户端没抓过歌词时，悬浮窗只显示封面，不会编造、不会联网补词、也不会偷偷点开客户端的歌词按钮。在「音乐」里打开「窗口 → 歌词」后，客户端会把资产写入自己的缓存，这里会在几次轮询内自动显示。菜单栏的「歌词没有出现？」有同样说明。
 
@@ -84,6 +86,8 @@ swift test                                     # 需要完整 Xcode（同一个�
 逐字高亮与 Windows 相同，是**两次绘制 + 裁剪**：先整句画暗色，再用一条只涨到当前时间点的裁剪区把亮色副本揭出来，所以字符在自己开始的那一刻整块切换，正在唱的那个字被从左到右擦亮；不是每个字符各自淡入。
 
 背景也是同一套两层：封面自己的模糊纹理（`crates/core` 的 `artwork_field`，128×128 源 → 160×128 场）在下，四色流动网格以 45% 叠在上面，两者共用同一张 1200×1000 场和同一组 zoom/drift 采样窗口（`amlyric_background_view`）。所以静止封面也在动，且和 Windows 版逐帧同源。
+
+**动效只由「音乐」自己的音频驱动**：`bands` 来自进程 tap 的三段 RMS（35–250 Hz / 250 Hz–2 kHz / 2–16 kHz），`level` 来自同一路的峰值。没有音频就没有频段响应——不再用“歌词活动”当替身（那条 fallback 已删除）。暂停时整块背景冻结。tap 没建立起来时菜单栏会直接写出原因（等待「音乐」／需要「音频录制」授权／具体错误码）。
 
 点击穿透不是靠区域裁剪实现的：每个气泡是一个独立窗口，空隙处根本没有窗口。淡出用 `NSWindow.alphaValue`，不需要自定义合成器。窗口使用 `.nonactivatingPanel`，不抢焦点、`canJoinAllSpaces`、`fullScreenAuxiliary`。
 

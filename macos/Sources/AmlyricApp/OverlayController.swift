@@ -14,6 +14,9 @@ final class OverlayController {
     private let display: DisplayResolver
     private let pool: WindowPool
     private let measurer = AppKitTextMeasurer()
+    private let audio = MusicAudioTap()
+    private var audioState: MusicAudioTap.State = .idle
+    private var wasPlaying = false
     private let clock = Clock()!
     private var plan: Plan?
     private var planLyrics: Lyrics?
@@ -94,6 +97,7 @@ final class OverlayController {
     func stop() {
         timer?.invalidate()
         timer = nil
+        audio.stop()
         pool.closeAll()
     }
 
@@ -109,8 +113,20 @@ final class OverlayController {
         case .sourceUnavailable(let reason): return "无法读取播放信息 (\(reason))"
         case .ready:
             let source = state.lyricMatch == .verifiedMetadata ? "客户端缓存·元数据校验" : "客户端缓存"
-            return "歌词：\(source) · \(state.lyrics?.quality ?? "")"
+            return "歌词：\(source) · \(state.lyrics?.quality ?? "")" + audioSuffix
         case .noLyrics: return "仅封面（客户端尚无歌词资产）"
+        }
+    }
+
+    /// Nothing drives the flow without the process's own audio, so say why it is
+    /// still instead of leaving it a mystery.
+    private var audioSuffix: String {
+        switch audioState {
+        case .running: return ""
+        case .idle: return " · 音频分析启动中"
+        case .unavailable("waiting_for_music"): return " · 等待「音乐」"
+        case .unavailable("audio_permission_denied"): return " · 需要「音频录制」授权"
+        case .unavailable(let reason): return " · 无音频分析 (\(reason))"
         }
     }
 
@@ -234,9 +250,17 @@ final class OverlayController {
                                     tint: .white, mesh: 1, content: content))
         }
 
-        let level = playing ? (plan?.activity(at: ms) ?? 0) : 0
+        // Only 「音乐」's own audio moves the background: the tap is the macOS
+        // counterpart of the Windows loopback, and there is no lyric-activity
+        // stand-in any more.
+        if playing && !wasPlaying { audio.restart() }
+        wasPlaying = playing
+        audio.startIfNeeded()
+        let levels = audio.poll()
+        audioState = audio.currentState
+        let level = playing ? levels.peak.map { CGFloat(sqrt($0) * 0.9) } ?? 0 : 0
         background.advance(now: now, palette: palette.map(\.floats),
-                           level: level, bands: nil, playing: playing)
+                           level: level, bands: levels.bands, playing: playing)
         let meshData = background.mesh(width: 64, height: 24)
         let wash = meshData.flatMap { MeshRenderer.image($0, width: 64, height: 24) }
         let view = background.view()

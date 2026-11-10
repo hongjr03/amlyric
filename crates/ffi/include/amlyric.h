@@ -18,6 +18,7 @@ typedef struct AmlyricTones AmlyricTones;
 typedef struct AmlyricPlan AmlyricPlan;
 typedef struct AmlyricBackground AmlyricBackground;
 typedef struct AmlyricClock AmlyricClock;
+typedef struct AmlyricSpectrum AmlyricSpectrum;
 
 enum {
     AMLYRIC_ROLE_LEAD = 0,
@@ -124,6 +125,15 @@ size_t amlyric_background_view(const AmlyricBackground *background, float *out);
 size_t amlyric_artwork_field(const uint8_t *source, uint32_t width, uint32_t height,
                              uint32_t columns, uint32_t rows,
                              uint8_t *out, size_t capacity);
+
+/* Spectrum: 4096-point Hann FFT of pushed stereo samples, three bands. */
+AmlyricSpectrum *amlyric_spectrum_new(void);
+AmlyricSpectrum *amlyric_spectrum_new_rate(uint32_t sample_rate);
+void amlyric_spectrum_free(AmlyricSpectrum *spectrum);
+void amlyric_spectrum_clear(AmlyricSpectrum *spectrum);
+void amlyric_spectrum_push(AmlyricSpectrum *spectrum, float left, float right);
+size_t amlyric_spectrum_rms(const AmlyricSpectrum *spectrum, float *out);
+size_t amlyric_spectrum_visual(const AmlyricSpectrum *spectrum, float *out);
 
 AmlyricClock *amlyric_clock_new(void);
 void amlyric_clock_free(AmlyricClock *clock);

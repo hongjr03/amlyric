@@ -75,7 +75,6 @@ fn the_abi_round_trips_a_scene_a_highlight_a_mesh_and_a_clock() {
         assert_eq!(surfaces[0].right, 0);
         // Line-timed lyrics light the whole line as soon as it starts.
         assert_eq!(amlyric_plan_sung_units(plan, 0, 500.0), 7.0);
-        assert!(amlyric_plan_activity(plan, 500.0) > 0.0);
 
         // Width changes re-measure through the same callback.
         amlyric_plan_configure(plan, 320.0, 0, Some(measure), std::ptr::null_mut());
@@ -169,6 +168,32 @@ fn the_abi_round_trips_a_scene_a_highlight_a_mesh_and_a_clock() {
             right[2] > left[2],
             "cool half stays cool: {left:?} {right:?}"
         );
+
+        // Spectrum: a loud 750 Hz tone lands in the middle band and maps onto
+        // the fixed dBFS scale, which is what the flow consumes.
+        let spectrum = amlyric_spectrum_new();
+        for i in 0..(4096 * 3) {
+            let value = 0.5 * (std::f32::consts::TAU * 750.0 * i as f32 / 48_000.0).sin();
+            amlyric_spectrum_push(spectrum, value, value);
+        }
+        let mut rms = [0f32; 3];
+        assert_eq!(amlyric_spectrum_rms(spectrum, rms.as_mut_ptr()), 3);
+        assert!(
+            rms[1] > 0.3 && rms[1] < 0.4,
+            "middle band carries the tone: {rms:?}"
+        );
+        assert!(
+            rms[0] < 0.001 && rms[2] < 0.001,
+            "other bands stay quiet: {rms:?}"
+        );
+        let mut visual = [0f32; 3];
+        assert_eq!(amlyric_spectrum_visual(spectrum, visual.as_mut_ptr()), 3);
+        assert!(visual[1] > 0.5 && visual[1] <= 1.0, "{visual:?}");
+        assert_eq!(visual[0], 0.0, "silence stays zero, not normalised up");
+        amlyric_spectrum_clear(spectrum);
+        assert_eq!(amlyric_spectrum_visual(spectrum, visual.as_mut_ptr()), 3);
+        assert_eq!(visual, [0.0; 3]);
+        amlyric_spectrum_free(spectrum);
 
         let clock = amlyric_clock_new();
         amlyric_clock_observe(clock, 1000, 1000.0, 1, b"k".as_ptr(), 1, 1000.0);

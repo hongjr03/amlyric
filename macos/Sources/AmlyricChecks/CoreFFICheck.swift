@@ -69,7 +69,6 @@ enum CoreFFICheck {
         try equal(lead.content?.size, 29, "size")
         try equal(lead.rect.minY, scene.cover.minY, "baseline")
         try expect(abs(plan.sungUnits(voice: 0, ms: 500) - 7) < 0.001, "sung units")
-        try expect(plan.activity(at: 500) > 0, "activity")
 
         guard let background = CoreFFI.Background() else {
             throw Failure(message: "background")

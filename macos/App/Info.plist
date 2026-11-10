@@ -20,6 +20,8 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>amlyric 需要读取「音乐」自己播放的音频，只用于背景动效的三个频段；不录音、不保存、不采集其它应用的声音。</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>amlyric 需要读取「音乐」当前曲目、播放位置与封面，仅用于显示桌面歌词；不会修改播放状态或读取账号信息。</string>
 </dict>

@@ -1,5 +1,6 @@
 import Foundation
 import Dispatch
+import CoreAudio
 import CoreGraphics
 import AppKit
 import CoreText
@@ -59,6 +60,8 @@ public enum Checks {
         ("Client cache rejects ambiguity and junk", cacheAmbiguity),
         ("MP4 cnID identity", mp4Identifier),
         ("Config load/save", configRoundTrip),
+        ("Spectrum maps samples to three bands", spectrumBands),
+        ("Tap buffers are read as interleaved or planar", tapBufferShapes),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
         ("AppKit text measurement and flat highlight colour", textRendering),
         ("Sung wipe covers the timed prefix and stops inside the active character", textWipe),
@@ -80,6 +83,62 @@ public enum Checks {
         ("Shared plan anchors and fades in all four directions", sharedLayout),
         ("Shared Rust core round trip", CoreFFICheck.run),
     ] }
+
+    // MARK: - Audio
+
+    /// The FFT is the shared core's, so the Swift side only has to hand it
+    /// samples and read three bands back.
+    private static func spectrumBands() throws {
+        let spectrum = try need(CoreFFI.Spectrum(sampleRate: 48_000), "spectrum")
+        for index in 0..<(4096 * 3) {
+            let value = Float(0.5 * sin(2 * Double.pi * 750 * Double(index) / 48_000))
+            spectrum.push(left: value, right: value)
+        }
+        var visual = spectrum.visual
+        try equal(visual.count, 3, "three bands")
+        try expect(visual[1] > 0.5, "the tone lands in the middle band: \(visual)")
+        try expect(visual[0] == 0 && visual[2] == 0, "other bands stay quiet: \(visual)")
+        spectrum.clear()
+        visual = spectrum.visual
+        try expect(visual == [0, 0, 0], "clearing returns silence, not a held value")
+    }
+
+    /// The HAL hands over interleaved or planar float32; a tap must read both.
+    private static func tapBufferShapes() throws {
+        let interleaved: [Float] = [0.5, -0.5, 0.25, -0.25, 0.125, -0.125]
+        let list = AudioBufferList.allocate(maximumBuffers: 1)
+        defer { free(list.unsafeMutablePointer) }
+        interleaved.withUnsafeBytes { raw in
+            list[0] = AudioBuffer(mNumberChannels: 2,
+                                  mDataByteSize: UInt32(raw.count),
+                                  mData: UnsafeMutableRawPointer(mutating: raw.baseAddress))
+        }
+        let flat = MusicAudioTap.frames(
+            from: UnsafePointer(list.unsafeMutablePointer), channels: 2, interleaved: true)
+        try equal(flat.samples.count, 6, "interleaved stereo stays stereo")
+        try close(Double(flat.peak), 0.5, "peak of the interleaved block", epsilon: 0.001)
+
+        let left: [Float] = [0.75, 0.5]
+        let right: [Float] = [-0.25, 0.0]
+        let planar = AudioBufferList.allocate(maximumBuffers: 2)
+        defer { free(planar.unsafeMutablePointer) }
+        left.withUnsafeBytes { raw in
+            planar[0] = AudioBuffer(mNumberChannels: 1,
+                                    mDataByteSize: UInt32(raw.count),
+                                    mData: UnsafeMutableRawPointer(mutating: raw.baseAddress))
+        }
+        right.withUnsafeBytes { raw in
+            planar[1] = AudioBuffer(mNumberChannels: 1,
+                                    mDataByteSize: UInt32(raw.count),
+                                    mData: UnsafeMutableRawPointer(mutating: raw.baseAddress))
+        }
+        let split = MusicAudioTap.frames(
+            from: UnsafePointer(planar.unsafeMutablePointer), channels: 2, interleaved: false)
+        try equal(split.samples.count, 4, "planar stereo is interleaved up")
+        try equal(split.samples[0], 0.75, "left frame")
+        try equal(split.samples[1], -0.25, "right frame")
+        try close(Double(split.peak), 0.75, "peak of the planar block", epsilon: 0.001)
+    }
 
     // MARK: - Client cache
 

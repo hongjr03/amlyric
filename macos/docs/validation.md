@@ -109,11 +109,33 @@ lead   x=126 y=666  200x64
 
 `./.build/release/amlyric selftest` 从 16 项增加到 27 项，全部通过（新增：三行全显示、测量与绘制行数一致、右对齐短行对齐、亮色副本与文字重合、陈旧笔位不移动裁剪、气泡在色调下仍不透明、采样场覆盖整个气泡、入场结束后 40 帧几何不动、拖动锚点绝对换算、两种歌词行同时在场时不共用窗口槽位）；`cargo test -p amlyric-core -p amlyric-ffi` 45 + 2 项通过，`cargo fmt --all --check` 干净。`amlyric render` 目视确认亮/暗分界是硬边（不是逐字渐变），墨迹中心 99（气泡中心 100，2× 位图），裁剪区恰好停在已唱前缀末尾；`AMLYRIC_DUMP_PNG` 导出的真实气泡位图确认背景纹理、双层文字与右对齐都正确。
 
-## 7. 未在此环境验证
+## 7. 第三轮：进程音频 tap，删掉歌词活动 fallback
+
+用户反馈“渐变动效跟音频关系不大”。实测确认不是错觉：macOS 版此前完全不接音频，唯一的音乐信号是 `Plan::activity`，而它在 core 里是**按歌词行阶跃**的（主唱一行 0.3、伴唱 0.12，行内恒定），flow 又只对变化有反应。用同一个 `Background` 以 60fps 跑 3 秒统计 64×24 mesh 的逐帧像素差：
+
+| 输入 | 逐帧平均变化 | zoom 区间 |
+| --- | --- | --- |
+| level 恒 0.30（在唱一行） | 841 | 1.061–1.097 |
+| level 每 250 ms 跳变 | 937 | 1.061–1.091 |
+| level 恒 0.00（静音） | 818 | 1.060–1.080 |
+
+静音与在唱只差 ~3%。于是：
+
+- FFT 从 `crates/audio` 移到 `crates/core::spectrum`（`rustfft` 依赖随之上移），两端共用同一份 4096 点 Hann、1024 步进、三段 RMS 与 dBFS 映射；新增 `with_sample_rate`，因为 tap 的采样率不一定是 48 kHz（44.1 kHz 的频段边界单测）。
+- FFI 暴露 `amlyric_spectrum_new_rate/push/rms/visual/clear`，ABI 测试用 750 Hz 正弦锁定“中频段有能量、两侧接近零、静音不归一化”。
+- macOS 侧新增 `MusicAudioTap`：`kAudioHardwarePropertyProcessObjectList` 找「音乐」的音频进程对象 → `CATapDescription(stereoMixdownOfProcesses:)`（`muteBehavior = .unmuted`，不静音用户正在听的音频）→ `AudioHardwareCreateProcessTap` → 私有 aggregate device（tap + 默认输出设备提供时钟）→ `AudioDeviceCreateIOProcIDWithBlock`。HAL 回调只做一次拷贝（交错/分平面两种布局都处理，纯函数 `frames(from:channels:interleaved:)` 有单测），FFT 在主线程的 tick 里做。采样上限 1 秒，避免 tick 卡住时无界增长；「音乐」重启后 2 秒内重建 tap；从暂停到播放时重建一次（暂停期间 tap 不产生 IO 周期）。
+- 删除 fallback：`Plan::activity`、`amlyric_plan_activity`、Swift 绑定与 Windows 的 `unwrap_or_else(activity)` 全部移除；`level` 只来自音频峰值。tap 不可用时菜单栏写明原因（`waiting_for_music` / `audio_permission_denied` / 具体错误码），不再假装有动效。
+- `Info.plist` 增加 `NSAudioCaptureUsageDescription`（`plutil -lint` 通过）。
+
+实测证据：`amlyric audio --seconds 3 --pid $(afplay tone.wav 的 pid)` 输出 `status=running`、`callbacks` 与 `frames` 随 IO 周期增长、`peak≈0.41–0.54`、三段 `0.86/0.78/0.72`（合成音同时含 90 Hz、750 Hz、6 kHz）；对不存在音频对象的进程返回 `no_audio_process`；`Music` 暂停时 tap 建立成功但无 IO 周期（回调数与帧数为 0，符合只有进程在渲染时才有数据）。自检 27 → 29 项（新增频段映射、tap 缓冲区两种布局），`cargo test -p amlyric-core -p amlyric-ffi` 48 + 2 通过。
+
+## 8. 未在此环境验证
 
 - `screencapture` 返回 `could not create image from display`（无屏幕录制授权），因此没有像素级截图/淡出 alpha 采样；窗口几何、层级与 `alphaValue` 通过 Quartz 窗口列表验证，颜色与文字绘制未做人眼验收。文字排版本身有 `AppKitTextMeasurer` / 逐字着色的断言覆盖。
 - 完整 Xcode 下的 `swift test`、`.app` 双击后的自动化授权弹窗、全屏应用与多显示器拖动、长期运行稳定性、可听同步精度。
 - 真实鼠标事件链的跟手程度：本机无辅助功能权限，无法合成 HID 事件；拖动改为绝对锚点后只有 `Drag.anchor` 的数学断言与 `AMLYRIC_TEST_DRAG` 钩子，仍未做人眼拖动验收（本轮为避免和用户正在运行的实例互相干扰，也没有再跑合成拖动）。
+- 进程 tap 的**真实播放**链路（「音乐」正在出声 → 频段跟着音乐变化）尚未由人眼/人耳验收：本轮只验证了合成音频经 `afplay` 的同一路径，以及暂停态的“无 IO 周期”；`amlyric audio` 可直接复验。
+- tap 首次建立的「系统音频录制」授权弹窗未在本环境触发（CLI 已具备权限），`.app` 首次运行需要用户点一次允许。
 - 与 Windows 的背景一致性只核到"同一份 `artwork_field`/`mesh`/`view` 输入 + 同样的两层叠加系数"，没有在同一张封面上做两平台逐像素比对（本环境没有 Windows 桌面）。
 - 三行字的具体那首歌、以及"抖动"发生时是否同时开了两个实例，还需要用户确认；本轮把两条路径都堵了，但没有复现原始现象本身。
 

@@ -350,11 +350,10 @@ impl eframe::App for App {
             .map(|c| c.palette)
             .unwrap_or(artwork::NEUTRAL);
         let audio = self.meter.levels();
+        // Only the process's own audio drives the flow: with no loopback there
+        // is nothing to react to, and lyric activity is not a stand-in for it.
         let activity = if playing {
-            audio
-                .peak
-                .map(|p| p.sqrt() * 0.9)
-                .unwrap_or_else(|| self.plan.as_ref().map_or(0.0, |p| p.activity(ms)))
+            audio.peak.map(|p| p.sqrt() * 0.9).unwrap_or(0.0)
         } else {
             0.0
         };

@@ -16,7 +16,7 @@ Windows 版为了拿到**官方客户端手里的逐字歌词**，做了大量�
 | 封面四色流动网格（四个旋转各向异性高斯**加权平均** + 正弦 warp + 一张 1200×1000 共享场按 UV 取样） | **留（移植）** | `crates/core` 生成同一张 1200×1000 场；Swift 负责上传纹理并把自己那块 clip 出来。采样窗口（zoom/drift）经 `amlyric_background_view` 取同一份 flow 状态。 |
 | 封面的模糊纹理垫在流动网格下面（`artwork_field` 128×128 → 160×128，网格以 45% 叠上） | **留（移植）** | 同一份 `amlyric_artwork_field` 字节，`MeshRenderer.paint` 先画纹理、再以 45% 叠网格，静止封面也有细节和运动。 |
 | 逐字高亮：先画暗色 galley，再用只涨到当前时间点的裁剪区画亮色副本 | **留（移植）** | Swift 用 CoreText 做**同一套两次绘制 + 裁剪**。旧实现是按字符插值改 `foregroundColor`，看起来是"一个字一个字淡入"，与 Windows 不一致，已删除。两层必须共用同一套对齐偏移和同一份排版结果（宽度取 core 的 `max_width`，行数用同一个 CoreText 引擎），否则亮色副本会偏到文字旁边。 |
-| WASAPI 进程树回环 + 48 kHz 双声道 4096 点 Hann FFT 驱动网格背景 | **删频段项** | flow 由歌词活动驱动（Windows 版本来就有这个 fallback），公式里的 `bands` 项恒为 0。macOS 的公开进程音频 tap 需要录音授权，为纯装饰索要权限不划算；不采集、不保存任何音频。 |
+| WASAPI 进程树回环 + 48 kHz 双声道 4096 点 Hann FFT 驱动网格背景 | **换实现，留频谱** | macOS 14.2+ 的 CoreAudio **进程 tap**（`AudioHardwareCreateProcessTap` + 私有 aggregate device）只截「音乐」自身的输出，等价于 Windows 的进程树回环、绝不是整台设备。FFT 从 `crates/audio` 移到 `crates/core::spectrum`，两端共用同一份 4096 点 Hann、1024 步进、三段 RMS 与 dBFS 映射；tap 的采样率（44.1/48 kHz）也传给分析器。首次使用请求「系统音频录制」授权。不存音频、不碰其它进程。 |
 | WGPU DX12 + `DxgiFromVisual` DirectComposition 视觉，才能让预乘 alpha 正确合成淡出 | **删** | 原生 `NSWindow` + `NSView` 就是透明合成；淡出直接设 `NSWindow.alphaValue`，由 WindowServer 合成。 |
 | 覆盖整个工作区的透明 HWND + GDI 圆角 region 做"输入岛"，空白穿透 | **删，换成更彻底的做法** | **每个气泡就是一个独立小 `NSPanel`**。窗口本身就等于可见区域，气泡之间的空隙根本没有窗口覆盖，点击天然落到下层应用；不需要全屏画布、不需要 region、不需要全局鼠标监听、不需要切换 `ignoresMouseEvents`。 |
 | 非激活鼠标捕获、不抢前台焦点、整组拖动 | **留** | `.nonactivatingPanel` + `canBecomeKey = false`。不用阻塞式 `nextEvent(... .eventTracking)` 拖循环（会让 default 模式的 60fps Timer 停摆）；改为标准 `mouseDragged`/`mouseUp` + `acceptsFirstMouse`，锚点按按下时的位置**绝对**换算（`Drag.anchor`），丢事件也不会累积偏差；松手由 tick 轮询 `pressedMouseButtons` 兜底，和 Windows 轮询 `primary_down()` 一致。拖动期间不再冻结内容。 |
@@ -51,7 +51,7 @@ macOS 上并没有公开的逐字歌词接口：
 - 每个气泡窗口每次重画整块表面（背景、纹理、文字），`BubbleView.draw` 会先清掉 AppKit 的脏矩形裁剪，否则窗口尺寸变化时旧内容会留在边上。
 - 圆角外的四个小方角仍属于窗口矩形：`NSView.hitTest` 在那里返回 `nil` 不接受点击，但 AppKit 没有 HWND region 的等价物，这几个角不会把点击继续传给下层应用。这是相对 Windows 版唯一的交互退化。
 - Apple Events 需要自动化授权；打包成 `.app` 时 `Info.plist` 带 `NSAppleEventsUsageDescription`。从终端直接运行时继承终端的授权。
-- 背景动画不跟随音频频谱；它跟随歌词活动，暂停时冻结。
+- 背景只跟随「音乐」进程自己的音频；tap 不可用（未授权、系统早于 14.2、客户端未在播放）时没有任何频段响应，也不再用歌词活动替身。暂停时冻结。
 - 没有菜单/快捷键控制播放、没有锁定状态、没有手动延迟调整，与 Windows 版一致。
 
 ## 结构
