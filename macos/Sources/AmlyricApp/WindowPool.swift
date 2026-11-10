@@ -45,12 +45,25 @@ final class WindowPool {
                          wash: isCover ? nil : wash, artwork: isCover ? nil : artwork,
                          field: field, view: view,
                          coverImage: coverImage, isCover: isCover)
+            if isHidden { window.orderOut(nil) }
         }
         for (id, window) in windows where !wanted.contains(id) {
             window.close()
             windows.removeValue(forKey: id)
         }
     }
+
+    /// Hides every bubble (a full-screen game is in front) without tearing the
+    /// pool down, so showing them again is instant.
+    func setHidden(_ hidden: Bool) {
+        guard hidden != isHidden else { return }
+        isHidden = hidden
+        for window in windows.values {
+            if hidden { window.orderOut(nil) } else { window.orderFrontRegardless() }
+        }
+    }
+
+    private var isHidden = false
 
     /// Moves every window immediately on a drag event, without waiting for
     /// the next layout/redraw tick.

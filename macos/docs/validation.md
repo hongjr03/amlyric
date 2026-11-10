@@ -129,7 +129,18 @@ lead   x=126 y=666  200x64
 
 实测证据：`amlyric audio --seconds 3 --pid $(afplay tone.wav 的 pid)` 输出 `status=running`、`callbacks` 与 `frames` 随 IO 周期增长、`peak≈0.41–0.54`、三段 `0.86/0.78/0.72`（合成音同时含 90 Hz、750 Hz、6 kHz）；对不存在音频对象的进程返回 `no_audio_process`；`Music` 暂停时 tap 建立成功但无 IO 周期（回调数与帧数为 0，符合只有进程在渲染时才有数据）。自检 27 → 29 项（新增频段映射、tap 缓冲区两种布局），`cargo test -p amlyric-core -p amlyric-ffi` 48 + 2 通过。
 
-## 8. 未在此环境验证
+## 8. 第四轮：让开全屏应用
+
+用户希望打游戏时悬浮窗不要占屏幕中央。加了「全屏应用时自动隐藏」（默认开，菜单里可关）与「隐藏悬浮窗」（手动）：
+
+- 判定：前台应用（排除自身与「音乐」）是否有 layer-0 窗口覆盖**整个屏幕 frame**（含菜单栏）。最大化的窗口停在 `visibleFrame`，因此不会误判；CoreGraphics 的 top-left 坐标只在 `FullScreen.cgRect` 里换算一次。前台变化每 0.5 秒复查一次。
+- 隐藏时 `WindowPool.setHidden` 把气泡 `orderOut`、停止音频 tap、tick 只更新播放时钟后直接返回（不做排版/网格/FFT）；恢复时清空 `lastScene/lastSurfaces/lastMesh` 强制整块重绘。
+- 菜单新增两项，菜单打开时刷新勾选状态；`Config` 增加可选的 `hideInFullScreen`（缺省 true，旧配置照常加载）。
+- 自检 29 → 30 项：新增“全屏窗口与最大化窗口的区分”（含 1pt 四舍五入、30pt 菜单栏缺口、零尺寸窗口），以及旧配置缺字段时默认为开的断言。
+
+实测：伪装成前台全屏应用无法在本机安全复现（会打断当前桌面），因此只验证了纯判定函数与菜单逻辑；实机“开游戏自动让开”需用户验收。
+
+## 9. 未在此环境验证
 
 - `screencapture` 返回 `could not create image from display`（无屏幕录制授权），因此没有像素级截图/淡出 alpha 采样；窗口几何、层级与 `alphaValue` 通过 Quartz 窗口列表验证，颜色与文字绘制未做人眼验收。文字排版本身有 `AppKitTextMeasurer` / 逐字着色的断言覆盖。
 - 完整 Xcode 下的 `swift test`、`.app` 双击后的自动化授权弹窗、全屏应用与多显示器拖动、长期运行稳定性、可听同步精度。

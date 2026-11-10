@@ -42,7 +42,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = OverlayController()
         overlay = controller
         if showStatusItem {
-            let item = StatusBarController(quit: { NSApp.terminate(nil) }, hint: {
+            let item = StatusBarController(
+                hidden: controller.isManuallyHidden,
+                hideInFullScreen: controller.hidesInFullScreen,
+                refresh: { [weak controller] in
+                    (controller?.isManuallyHidden ?? false,
+                     controller?.hidesInFullScreen ?? true)
+                },
+                quit: { NSApp.terminate(nil) },
+                hint: {
                 let alert = NSAlert()
                 alert.messageText = "让「音乐」准备歌词"
                 alert.informativeText = """
@@ -51,7 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 """
                 alert.addButton(withTitle: "好")
                 alert.runModal()
-            })
+            },
+            toggleHidden: { [weak controller] in controller?.toggleManuallyHidden() },
+            toggleFullScreen: { [weak controller] in controller?.toggleHideInFullScreen() })
             statusItem = item
             controller.onStatus = { text in item.update(text) }
             item.update(controller.statusDescription)

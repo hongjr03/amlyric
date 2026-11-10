@@ -8,10 +8,21 @@ final class StatusBarController {
     private let detail = NSMenuItem(title: "amlyric", action: nil, keyEquivalent: "")
     private let quitTarget: ClosureTarget
     private let hintTarget: ClosureTarget
+    private let hideTarget: ClosureTarget
+    private let gameTarget: ClosureTarget
+    private let hideItem = NSMenuItem(title: "隐藏悬浮窗", action: nil, keyEquivalent: "")
+    private let gameItem = NSMenuItem(title: "全屏应用时自动隐藏", action: nil, keyEquivalent: "")
+    private let refresh: () -> (hidden: Bool, hideInFullScreen: Bool)
 
-    init(quit: @escaping () -> Void, hint: @escaping () -> Void) {
+    init(hidden: Bool, hideInFullScreen: Bool,
+         refresh: @escaping () -> (hidden: Bool, hideInFullScreen: Bool),
+         quit: @escaping () -> Void, hint: @escaping () -> Void,
+         toggleHidden: @escaping () -> Void, toggleFullScreen: @escaping () -> Void) {
+        self.refresh = refresh
         quitTarget = ClosureTarget(quit)
         hintTarget = ClosureTarget(hint)
+        hideTarget = ClosureTarget(toggleHidden)
+        gameTarget = ClosureTarget(toggleFullScreen)
         if let button = item.button {
             button.title = "♫"
             button.toolTip = "amlyric"
@@ -19,6 +30,14 @@ final class StatusBarController {
         let menu = NSMenu()
         detail.isEnabled = false
         menu.addItem(detail)
+        menu.addItem(.separator())
+        hideItem.action = #selector(ClosureTarget.run)
+        hideItem.target = hideTarget
+        menu.addItem(hideItem)
+        gameItem.action = #selector(ClosureTarget.run)
+        gameItem.target = gameTarget
+        gameItem.state = hideInFullScreen ? .on : .off
+        menu.addItem(gameItem)
         let hintItem = NSMenuItem(title: "歌词没有出现？", action: #selector(ClosureTarget.run),
                                   keyEquivalent: "")
         hintItem.target = hintTarget
@@ -29,12 +48,29 @@ final class StatusBarController {
         quitItem.target = quitTarget
         menu.addItem(quitItem)
         item.menu = menu
+        menu.delegate = menuDelegate
+        menuDelegate.willOpen = { [weak self] in self?.refreshItems() }
     }
+
+    private let menuDelegate = MenuDelegate()
 
     func update(_ text: String) {
         detail.title = text
         item.button?.toolTip = text
+        refreshItems()
     }
+
+    /// Refreshes the two checkable items; menus do not redraw themselves.
+    func refreshItems() {
+        let state = refresh()
+        hideItem.title = state.hidden ? "显示悬浮窗" : "隐藏悬浮窗"
+        gameItem.state = state.hideInFullScreen ? .on : .off
+    }
+}
+
+private final class MenuDelegate: NSObject, NSMenuDelegate {
+    var willOpen: (() -> Void)?
+    func menuWillOpen(_ menu: NSMenu) { willOpen?() }
 }
 
 private final class ClosureTarget: NSObject {

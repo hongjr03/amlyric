@@ -10,13 +10,14 @@ final class OverlayController {
     }
     var onStatus: ((String) -> Void)?
 
-    private let config: Config
+    private var config: Config
     private let display: DisplayResolver
     private let pool: WindowPool
     private let measurer = AppKitTextMeasurer()
     private let audio = MusicAudioTap()
     private var audioState: MusicAudioTap.State = .idle
     private var wasPlaying = false
+    private var lastLevels: MusicAudioTap.Snapshot?
     private let clock = Clock()!
     private var plan: Plan?
     private var planLyrics: Lyrics?
@@ -39,6 +40,12 @@ final class OverlayController {
     /// anchor is derived absolutely from the live cursor, never by accumulating
     /// per-event deltas, so a dropped or coalesced event cannot drift.
     private var dragOrigin: (anchor: CGPoint, cursor: CGPoint)?
+    private var lastAudioWrite = Date.distantPast
+    /// Hidden because the user asked, or because a full-screen app is in front.
+    private var manuallyHidden = false
+    private var hiddenNow = false
+    private var frontmostIsFullScreen = false
+    private var lastFullScreenCheck = Date.distantPast
     private var lastSaved = Date.distantPast
     private var lastSavedAnchor: CGPoint?
     private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -83,6 +90,67 @@ final class OverlayController {
         lastSurfaces = nil
         lastMesh = nil
         saveConfig()
+    }
+
+    // MARK: - Staying out of the way
+
+    var isManuallyHidden: Bool { manuallyHidden }
+    var hidesInFullScreen: Bool { config.hidesInFullScreen }
+
+    /// Menu action: hide or show the overlay right now.
+    func toggleManuallyHidden() {
+        manuallyHidden.toggle()
+        lastFullScreenCheck = .distantPast
+        tick()
+    }
+
+    /// Menu action: whether a full-screen game hides the overlay.
+    func toggleHideInFullScreen() {
+        config.hideInFullScreen = !config.hidesInFullScreen
+        Config.save(config)
+        lastFullScreenCheck = .distantPast
+        tick()
+    }
+
+    /// A game in front gets the whole screen: hide every bubble and stop
+    /// capturing audio until it is gone.
+    private func refreshHidden(_ now: TimeInterval) {
+        if Date().timeIntervalSince(lastFullScreenCheck) >= 0.5 {
+            lastFullScreenCheck = Date()
+            frontmostIsFullScreen = config.hidesInFullScreen && Self.frontmostAppIsFullScreen()
+        }
+        let hidden = manuallyHidden || frontmostIsFullScreen
+        guard hidden != hiddenNow else { return }
+        hiddenNow = hidden
+        pool.setHidden(hidden)
+        if hidden {
+            audio.stop()
+        } else {
+            // Everything was held back while hidden; redraw from scratch.
+            lastScene = nil
+            lastSurfaces = nil
+            lastMesh = nil
+        }
+    }
+
+    private static func frontmostAppIsFullScreen() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              app.bundleIdentifier != "com.apple.Music",
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]],
+              let main = NSScreen.screens.first else { return false }
+        let screens = NSScreen.screens.map { FullScreen.cgRect($0.frame, mainHeight: main.frame.maxY) }
+        for window in list {
+            guard let owner = window[kCGWindowOwnerPID as String] as? pid_t,
+                  owner == app.processIdentifier,
+                  let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
+                  let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+            else { continue }
+            if screens.contains(where: { FullScreen.covers(rect, screen: $0) }) { return true }
+        }
+        return false
     }
 
     func start() {
@@ -140,6 +208,7 @@ final class OverlayController {
 
     private func tick() {
         let now = nowSeconds()
+        refreshHidden(now)
 
         // Release watchdog: Windows ends the drag by polling the primary button,
         // which survives a swallowed mouse-up or a bubble that vanished under
@@ -162,6 +231,10 @@ final class OverlayController {
         var ms = clock.tick(now)
         if durationMs > 0 { ms = min(ms, durationMs) }
         let playing = state.sample?.state == .playing
+
+        // Hidden because a game is in front: the clock above stays honest, and
+        // nothing else runs. Unhiding resets the scene so the next tick redraws.
+        if hiddenNow { return }
 
         if state.trackKey != lastTrackKey {
             lastTrackKey = state.trackKey
@@ -259,6 +332,8 @@ final class OverlayController {
         let levels = audio.poll()
         audioState = audio.currentState
         let level = playing ? levels.peak.map { CGFloat(sqrt($0) * 0.9) } ?? 0 : 0
+        lastLevels = levels
+        writeAudioState(playing: playing, level: level)
         background.advance(now: now, palette: palette.map(\.floats),
                            level: level, bands: levels.bands, playing: playing)
         let meshData = background.mesh(width: 64, height: 24)
@@ -278,6 +353,29 @@ final class OverlayController {
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
             lastSaved = Date()
             saveConfig()
+        }
+    }
+
+    /// Diagnostic: `AMLYRIC_AUDIO_STATE` names a file that receives the tap's
+    /// state and the last bands, so the running .app can be inspected without a
+    /// debugger. Never used in production.
+    private func writeAudioState(playing: Bool, level: CGFloat) {
+        guard let path = ProcessInfo.processInfo.environment["AMLYRIC_AUDIO_STATE"],
+              !path.isEmpty, Date().timeIntervalSince(lastAudioWrite) >= 1 else { return }
+        lastAudioWrite = Date()
+        var payload: [String: Any] = ["playing": playing, "level": Double(level)]
+        switch audioState {
+        case .idle: payload["tap"] = "idle"
+        case .running: payload["tap"] = "running"
+        case .unavailable(let reason): payload["tap"] = reason
+        }
+        payload["bands"] = lastLevels?.bands.map { $0.map { Double($0) } } as Any? ?? NSNull()
+        payload["peak"] = lastLevels?.peak.map { Double($0) } as Any? ?? NSNull()
+        payload["frames"] = lastLevels?.frames ?? 0
+        payload["hidden"] = hiddenNow
+        payload["callbacks"] = lastLevels?.callbacks ?? 0
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
         }
     }
 

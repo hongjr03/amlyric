@@ -60,6 +60,7 @@ public enum Checks {
         ("Client cache rejects ambiguity and junk", cacheAmbiguity),
         ("MP4 cnID identity", mp4Identifier),
         ("Config load/save", configRoundTrip),
+        ("A full-screen app is told from a maximised window", fullScreenDetection),
         ("Spectrum maps samples to three bands", spectrumBands),
         ("Tap buffers are read as interleaved or planar", tapBufferShapes),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
@@ -303,6 +304,25 @@ public enum Checks {
 
     // MARK: - Config
 
+    /// A game covers the screen frame, menu bar included; a zoomed (maximised)
+    /// window stops at the visible frame and must not hide the overlay.
+    private static func fullScreenDetection() throws {
+        let main = 1000.0 as CGFloat
+        let screen = FullScreen.cgRect(CGRect(x: 0, y: 0, width: 1470, height: 956),
+                                      mainHeight: main)
+        let visible = FullScreen.cgRect(CGRect(x: 0, y: 52, width: 1470, height: 871),
+                                        mainHeight: main)
+        try expect(FullScreen.covers(screen, screen: screen), "a full-screen window covers it")
+        try expect(!FullScreen.covers(visible, screen: screen),
+                   "a maximised window does not")
+        // Rounding on the outer edges is tolerated, a real menu bar is not.
+        try expect(FullScreen.covers(screen.insetBy(dx: -1, dy: -1), screen: screen),
+                   "one point of rounding still counts")
+        let menuBar = screen.insetBy(dx: 0, dy: 30).offsetBy(dx: 0, dy: 30)
+        try expect(!FullScreen.covers(menuBar, screen: screen), "a 30 pt gap does not count")
+        try expect(!FullScreen.covers(.zero, screen: screen), "an empty window never counts")
+    }
+
     private static func configRoundTrip() throws {
         // Use an isolated file: a self-test must never touch the user's config.
         let directory = try tempDirectory("config")
@@ -311,10 +331,17 @@ public enum Checks {
         var value = Config.default
         value.anchor = [123, 456]
         value.bubbleWidth = 333
+        value.hideInFullScreen = false
         Config.save(value, url: url)
-        let loaded = Config.load(url: url)
+        var loaded = Config.load(url: url)
         try equal(loaded.anchor, [123, 456], "anchor persists")
         try equal(loaded.bubbleWidth, 333, "width persists")
+        try equal(loaded.hidesInFullScreen, false, "the full-screen switch persists")
+        // A config written before this switch existed still loads, defaulting on.
+        let legacy = #"{"anchor":[10,20],"bubbleWidth":400}"#
+        try Data(legacy.utf8).write(to: url)
+        loaded = Config.load(url: url)
+        try equal(loaded.hidesInFullScreen, true, "an old config keeps the overlay hidden in games")
     }
 
     // MARK: - Text

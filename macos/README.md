@@ -49,7 +49,7 @@ open dist/Amlyric.app
 swift test                                     # 需要完整 Xcode（同一个断言套件）
 ```
 
-配置保存在 `~/Library/Application Support/amlyric/config.json`，只有两项：封面锚点（全局 AppKit 坐标）和气泡宽度。以下环境变量只用于诊断，生产环境不要设置：
+配置保存在 `~/Library/Application Support/amlyric/config.json`，只有三项：封面锚点（全局 AppKit 坐标）、气泡宽度、以及「全屏应用时自动隐藏」（旧配置缺这一项时按开处理）。以下环境变量只用于诊断，生产环境不要设置：
 
 | 变量 | 作用 |
 | --- | --- |
@@ -60,6 +60,7 @@ swift test                                     # 需要完整 Xcode（同一个�
 | `AMLYRIC_DUMP_FRAMES=1` | 启动 3 秒后打印每个窗口与其 `contentView` 的 frame／bounds／alpha |
 | `AMLYRIC_DUMP_PNG=<目录>` | 把每个气泡**自己画出来的那一位图**写成 PNG（用来区分"我们的绘制"和"合成器/截图"） |
 | `AMLYRIC_STATUS_INTERVAL` | `status` 的采样间隔秒数 |
+| `AMLYRIC_AUDIO_STATE=<文件>` | 悬浮窗每秒把 tap 状态、三个频段、峰值、是否隐藏写进这个 JSON |
 
 同一时间只允许一个悬浮窗实例，用 `~/Library/Application Support/amlyric/instance.lock` 的文件锁判定，所以 `.app` 和终端里直接跑的裸二进制也不能同时开——两层气泡叠在一起看起来就像"字在气泡里抖"。
 
@@ -86,6 +87,8 @@ swift test                                     # 需要完整 Xcode（同一个�
 逐字高亮与 Windows 相同，是**两次绘制 + 裁剪**：先整句画暗色，再用一条只涨到当前时间点的裁剪区把亮色副本揭出来，所以字符在自己开始的那一刻整块切换，正在唱的那个字被从左到右擦亮；不是每个字符各自淡入。
 
 背景也是同一套两层：封面自己的模糊纹理（`crates/core` 的 `artwork_field`，128×128 源 → 160×128 场）在下，四色流动网格以 45% 叠在上面，两者共用同一张 1200×1000 场和同一组 zoom/drift 采样窗口（`amlyric_background_view`）。所以静止封面也在动，且和 Windows 版逐帧同源。
+
+**打游戏时不占屏幕**：菜单栏「全屏应用时自动隐藏」（默认开）会在**全屏**应用位于前台时把整组气泡 `orderOut` 掉并停掉音频 tap，回到桌面立即恢复；它只认真正占满屏幕（含菜单栏）的窗口，普通最大化的窗口不会触发。另有「隐藏悬浮窗」可随时手动收起/恢复。
 
 **动效只由「音乐」自己的音频驱动**：`bands` 来自进程 tap 的三段 RMS（35–250 Hz / 250 Hz–2 kHz / 2–16 kHz），`level` 来自同一路的峰值。没有音频就没有频段响应——不再用“歌词活动”当替身（那条 fallback 已删除）。暂停时整块背景冻结。tap 没建立起来时菜单栏会直接写出原因（等待「音乐」／需要「音频录制」授权／具体错误码）。
 

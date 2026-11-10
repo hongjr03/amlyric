@@ -20,6 +20,7 @@ Windows 版为了拿到**官方客户端手里的逐字歌词**，做了大量�
 | WGPU DX12 + `DxgiFromVisual` DirectComposition 视觉，才能让预乘 alpha 正确合成淡出 | **删** | 原生 `NSWindow` + `NSView` 就是透明合成；淡出直接设 `NSWindow.alphaValue`，由 WindowServer 合成。 |
 | 覆盖整个工作区的透明 HWND + GDI 圆角 region 做"输入岛"，空白穿透 | **删，换成更彻底的做法** | **每个气泡就是一个独立小 `NSPanel`**。窗口本身就等于可见区域，气泡之间的空隙根本没有窗口覆盖，点击天然落到下层应用；不需要全屏画布、不需要 region、不需要全局鼠标监听、不需要切换 `ignoresMouseEvents`。 |
 | 非激活鼠标捕获、不抢前台焦点、整组拖动 | **留** | `.nonactivatingPanel` + `canBecomeKey = false`。不用阻塞式 `nextEvent(... .eventTracking)` 拖循环（会让 default 模式的 60fps Timer 停摆）；改为标准 `mouseDragged`/`mouseUp` + `acceptsFirstMouse`，锚点按按下时的位置**绝对**换算（`Drag.anchor`），丢事件也不会累积偏差；松手由 tick 轮询 `pressedMouseButtons` 兜底，和 Windows 轮询 `primary_down()` 一致。拖动期间不再冻结内容。 |
+| 打游戏时让开屏幕 | **加** | 菜单「全屏应用时自动隐藏」默认开：前台应用有覆盖整个屏幕（含菜单栏）的 layer-0 窗口时 `orderOut` 全部气泡并停掉音频 tap；最大化的窗口停在 `visibleFrame`，不会误判。另有「隐藏悬浮窗」手动开关。判定函数 `FullScreen.covers` 是纯函数，离屏断言覆盖“全屏 / 最大化 / 1pt 四舍五入 / 30pt 菜单栏缺口”。 |
 | 窗口不占任务栏 | **改** | Windows 的「不占任务栏」在 macOS 上等价于 `.accessory` + `LSUIElement`，结果连 Dock 和 ⌘Tab 都找不到程序、也不好退出。默认改为 `.regular`（有 Dock 图标、⌘Q 可退），`--background` 才恢复无 Dock 模式；气泡窗口本身仍然不抢焦点。 |
 | 缓存位置 + 本地单调时钟插值、暂停/seek 重锚、连续 3 秒无进度即停止外推 | **留并改进** | 官方 `player position` 是活值而非陈旧缓存字段；另外把 Apple Event 往返**中点**作为采样时刻，减少事件延迟带来的偏差。停滞保护与重锚规则照搬。 |
 | TTML 模型：混合文本、词间空格、真实逐字时间、agents、翻译、伴唱独立生命周期、不虚报质量 | **留（移植）** | 直接使用 `crates/core` 的 TTML 模型；FFI 把逐字进度换算成 UTF-16 单元，Swift 仍按字符着色（只改颜色，不改排版）。 |
