@@ -28,6 +28,7 @@ impl Bands {
 }
 
 pub struct Analyzer {
+    sample_rate: usize,
     ring: [[f32; SIZE]; 2],
     position: usize,
     filled: usize,
@@ -41,6 +42,12 @@ pub struct Analyzer {
 }
 impl Analyzer {
     pub fn new() -> Self {
+        Self::with_sample_rate(SAMPLE_RATE)
+    }
+
+    /// Taps and loopbacks are not always 48 kHz; the band edges have to follow
+    /// the rate the platform actually delivers.
+    pub fn with_sample_rate(sample_rate: usize) -> Self {
         let window: Vec<_> = (0..SIZE)
             .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / SIZE as f32).cos())
             .collect();
@@ -48,6 +55,7 @@ impl Analyzer {
         let fft = FftPlanner::new().plan_fft_forward(SIZE);
         let scratch = vec![Complex32::default(); fft.get_inplace_scratch_len()];
         Self {
+            sample_rate: sample_rate.max(8_000),
             ring: [[0.0; SIZE]; 2],
             position: 0,
             filled: 0,
@@ -95,7 +103,7 @@ impl Analyzer {
             self.fft
                 .process_with_scratch(&mut self.buffer, &mut self.scratch);
             for (bin, value) in self.buffer.iter().enumerate().take(SIZE / 2).skip(1) {
-                let hz = bin as f32 * SAMPLE_RATE as f32 / SIZE as f32;
+                let hz = bin as f32 * self.sample_rate as f32 / SIZE as f32;
                 if let Some(band) = EDGES.windows(2).position(|r| r[0] <= hz && hz < r[1]) {
                     // One-sided FFT factor 2 and stereo average /2 cancel.
                     power[band] += value.norm_sqr() / (SIZE as f32 * self.window_power);
@@ -119,6 +127,18 @@ mod tests {
         }
         analyzer.bands()
     }
+    #[test]
+    fn a_44k1_tap_keeps_the_band_edges() {
+        let mut analyzer = Analyzer::with_sample_rate(44_100);
+        for i in 0..SIZE * 3 {
+            let value = 0.5 * (std::f32::consts::TAU * 750.0 * i as f32 / 44_100.0).sin();
+            analyzer.push(value, value);
+        }
+        let bands = analyzer.bands();
+        assert!(bands.rms[1] > 0.3, "{bands:?}");
+        assert!(bands.rms[0] < 0.001 && bands.rms[2] < 0.001, "{bands:?}");
+    }
+
     #[test]
     fn real_frequencies_land_in_their_bands_with_calibrated_rms() {
         for (band, hz) in [93.75, 750.0, 6000.0].into_iter().enumerate() {

@@ -1,6 +1,7 @@
 //! Public session metering and process-scoped loopback analysis. Audio stays in RAM.
-mod spectrum;
-pub use spectrum::Bands;
+// The analysis itself is platform-neutral and lives in the shared core; this
+// crate only adds the Windows process-loopback capture around it.
+pub use amlyric_core::spectrum::Bands;
 mod loopback;
 use std::{
     sync::{Arc, Mutex, mpsc},

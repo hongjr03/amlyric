@@ -365,14 +365,6 @@ impl Plan {
         }
         ordered
     }
-    pub fn activity(&self, ms: i64) -> f32 {
-        self.voices
-            .iter()
-            .filter(|v| v.line.begin_ms <= ms && ms < v.line.end_ms)
-            .map(|v| if v.background { 0.12 } else { 0.3 })
-            .sum::<f32>()
-            .min(1.0)
-    }
     pub fn update<E: TextEngine + ?Sized>(
         &mut self,
         engine: &E,

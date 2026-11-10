@@ -1,4 +1,4 @@
-//! Cover-coloured flow driven by audio bands and lyric activity, plus the mesh
+//! Cover-coloured flow driven by audio bands, plus the mesh
 //! texture every bubble samples. The platform uploads and paints the bytes.
 use crate::cover::NEUTRAL;
 use std::time::Instant;

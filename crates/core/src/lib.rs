@@ -4,6 +4,7 @@ pub mod background;
 pub mod clock;
 pub mod cover;
 pub mod layout;
+pub mod spectrum;
 pub mod tones;
 mod ttml;
 use serde::{Deserialize, Serialize};
