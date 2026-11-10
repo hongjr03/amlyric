@@ -61,6 +61,7 @@ swift test                                     # 需要完整 Xcode（同一个�
 | `AMLYRIC_DUMP_PNG=<目录>` | 把每个气泡**自己画出来的那一位图**写成 PNG（用来区分"我们的绘制"和"合成器/截图"） |
 | `AMLYRIC_STATUS_INTERVAL` | `status` 的采样间隔秒数 |
 | `AMLYRIC_AUDIO_STATE=<文件>` | 悬浮窗每秒把 tap 状态、三个频段、峰值、是否隐藏写进这个 JSON |
+| `AMLYRIC_TRACE=<文件>` | 每帧追加一行：每个窗口的 frame、窗口内文字块原点、场景 rect 与计划宽度（用来量抖动） |
 
 同一时间只允许一个悬浮窗实例，用 `~/Library/Application Support/amlyric/instance.lock` 的文件锁判定，所以 `.app` 和终端里直接跑的裸二进制也不能同时开——两层气泡叠在一起看起来就像"字在气泡里抖"。
 

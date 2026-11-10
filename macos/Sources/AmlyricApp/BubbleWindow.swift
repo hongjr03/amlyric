@@ -59,6 +59,8 @@ final class BubbleView: NSView {
     var onDragEnd: (() -> Void)?
 
     private var dragging = false
+    /// Where the renderer put the text block, for the trace diagnostic.
+    private(set) var textOrigin: CGPoint = .zero
 
     func render(surface: Surface, wash: CGImage?, artwork: CGImage?, field: CGRect,
                 view: CoreFFI.FieldView, coverImage: NSImage?, isCover: Bool) {
@@ -124,6 +126,7 @@ final class BubbleView: NSView {
         }
         if let content = surface.content {
             TextRenderer.draw(content, tint: surface.tint, in: bounds)
+            textOrigin = TextRenderer.textOrigin(content, in: bounds)
         }
     }
 

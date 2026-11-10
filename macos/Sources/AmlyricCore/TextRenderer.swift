@@ -50,6 +50,14 @@ public enum TextRenderer {
         }
     }
 
+    /// Where the text block starts, for the trace diagnostic.
+    public static func textOrigin(_ content: TextContent, in bounds: CGRect) -> CGPoint {
+        let dim = TextStyle.attributes(content, with: TextStyle.plain(content: content))
+        let layout = TextLayout(attributed: dim, content: content, bounds: bounds)
+        return CGPoint(x: layout.originX + layout.shift,
+                       y: layout.mirror - (layout.top ?? 0))
+    }
+
     /// The sung clip rectangles in bubble coordinates, for checks. Empty when
     /// the surface has no timed highlight (translation, status, unsung).
     public static func highlightRects(_ content: TextContent, in bounds: CGRect) -> [CGRect] {
@@ -78,9 +86,11 @@ struct TextLayout {
     let frame: CTFrame
     let isTimed: Bool
     /// Mirror used to map CoreText's y-up space into the flipped bubble view.
-    private let mirror: CGFloat
+    let mirror: CGFloat
     /// Left edge the typesetter used; `CTFrameGetLineOrigins` is relative to it.
-    private let originX: CGFloat
+    let originX: CGFloat
+    /// Absolute CoreText top of the block, mapped through `mirror`.
+    let top: CGFloat?
     private let lines: [(line: CTLine, origin: CGPoint)]
     /// Rows are aligned inside the widest row, which is what the core sized the
     /// box from; the wrap itself still uses the core's `maxWidth`.
@@ -113,6 +123,7 @@ struct TextLayout {
             bottom = min(bottom, origins[index].y - descent)
         }
         let block = max(top - bottom, 1)
+        self.top = top
         mirror = bounds.midY - block / 2 + top
 
         isTimed = content.role == .lead || content.role == .backing

@@ -61,6 +61,7 @@ public enum Checks {
         ("MP4 cnID identity", mp4Identifier),
         ("Config load/save", configRoundTrip),
         ("A full-screen app is told from a maximised window", fullScreenDetection),
+        ("Window frames are snapped to whole points", placementIsSnapped),
         ("Spectrum maps samples to three bands", spectrumBands),
         ("Tap buffers are read as interleaved or planar", tapBufferShapes),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
@@ -303,6 +304,27 @@ public enum Checks {
     }
 
     // MARK: - Config
+
+    /// A frame that only drifts by a fraction of a point must snap to *one*
+    /// rect: AppKit rounds window edges itself, so a target that keeps being
+    /// re-set at a fraction near .5 makes the bubble buzz by a point.
+    private static func placementIsSnapped() throws {
+        let eased = CGRect(x: 991.4, y: 719.4, width: 383.0, height: 64.0)
+        let snapped = PlacementSnap.rect(eased)
+        try equal(snapped, CGRect(x: 991, y: 719, width: 383, height: 64),
+                  "a frame snaps to whole points")
+        try equal(PlacementSnap.rect(eased), snapped, "snapping is idempotent")
+        // The easing only moves a few thousandths of a point per frame; that
+        // must not produce a second rect.
+        for drift in [-0.05, -0.01, 0.0, 0.01, 0.05] {
+            let nudged = eased.offsetBy(dx: CGFloat(drift), dy: CGFloat(drift))
+            try equal(PlacementSnap.rect(nudged), snapped,
+                      "sub-point drift snaps to the same frame")
+        }
+        // Whole-point steps still move.
+        let stepped = eased.offsetBy(dx: 1, dy: 0)
+        try equal(PlacementSnap.rect(stepped).minX - snapped.minX, 1, "a whole point moves")
+    }
 
     /// A game covers the screen frame, menu bar included; a zoomed (maximised)
     /// window stops at the visible frame and must not hide the overlay.

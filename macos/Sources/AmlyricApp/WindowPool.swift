@@ -41,7 +41,7 @@ final class WindowPool {
                 return created
             }()
             window.apply(surface: surface,
-                         frame: display.frame(for: surface.rect),
+                         frame: PlacementSnap.rect(display.frame(for: surface.rect)),
                          wash: isCover ? nil : wash, artwork: isCover ? nil : artwork,
                          field: field, view: view,
                          coverImage: coverImage, isCover: isCover)
@@ -69,11 +69,23 @@ final class WindowPool {
     /// the next layout/redraw tick.
     func translate(dx: CGFloat, dy: CGFloat) {
         for window in windows.values {
-            window.setFrame(window.frame.offsetBy(dx: dx, dy: dy), display: false)
+            let moved = PlacementSnap.rect(window.frame.offsetBy(dx: dx, dy: dy))
+            window.setFrame(moved, display: false)
         }
     }
 
     func debugFrames() -> [NSRect] { windows.values.map(\.frame) }
+
+    /// Per-window frames plus the text origin inside them, for `AMLYRIC_TRACE`.
+    func traceLine() -> String {
+        windows.sorted { $0.key < $1.key }.map { key, window in
+            let frame = window.frame
+            let text = window.bubbleView.textOrigin
+            return String(format: "%@,%.3f,%.3f,%.1f,%.1f,%.3f,%.3f", key,
+                          frame.minX, frame.minY, frame.width, frame.height,
+                          text.x, text.y)
+        }.joined(separator: ";")
+    }
 
     func debugGeometry() -> [String] {
         windows.sorted { $0.key < $1.key }.map { key, window in

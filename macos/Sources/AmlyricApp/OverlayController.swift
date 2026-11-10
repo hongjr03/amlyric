@@ -41,6 +41,7 @@ final class OverlayController {
     /// per-event deltas, so a dropped or coalesced event cannot drift.
     private var dragOrigin: (anchor: CGPoint, cursor: CGPoint)?
     private var lastAudioWrite = Date.distantPast
+    private var traceHandle: FileHandle?
     /// Hidden because the user asked, or because a full-screen app is in front.
     private var manuallyHidden = false
     private var hiddenNow = false
@@ -174,6 +175,36 @@ final class OverlayController {
     func debugFrames() -> [NSRect] { pool.debugFrames() }
 
     func debugGeometry() -> [String] { pool.debugGeometry() }
+
+    /// `AMLYRIC_TRACE` appends one line per tick: every window's frame and the
+    /// origin of its text. Bubbles that "jitter" leave a trace here.
+    private func trace(_ scene: CoreFFI.Scene? = nil) {
+        guard let path = ProcessInfo.processInfo.environment["AMLYRIC_TRACE"],
+              !path.isEmpty else { return }
+        var line = String(format: "%.4f w=%.3f pw=%.3f d=%d|%@", nowSeconds(),
+                          bubbleWidth(), planWidth, direction.right ? 1 : 0, pool.traceLine())
+        if let scene {
+            let rects = scene.surfaces.map { surface in
+                String(format: "%@:%.3f,%.3f,%.1f,%.1f", surface.id,
+                       surface.rect.minX, surface.rect.minY,
+                       surface.rect.width, surface.rect.height)
+            }.joined(separator: ";")
+            line += "|" + rects
+        }
+        line += "\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = traceHandle {
+            handle.write(data)
+        } else if let handle = FileHandle(forWritingAtPath: path) {
+            traceHandle = handle
+            handle.seekToEndOfFile()
+            handle.write(data)
+        } else {
+            FileManager.default.createFile(atPath: path, contents: nil)
+            traceHandle = FileHandle(forWritingAtPath: path)
+            traceHandle?.write(data)
+        }
+    }
 
     var statusDescription: String {
         switch state.phase {
@@ -350,6 +381,7 @@ final class OverlayController {
             pool.apply(scene: scene, surfaces: surfaces, wash: wash,
                        artwork: artworkField, view: view, coverImage: coverImage)
         }
+        trace(scene)
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
             lastSaved = Date()
             saveConfig()
