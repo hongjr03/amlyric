@@ -509,6 +509,57 @@ pub unsafe extern "C" fn amlyric_background_mesh(
     bytes.len()
 }
 
+/// Zoom and drift applied to every bubble's sampled window of the field.
+/// Writes four floats (`zoom_x`, `zoom_y`, `drift_x`, `drift_y`) and returns the
+/// count. Same transform the Windows overlay samples with.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_background_view(
+    background: *const AmlyricBackground,
+    out: *mut f32,
+) -> usize {
+    let Some(background) = (unsafe { background.as_ref() }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let view = background.state.flow().view();
+    let values = [view.zoom[0], view.zoom[1], view.drift[0], view.drift[1]];
+    unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
+    values.len()
+}
+
+/// Blurred, cover-fitted artwork as the shared field texture. `source` is
+/// row-major unmultiplied sRGB at `width`x`height`; returns the required RGBA
+/// byte count and copies only when `out` can hold it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_artwork_field(
+    source: *const u8,
+    width: u32,
+    height: u32,
+    columns: u32,
+    rows: u32,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    if source.is_null() || width == 0 || height == 0 || columns < 2 || rows < 2 {
+        return 0;
+    }
+    let bytes =
+        unsafe { std::slice::from_raw_parts(source, (width as usize) * (height as usize) * 4) };
+    let field = amlyric_core::background::artwork_field(
+        bytes,
+        width,
+        height,
+        columns as usize,
+        rows as usize,
+    );
+    if !out.is_null() && capacity >= field.len() {
+        unsafe { std::ptr::copy_nonoverlapping(field.as_ptr(), out, field.len()) };
+    }
+    field.len()
+}
+
 // MARK: - Clock
 
 #[unsafe(no_mangle)]

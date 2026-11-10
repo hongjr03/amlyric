@@ -113,6 +113,63 @@ fn the_abi_round_trips_a_scene_a_highlight_a_mesh_and_a_clock() {
         );
         assert!(mesh.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
 
+        // The sampling transform the platform applies is part of the contract:
+        // four finite floats with a zoom above one, so the field never smears.
+        let mut view = [0f32; 4];
+        assert_eq!(amlyric_background_view(background, view.as_mut_ptr()), 4);
+        assert!(view.iter().all(|value| value.is_finite()));
+        assert!(
+            view[0] > 1.0 && view[1] > 1.0,
+            "zoom stays above one: {view:?}"
+        );
+
+        // The cover-derived field: same bytes the Windows overlay uploads.
+        // Warm left half, cool right half: the blurred field must keep that
+        // structure instead of flattening into one colour.
+        let mut artwork = vec![0u8; 64 * 64 * 4];
+        for y in 0..64 {
+            for x in 0..64 {
+                let offset = (y * 64 + x) * 4;
+                let warm = x < 32;
+                artwork[offset] = if warm { 210 } else { 20 };
+                artwork[offset + 1] = 60;
+                artwork[offset + 2] = if warm { 40 } else { 200 };
+                artwork[offset + 3] = 255;
+            }
+        }
+        let field_bytes =
+            amlyric_artwork_field(artwork.as_ptr(), 64, 64, 16, 12, std::ptr::null_mut(), 0);
+        assert_eq!(field_bytes, 16 * 12 * 4);
+        let mut field = vec![0u8; field_bytes];
+        assert_eq!(
+            amlyric_artwork_field(
+                artwork.as_ptr(),
+                64,
+                64,
+                16,
+                12,
+                field.as_mut_ptr(),
+                field.len()
+            ),
+            field_bytes
+        );
+        assert!(field.as_chunks::<4>().0.iter().all(|pixel| {
+            pixel[3] == 255 && u8::max(pixel[0], u8::max(pixel[1], pixel[2])) <= 77
+        }));
+        // Every channel stays inside the dark band, and the texture keeps the
+        // cover's left/right structure.
+        let pixels = field.as_chunks::<4>().0;
+        let left = pixels[6 * 16];
+        let right = pixels[6 * 16 + 15];
+        assert!(
+            left[0] > right[0],
+            "warm half stays warm: {left:?} {right:?}"
+        );
+        assert!(
+            right[2] > left[2],
+            "cool half stays cool: {left:?} {right:?}"
+        );
+
         let clock = amlyric_clock_new();
         amlyric_clock_observe(clock, 1000, 1000.0, 1, b"k".as_ptr(), 1, 1000.0);
         assert_eq!(amlyric_clock_tick(clock, 1000.0), 1000);

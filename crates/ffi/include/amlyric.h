@@ -118,6 +118,12 @@ void amlyric_background_advance(AmlyricBackground *background, double now,
 size_t amlyric_background_mesh(const AmlyricBackground *background,
                                uint32_t columns, uint32_t rows,
                                uint8_t *out, size_t capacity);
+/* Sampling transform of the shared field: [zoom_x, zoom_y, drift_x, drift_y]. */
+size_t amlyric_background_view(const AmlyricBackground *background, float *out);
+/* Blurred, cover-fitted artwork field (RGBA). Returns the required byte count. */
+size_t amlyric_artwork_field(const uint8_t *source, uint32_t width, uint32_t height,
+                             uint32_t columns, uint32_t rows,
+                             uint8_t *out, size_t capacity);
 
 AmlyricClock *amlyric_clock_new(void);
 void amlyric_clock_free(AmlyricClock *clock);
