@@ -91,10 +91,30 @@ lead   x=126 y=666  200x64
 
 `amlyric display` 可打印屏幕列表、全局锚点、选中屏幕与局部锚点，用于排查多屏坐标。`amlyric render [路径]` 用真实的 `BubbleView` 离屏渲染一张封面+气泡预览（并导出共享网格纹理 `-mesh.png`），`AMLYRIC_RENDER_LIVE_COVER=1` 时改用「音乐」当前封面配色；不需要屏幕录制授权。已用它目视确认：封面正立、文字垂直居中、背景为暗色细腻渐变而非色带。
 
-## 6. 未在此环境验证
+## 6. 第二轮：本地文件歌词、背景、文字裁剪、拖动
+
+四份反馈各自查到不同的真实原因，逐条记录证据：
+
+- **本地 `.m4p` 加载不到歌词**：用真实文件核对，`F098…03 (......催眠大师)….m4p` 的 `cnID` 是 `1646586423`，而客户端为同一首歌缓存的 `syllable-lyrics` 资产 id 是 `1684468961`（Apple 请求带 `filter[equivalents]`），精确 ID 必然不命中；兜底的四字段校验又失败，因为缓存里的 `albumName` 是 `马拉美的星期二 (Deluxe Edition)`，而「音乐」对本地文件的 `album` 是 `马拉美的星期二`（同一首歌 `duration` 164.232 s 对 164233 ms，`track number` 3 对 3）。改为：比较前 NFC 规范化、允许专辑名一侧带 Apple 版本后缀、多版本用 `track number` 破平局且仍要求唯一。新增 `cacheAlbumEdition`（含双向后缀、同专辑不同 track number、NFC 分解重音、不同专辑仍为 miss）。
+- **背景与 Windows 不一致**：Windows 的 `paint_surface` 是"封面模糊纹理 + 45% 四色网格"，并按 `flow.view()` 的 zoom/drift 采样；macOS 之前只画网格、且忽略 zoom/drift，所以只有一团平滑渐变。新增 FFI `amlyric_background_view`（4 字节浮点数组）与 `amlyric_artwork_field`（与 Windows 同一份 `artwork_field` 实现），Swift 侧 `CoverImage.decode` 生成 160×128 场，`MeshRenderer.paint` 两层叠加并用同一个采样窗口。离屏 `render` 的前后像素对比：气泡底色由 `62/58/65` 变为 `58/49/61`（封面的紫绿进入了气泡），FFI 单测断言场保留封面左右结构、全部像素在暗带内、zoom 始终 > 1。
+- **文字在气泡里抖动 / 三行字第三行不显示**：两个都是"量出来的行数和画出来的行数不一致"这一条病根。旧代码用 `bounds.insetBy(dx:y: VERTICAL)` 的方框绘制（比文字自然行高更矮），并且**按窗口宽度**重新排版，而共享 core 是按 `max_width` 测量和定框的；于是重排后多出的一行落在框外被裁掉。改为：绘制宽度用 core 传下来的 `max_width`，行数/宽度测量与绘制都走 CoreText 同一引擎，整块在无界路径里排完再按实际字块高度居中（`mirror` 计算），右对齐按最宽行对齐。新增断言：三行歌词三行都可见（按墨迹带计数）、5 组中英混排样本的"测量行数 = 绘制行数"、以及"入场动画结束后 40 帧内几何完全不动"（先证伪过一次：第 0 帧取样时入场动画未结束，x 会移动 0.54pt，说明气泡入场本身是滑入而非抖动）。
+- **拖动**：改为绝对锚点（`Drag.anchor`，按下时的 anchor + 光标位移），丢事件/合帧都不会累积偏差；`acceptsFirstMouse` 让非激活窗口的第一次按下也立即生效；tick 每帧轮询 `NSPressedMouseButtons` 兜底丢失的 mouse-up（对齐 Windows 的 `primary_down()`）；拖动期间不再冻结内容，宽度冻结（对齐 Windows 的 `Plan::width`）。单实例从"仅 `.app` 按 bundle id 判定"改为 `instance.lock` 文件锁——否则 `.app` 和终端裸二进制可以同时开两层气泡，屏幕上就是"同一句话两份、错开几像素"，与反馈的"字在气泡里抖"完全同形。
+
+改完背景之后用 `AMLYRIC_DUMP_PNG` 把**气泡自己画出来的位图**导出，才把"文字两份、错开几像素"和"气泡发白透明"两件事定位清楚（截屏会被窗口合成、桌面背景和别的窗口干扰，前两轮曾一度把桌面照片当成气泡背景）：
+
+- **背景纹理整块跑出气泡**：`MeshRenderer.paint` 拿到的是**屏幕局部坐标**里的 `surface.rect`／`field`，但绘制发生在**视图自己的 (0,0)** 里；没有把两者按气泡原点 rebase，纹理矩形就落在视图外面，只剩 36% 的声部色调铺满气泡——屏幕上看起来就是"气泡半透明、后面的窗口文字透上来"。修好后同一处像素从"只有色调"变成"纹理 + 色调"。
+- **亮色副本偏到一边**：右对齐（气泡在屏幕右侧）时行要在"最宽行"内对齐，裁剪层用了 `shift`，暗色层没用——两份文字差了几像素。修法是把同一个 `shift` 也应用到暗色层。新增断言：整行已唱时，亮色副本的墨迹框必须和未唱时的墨迹框完全重合（上、下、左、右各 0.5pt），去掉修复即失败（15.0 ≠ 22.0）。
+- **脏矩形残留**：AppKit 会把视图绘制裁到 dirty rect，而气泡每次都要重画整块（背景＋纹理＋文字）。`BubbleView.draw` 里先 `resetClip()` 再按圆角路径裁剪；另外 `TextRenderer` 每次进入文本空间都会重置 `textMatrix` 与 `textPosition`（CoreText 的笔位不属于保存的图形状态，图层复用的上下文会带着上一帧的笔位）。
+- **行数与绘制不一致**：`AppKitTextMeasurer` 的行数改由 CoreText `CTFramesetter`（与渲染同一引擎）给出，绘制宽度用 core 传下来的 `max_width` 而不是窗口宽度，整块在无界路径里排完再按实际字块高度居中——三行歌词的第三行不再被裁掉。
+
+`./.build/release/amlyric selftest` 从 16 项增加到 27 项，全部通过（新增：三行全显示、测量与绘制行数一致、右对齐短行对齐、亮色副本与文字重合、陈旧笔位不移动裁剪、气泡在色调下仍不透明、采样场覆盖整个气泡、入场结束后 40 帧几何不动、拖动锚点绝对换算、两种歌词行同时在场时不共用窗口槽位）；`cargo test -p amlyric-core -p amlyric-ffi` 45 + 2 项通过，`cargo fmt --all --check` 干净。`amlyric render` 目视确认亮/暗分界是硬边（不是逐字渐变），墨迹中心 99（气泡中心 100，2× 位图），裁剪区恰好停在已唱前缀末尾；`AMLYRIC_DUMP_PNG` 导出的真实气泡位图确认背景纹理、双层文字与右对齐都正确。
+
+## 7. 未在此环境验证
 
 - `screencapture` 返回 `could not create image from display`（无屏幕录制授权），因此没有像素级截图/淡出 alpha 采样；窗口几何、层级与 `alphaValue` 通过 Quartz 窗口列表验证，颜色与文字绘制未做人眼验收。文字排版本身有 `AppKitTextMeasurer` / 逐字着色的断言覆盖。
 - 完整 Xcode 下的 `swift test`、`.app` 双击后的自动化授权弹窗、全屏应用与多显示器拖动、长期运行稳定性、可听同步精度。
-- 真实鼠标事件链的跟手程度：本机无辅助功能权限，无法合成 HID 事件；拖拽逻辑用 `AMLYRIC_TEST_DRAG` 钩子验证，`mouseDragged`/`mouseUp` 走 AppKit 标准 pressed-mouse tracking，未做人眼拖动验收。
+- 真实鼠标事件链的跟手程度：本机无辅助功能权限，无法合成 HID 事件；拖动改为绝对锚点后只有 `Drag.anchor` 的数学断言与 `AMLYRIC_TEST_DRAG` 钩子，仍未做人眼拖动验收（本轮为避免和用户正在运行的实例互相干扰，也没有再跑合成拖动）。
+- 与 Windows 的背景一致性只核到"同一份 `artwork_field`/`mesh`/`view` 输入 + 同样的两层叠加系数"，没有在同一张封面上做两平台逐像素比对（本环境没有 Windows 桌面）。
+- 三行字的具体那首歌、以及"抖动"发生时是否同时开了两个实例，还需要用户确认；本轮把两条路径都堵了，但没有复现原始现象本身。
 
 这些与 Windows 版验证记录里的边界一致；短时检查不等于长期稳定性或可听同步验收。

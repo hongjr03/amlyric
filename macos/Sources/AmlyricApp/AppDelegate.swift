@@ -73,6 +73,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.state = Demo.state()
         }
 
+        // Diagnostic hook: window and content-view geometry. `AMLYRIC_DUMP_PNG`
+        // writes each bubble's own raster; this prints the boxes it is drawn in.
+        if ProcessInfo.processInfo.environment["AMLYRIC_DUMP_FRAMES"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak controller] in
+                guard let controller else { return }
+                for line in controller.debugGeometry() {
+                    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+                }
+            }
+        }
+
         // Diagnostic hook: simulate one drag and report the window frames,
         // since synthetic HID mouse events need Accessibility permission.
         if let spec = ProcessInfo.processInfo.environment["AMLYRIC_TEST_DRAG"] {

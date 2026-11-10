@@ -30,13 +30,13 @@ final class BubbleWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func apply(surface: Surface, frame: NSRect, mesh: CGImage?,
-               field: CGRect, coverImage: NSImage?, isCover: Bool) {
+    func apply(surface: Surface, frame: NSRect, wash: CGImage?, artwork: CGImage?,
+               field: CGRect, view: CoreFFI.FieldView, coverImage: NSImage?, isCover: Bool) {
         if frame != self.frame { setFrame(frame, display: false) }
         alphaValue = min(max(surface.opacity, 0), 1)
         ignoresMouseEvents = surface.opacity <= 0.01
-        bubbleView.render(surface: surface, mesh: mesh, field: field,
-                          coverImage: coverImage, isCover: isCover)
+        bubbleView.render(surface: surface, wash: wash, artwork: artwork, field: field,
+                          view: view, coverImage: coverImage, isCover: isCover)
         if !isVisible { orderFrontRegardless() }
     }
 }
@@ -47,23 +47,26 @@ final class BubbleView: NSView {
     override var isFlipped: Bool { true }
 
     private var surface: Surface?
-    private var mesh: CGImage?
+    private var wash: CGImage?
+    private var artwork: CGImage?
     private var field: CGRect = .zero
+    private var view: CoreFFI.FieldView = .still
     private var coverImage: NSImage?
     private var isCover = false
 
-    var onDragStart: (() -> Void)?
-    var onDrag: ((CGFloat, CGFloat) -> Void)?
+    var onDragStart: ((CGPoint) -> Void)?
+    var onDrag: ((CGPoint) -> Void)?
     var onDragEnd: (() -> Void)?
 
     private var dragging = false
-    private var lastMouseLocation: NSPoint = .zero
 
-    func render(surface: Surface, mesh: CGImage?, field: CGRect,
-                coverImage: NSImage?, isCover: Bool) {
+    func render(surface: Surface, wash: CGImage?, artwork: CGImage?, field: CGRect,
+                view: CoreFFI.FieldView, coverImage: NSImage?, isCover: Bool) {
         self.surface = surface
-        self.mesh = mesh
+        self.wash = wash
+        self.artwork = artwork
         self.field = field
+        self.view = view
         self.coverImage = coverImage
         self.isCover = isCover
         needsDisplay = true
@@ -72,12 +75,27 @@ final class BubbleView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext, let surface else { return }
         let bounds = self.bounds
+        // Diagnostic: rasterise this bubble with the same code, so a compositor
+        // artefact can be told apart from a drawing bug.
+        if let path = ProcessInfo.processInfo.environment["AMLYRIC_DUMP_PNG"], !path.isEmpty {
+            Self.dump(self, surface: surface, to: path)
+        }
+        context.saveGState()
+        // AppKit clips a view's drawing to the dirty rect; a bubble repaints its
+        // whole surface on every change, so a partial clip would keep strips of
+        // the previous content — stale glyphs and stale fills showing through.
+        context.resetClip()
+        paint(into: context, bounds: bounds)
+        context.restoreGState()
+    }
+
+    /// The whole surface, drawn into a flipped context of `bounds` size.
+    private func paint(into context: CGContext, bounds: CGRect) {
+        guard let surface else { return }
         let path = CGPath(roundedRect: bounds, cornerWidth: Layout.RADIUS,
                           cornerHeight: Layout.RADIUS, transform: nil)
-        context.saveGState()
         context.addPath(path)
         context.clip()
-
         if isCover {
             if let image = coverImage {
                 CoverRenderer.draw(image, in: bounds)
@@ -92,22 +110,49 @@ final class BubbleView: NSView {
                 circle.lineWidth = 1
                 circle.stroke()
             }
-        } else {
-            if let mesh {
-                MeshRenderer.draw(mesh, rect: surface.rect, mesh: surface.mesh,
-                                  role: surface.role, tint: surface.tint, field: field,
-                                  bounds: bounds, context: context)
-            } else {
-                // Fallback if the texture could not be built: flat dark tone.
-                context.setFillColor(RGB.neutral.cgColor)
-                context.fill(bounds)
-            }
-
-            if let content = surface.content {
-                TextRenderer.draw(content, tint: surface.tint, in: bounds)
-            }
+            return
         }
-        context.restoreGState()
+        if wash != nil || artwork != nil {
+            MeshRenderer.paint(wash: wash, artwork: artwork, rect: surface.rect,
+                               mesh: surface.mesh, field: field, view: view,
+                               role: surface.role, tint: surface.tint,
+                               bounds: bounds, context: context)
+        } else {
+            // Fallback if the texture could not be built: flat dark tone.
+            context.setFillColor(RGB.neutral.cgColor)
+            context.fill(bounds)
+        }
+        if let content = surface.content {
+            TextRenderer.draw(content, tint: surface.tint, in: bounds)
+        }
+    }
+
+    /// Diagnostic: rasterise this bubble with the same code into a PNG, so a
+    /// compositor-only artefact can be told from a drawing bug.
+    private static func dump(_ view: BubbleView, surface: Surface, to path: String) {
+        let width = Int(view.bounds.width), height = Int(view.bounds.height)
+        guard width > 1, height > 1,
+              let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        let target = URL(fileURLWithPath: path)
+            .appendingPathComponent("surface-\(surface.id).png")
+        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        // Draw through a flipped NSGraphicsContext, with the same flipped CTM a
+        // flipped view gets, so AppKit, CoreText and CoreGraphics all land in
+        // this bitmap exactly as they do on screen.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        view.paint(into: context, bounds: view.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = context.makeImage(),
+              let data = NSBitmapImageRep(cgImage: image)
+                .representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: target)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -123,13 +168,21 @@ final class BubbleView: NSView {
         return super.hitTest(point)
     }
 
+    // The panel never becomes key, so the very first click of an inactive app
+    // must still reach the view or dragging appears dead until a second press.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
     // A blocking `nextEvent(... inMode: .eventTracking)` loop freezes the main
     // run loop's default-mode timer, so bubbles only snapped into place on
     // mouse-up. Standard pressed-mouse tracking keeps the run loop running.
     override func mouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 0 else { return }
         dragging = true
-        lastMouseLocation = NSEvent.mouseLocation
-        onDragStart?()
+        onDragStart?(NSEvent.mouseLocation)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -139,9 +192,7 @@ final class BubbleView: NSView {
             finishDrag()
             return
         }
-        let current = NSEvent.mouseLocation
-        onDrag?(current.x - lastMouseLocation.x, current.y - lastMouseLocation.y)
-        lastMouseLocation = current
+        onDrag?(NSEvent.mouseLocation)
     }
 
     override func mouseUp(with event: NSEvent) { finishDrag() }

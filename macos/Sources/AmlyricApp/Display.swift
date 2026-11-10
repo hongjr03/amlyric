@@ -45,8 +45,10 @@ final class DisplayResolver {
                                y: visible.maxY - point.y)
     }
 
-    func move(dx: CGFloat, dy: CGFloat) {
-        anchorGlobal = CGPoint(x: anchorGlobal.x + dx, y: anchorGlobal.y + dy)
+    /// Absolute placement from a drag: the anchor is derived from where the
+    /// press started, so no per-event delta can accumulate into drift.
+    func setAnchor(_ point: CGPoint) {
+        anchorGlobal = point
     }
 
     func clamp() {

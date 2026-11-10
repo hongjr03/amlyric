@@ -22,6 +22,7 @@ final class OverlayController {
     private var background = Background()!
     private var cover: Cover?
     private var coverImage: NSImage?
+    private var artworkField: CGImage?
     private var palette: [RGB] = RGB.neutralPalette
     private var timer: Timer?
     private var lastSampledAt: TimeInterval?
@@ -31,6 +32,10 @@ final class OverlayController {
     private var lastMesh: Data?
     private var direction: Direction
     private var dragging = false
+    /// Where the press started: the anchor and the cursor at mouse-down. The
+    /// anchor is derived absolutely from the live cursor, never by accumulating
+    /// per-event deltas, so a dropped or coalesced event cannot drift.
+    private var dragOrigin: (anchor: CGPoint, cursor: CGPoint)?
     private var lastSaved = Date.distantPast
     private var lastSavedAnchor: CGPoint?
     private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -43,25 +48,38 @@ final class OverlayController {
         pool = WindowPool(display: resolver)
         direction = resolver.direction(for: resolver.localAnchor)
 
-        pool.onDragStart = { [weak self] in self?.dragging = true }
-        pool.onDrag = { [weak self] dx, dy in
+        pool.onDragStart = { [weak self] cursor in
             guard let self else { return }
-            display.move(dx: dx, dy: dy)
+            dragging = true
+            dragOrigin = (display.anchorGlobal, cursor)
+        }
+        pool.onDrag = { [weak self] cursor in
+            guard let self, let origin = dragOrigin else { return }
+            let target = Drag.anchor(origin: origin.anchor, from: origin.cursor, to: cursor)
+            let dx = target.x - display.anchorGlobal.x
+            let dy = target.y - display.anchorGlobal.y
+            display.setAnchor(target)
             // Follow the cursor on *this* event; do not wait for a timer tick.
             pool.translate(dx: dx, dy: dy)
         }
-        pool.onDragEnd = { [weak self] in
-            guard let self else { return }
-            dragging = false
-            display.clamp()
-            direction = display.direction(for: display.localAnchor)
-            // Force one full content redraw at the new anchor (the mesh is a
-            // shared global field, so it must be re-sampled after a move).
-            lastScene = nil
-            lastSurfaces = nil
-            lastMesh = nil
-            saveConfig()
-        }
+        pool.onDragEnd = { [weak self] in self?.endDrag() }
+    }
+
+    /// Ends the drag, re-aims the direction and persists. Also reachable from
+    /// the tick, so a mouse-up that never arrives cannot leave the overlay
+    /// pinned to `dragging` forever.
+    private func endDrag() {
+        guard dragging else { return }
+        dragging = false
+        dragOrigin = nil
+        display.clamp()
+        direction = display.direction(for: display.localAnchor)
+        // Force one full content redraw at the new anchor (the mesh is a
+        // shared global field, so it must be re-sampled after a move).
+        lastScene = nil
+        lastSurfaces = nil
+        lastMesh = nil
+        saveConfig()
     }
 
     func start() {
@@ -82,6 +100,8 @@ final class OverlayController {
     // Diagnostic-only: exercise the whole drag path without synthetic HID events.
     func debugDrag(dx: CGFloat, dy: CGFloat) { pool.simulateDrag(dx: dx, dy: dy) }
     func debugFrames() -> [NSRect] { pool.debugFrames() }
+
+    func debugGeometry() -> [String] { pool.debugGeometry() }
 
     var statusDescription: String {
         switch state.phase {
@@ -104,6 +124,11 @@ final class OverlayController {
 
     private func tick() {
         let now = nowSeconds()
+
+        // Release watchdog: Windows ends the drag by polling the primary button,
+        // which survives a swallowed mouse-up or a bubble that vanished under
+        // the cursor mid-drag.
+        if dragging, NSEvent.pressedMouseButtons & 1 == 0 { endDrag() }
 
         if let sample = state.sample {
             if lastSampledAt != sample.sampledAt {
@@ -132,10 +157,12 @@ final class OverlayController {
                 let decoded = CoverImage.decode(data)
                 coverImage = decoded.image
                 cover = decoded.cover
+                artworkField = decoded.field
                 palette = decoded.palette
             } else {
                 coverImage = nil
                 cover = nil
+                artworkField = nil
                 palette = RGB.neutralPalette
             }
             background = Background()!
@@ -145,16 +172,19 @@ final class OverlayController {
         }
 
         let placement = Placement(anchor: display.localAnchor, direction: direction)
+        // Windows freezes the bubble width for the duration of a drag: the anchor
+        // moves, so clamping it to the room left on screen would re-wrap every
+        // line while the group is being dragged.
+        let width = dragging && planWidth > 0 ? planWidth : bubbleWidth()
         var scene: CoreFFI.Scene
         if let lyrics = state.lyrics {
             if planLyrics !== lyrics {
-                plan = Plan(lyrics: lyrics, width: bubbleWidth(),
+                plan = Plan(lyrics: lyrics, width: width,
                             right: direction.right, cover: cover)
                 planLyrics = lyrics
-                planWidth = bubbleWidth()
+                planWidth = width
                 planRight = direction.right
             }
-            let width = bubbleWidth()
             if let plan, width != planWidth || direction.right != planRight {
                 plan.configure(width: width, right: direction.right, measurer: measurer)
                 planWidth = width
@@ -183,7 +213,8 @@ final class OverlayController {
                 content: surface.content.map {
                     TextContent(string: $0.text, size: $0.size, bold: $0.bold,
                                 role: surface.role, sungUnits: sung,
-                                right: $0.right, hant: $0.hant)
+                                right: $0.right, hant: $0.hant,
+                                maxWidth: $0.maxWidth)
                 })
         }
         if let message = statusMessage {
@@ -207,14 +238,18 @@ final class OverlayController {
         background.advance(now: now, palette: palette.map(\.floats),
                            level: level, bands: nil, playing: playing)
         let meshData = background.mesh(width: 64, height: 24)
-        let mesh = meshData.flatMap { MeshRenderer.image($0, width: 64, height: 24) }
+        let wash = meshData.flatMap { MeshRenderer.image($0, width: 64, height: 24) }
+        let view = background.view()
 
-        if !dragging,
-           scene != lastScene || surfaces != lastSurfaces || meshData != lastMesh {
+        // Keep the scene live while dragging: the windows are translated per
+        // event, and this pass recomputes the same frames from the same anchor,
+        // so text, fades and the mesh never freeze under the user's hand.
+        if scene != lastScene || surfaces != lastSurfaces || meshData != lastMesh {
             lastScene = scene
             lastSurfaces = surfaces
             lastMesh = meshData
-            pool.apply(scene: scene, surfaces: surfaces, mesh: mesh, coverImage: coverImage)
+            pool.apply(scene: scene, surfaces: surfaces, wash: wash,
+                       artwork: artworkField, view: view, coverImage: coverImage)
         }
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
             lastSaved = Date()

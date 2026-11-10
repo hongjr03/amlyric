@@ -7,6 +7,7 @@ import AmlyricCore
 /// desktop, Apple Events or screen-recording permission.
 enum RenderCommand {
     static func run(path: String) {
+        let environment = ProcessInfo.processInfo.environment
         // A live cover gives a much more representative palette. Opt-in so
         // the command still works without Apple Events authorisation.
         let live = ProcessInfo.processInfo.environment["AMLYRIC_RENDER_LIVE_COVER"] == "1"
@@ -23,34 +24,44 @@ enum RenderCommand {
                                level: 0.45, bands: nil, playing: true)
         }
         guard let data = background.mesh(width: 64, height: 24),
-              let mesh = MeshRenderer.image(data, width: 64, height: 24) else {
+              let wash = MeshRenderer.image(data, width: 64, height: 24) else {
             fputs("mesh 生成失败\n", stderr)
             return
         }
 
+        let bubbleHeight = Double(environment["AMLYRIC_RENDER_HEIGHT"] ?? "64") ?? 64
         let coverRect = CGRect(x: 0, y: 18, width: 64, height: 64)
-        let bubbleRect = CGRect(x: 78, y: 18, width: 400, height: 64)
+        let bubbleRect = CGRect(x: 78, y: 18, width: 400, height: bubbleHeight)
         let field = MeshRenderer.fieldRect(cover: coverRect)
 
-        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 490, height: 100))
+        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 490,
+                                               height: bubbleHeight + 36))
         let coverView = BubbleView()
         coverView.frame = NSRect(x: coverRect.minX, y: coverRect.minY,
                                  width: coverRect.width, height: coverRect.height)
         coverView.render(
             surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status,
                              tint: .white, mesh: 1, content: nil),
-            mesh: nil, field: field, coverImage: decoded.image, isCover: true)
+            wash: nil, artwork: nil, field: field, view: background.view(),
+            coverImage: decoded.image, isCover: true)
         parent.addSubview(coverView)
 
-        let content = TextContent(string: "沿着灯火 慢慢走向远方", size: 29, bold: true,
-                                  role: .lead, sungUnits: 6, right: false)
+        // Diagnostics: `AMLYRIC_RENDER_TEXT` / `AMLYRIC_RENDER_SUNG` reproduce a
+        // real lyric line offscreen without capturing the screen.
+        let text = environment["AMLYRIC_RENDER_TEXT"] ?? "沿着灯火 慢慢走向远方"
+        let sung = Double(environment["AMLYRIC_RENDER_SUNG"] ?? "6") ?? 6
+        let content = TextContent(string: text, size: 29, bold: true,
+                                  role: .lead, sungUnits: sung, right: false,
+                                  hant: environment["AMLYRIC_RENDER_HANT"] == "1",
+                                  maxWidth: 372)
         let lead = BubbleView()
         lead.frame = NSRect(x: bubbleRect.minX, y: bubbleRect.minY,
                             width: bubbleRect.width, height: bubbleRect.height)
         lead.render(
             surface: Surface(id: "lead:original", rect: bubbleRect, opacity: 1,
                              role: .lead, tint: .white, mesh: 1, content: content),
-            mesh: mesh, field: field, coverImage: nil, isCover: false)
+            wash: wash, artwork: decoded.field, field: field, view: background.view(),
+            coverImage: nil, isCover: false)
         parent.addSubview(lead)
 
         guard let rep = parent.bitmapImageRepForCachingDisplay(in: parent.bounds),
@@ -67,7 +78,7 @@ enum RenderCommand {
             // Also dump the shared field texture itself for visual debugging.
             let meshPath = (path as NSString).deletingPathExtension + "-mesh.png"
             autoreleasepool {
-                let meshRep = NSBitmapImageRep(cgImage: mesh)
+                let meshRep = NSBitmapImageRep(cgImage: wash)
                 if let meshPNG = meshRep.representation(using: .png, properties: [:]) {
                     try? meshPNG.write(to: URL(fileURLWithPath: meshPath))
                 }

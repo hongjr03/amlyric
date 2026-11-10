@@ -55,15 +55,26 @@ public enum Checks {
         ("Client cache shapes and exact identity", cacheShapes),
         ("Client cache strict metadata fallback", cacheMetadata),
         ("Client cache equivalent id falls back to verified metadata", cacheEquivalentID),
+        ("Client cache tolerates an album edition suffix", cacheAlbumEdition),
         ("Client cache rejects ambiguity and junk", cacheAmbiguity),
         ("MP4 cnID identity", mp4Identifier),
         ("Config load/save", configRoundTrip),
         ("Playback pipeline: source -> cache -> TTML -> state", playbackPipeline),
-        ("AppKit text measurement and per-character highlight", textRendering),
+        ("AppKit text measurement and flat highlight colour", textRendering),
+        ("Sung wipe covers the timed prefix and stops inside the active character", textWipe),
         ("CJK keeps the requested weight through the font cascade", fontFallback),
         ("Cover artwork is upright in a flipped view", coverOrientation),
         ("Cover palette keeps the artwork's vertical order", paletteOrientation),
         ("Lyric text is vertically centred", textCentering),
+        ("Every wrapped row of a three-line lyric is drawn", wrappedRowsAreDrawn),
+        ("The measurer and the renderer agree on the wrap", measurerAgreesWithRenderer),
+        ("A stale text position does not shift the wipe", staleTextPositionDoesNotShiftTheWipe),
+        ("The sung wipe lands on the text it highlights", wipeLandsOnTheText),
+        ("The bubble surface stays opaque under a tint", bubbleSurfaceIsOpaque),
+        ("The sampled field covers the whole bubble", fieldTextureCoversTheBubble),
+        ("A settled bubble holds its text still", settledBubblesHoldStill),
+        ("Dragging is absolute and does not drift", dragFollowsThePointer),
+        ("Overlapping lyric lines keep separate slots", stackedLinesKeepTheirSlots),
         ("Mesh is dark, textured and shares one field", meshProperties),
         ("Shared mesh is upright in a flipped view", meshOrientation),
         ("Shared plan anchors and fades in all four directions", sharedLayout),
@@ -137,6 +148,62 @@ public enum Checks {
         try equal(hit.0.catalogID, "1601637543", "response id preferred")
     }
 
+    /// The real-world case this exists for: the library file says the album is
+    /// "马拉美的星期二", the cached lyric asset for the same song says
+    /// "马拉美的星期二 (Deluxe Edition)", and the file's own `cnID` is not the
+    /// id the lyric asset carries. Only the edition suffix may be dropped.
+    private static func cacheAlbumEdition() throws {
+        let directory = try tempDirectory("edition")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let deluxe = """
+        {"data":[{"id":"1684468961","type":"songs","attributes":{"name":"(......催眠大师) [feat. Maîtrise Saint-Marc - Les Choristes]","artistName":"吴青峰","albumName":"马拉美的星期二 (Deluxe Edition)","durationInMillis":164233,"trackNumber":3,"playParams":{"catalogId":"1684468961"}},"relationships":{"syllable-lyrics":{"data":[{"id":"1684468961","type":"syllable-lyrics","attributes":{"ttmlLocalizations":"<tt><body><p begin=\\"1\\" end=\\"3\\">hello</p></body></tt>"}}]}}}]}
+        """
+        try write(Data(deluxe.utf8), "A.json", in: directory)
+        let cache = ClientCache(root: directory)
+        let track = TrackDescriptor(
+            persistentID: "p", name: "(......催眠大师) [feat. Maîtrise Saint-Marc - Les Choristes]",
+            artist: "吴青峰", album: "马拉美的星期二", durationMs: 164_232,
+            catalogID: "1646586423", trackNumber: 3)
+        let hit = try need(cache.asset(for: track, force: true), "edition suffix tolerated")
+        try equal(hit.1, .verifiedMetadata, "not an exact-id hit")
+        try equal(hit.0.catalogID, "1684468961", "the cached asset's own id")
+        // The same album under its plain name still matches without the suffix.
+        let plain = TrackDescriptor(
+            persistentID: "p", name: track.name, artist: "吴青峰",
+            album: "马拉美的星期二 (Deluxe Edition)", durationMs: 164_232,
+            catalogID: nil, trackNumber: 3)
+        try need(cache.asset(for: plain, force: true), "both directions of the suffix")
+        // Two editions of the same song: the track number breaks the tie, and
+        // without a number the same ambiguity stays a miss.
+        let twin = deluxe
+            .replacingOccurrences(of: "1684468961", with: "1684468962")
+            .replacingOccurrences(of: "\"trackNumber\":3", with: "\"trackNumber\":7")
+        try write(Data(twin.utf8), "B.json", in: directory)
+        let numbered = TrackDescriptor(
+            persistentID: "p", name: track.name, artist: "吴青峰", album: "马拉美的星期二",
+            durationMs: 164_232, catalogID: nil, trackNumber: 3)
+        try equal(try need(cache.asset(for: numbered, force: true), "tie-break").0.catalogID,
+                  "1684468961", "the track number picks the right edition")
+        let unnumbered = TrackDescriptor(
+            persistentID: "p", name: track.name, artist: "吴青峰", album: "马拉美的星期二",
+            durationMs: 164_232, catalogID: nil)
+        try expect(cache.asset(for: unnumbered, force: true) == nil,
+                   "without a track number the two editions stay ambiguous")
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("B.json"))
+        // Decomposed metadata spells the same name and must match as well.
+        let decomposed = "(......催眠大师) [feat. Mai\u{0302}trise Saint-Marc - Les Choristes]"
+        let accented = TrackDescriptor(
+            persistentID: "p", name: decomposed, artist: "吴青峰", album: "马拉美的星期二",
+            durationMs: 164_232, catalogID: nil)
+        try need(cache.asset(for: accented, force: true), "NFC comparison")
+        // A genuinely different album is not fuzzy-matched.
+        let wrongAlbum = TrackDescriptor(
+            persistentID: "p", name: track.name, artist: "吴青峰", album: "完全不同的一张",
+            durationMs: 164_232, catalogID: nil)
+        try expect(cache.asset(for: wrongAlbum, force: true) == nil,
+                   "different album stays a miss")
+    }
+
     private static func cacheAmbiguity() throws {
         let directory = try tempDirectory("ambiguity")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -203,21 +270,88 @@ public enum Checks {
         try expect(natural.height >= 29 * 1.1, "natural line height is close to the font size")
         try expect(natural.height <= 29 * 1.45, "no forced line box larger than the contract")
 
-        let attributed = TextStyle.attributed(content, tint: .white)
-        try equal(attributed.length, (content.string as NSString).length, "text unchanged")
-        let first = attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-        let lastIndex = attributed.length - 1
-        let last = attributed.attribute(.foregroundColor, at: lastIndex, effectiveRange: nil) as? NSColor
-        try expect(first != nil && last != nil, "colours assigned")
-        try expect(first?.usingColorSpace(.deviceRGB)?.redComponent
-                   != last?.usingColorSpace(.deviceRGB)?.redComponent,
-                   "sung and unsung text differ")
-        // Only colours change between frames; metrics must stay identical.
-        let measuredWithHighlight = attributed.boundingRect(
+        // The sung wipe is a clip over a *flat* second copy: one colour per
+        // string, no per-character ramp (that is what differs from Windows).
+        let flat = TextStyle.attributes(content, with: .white)
+        try equal(flat.length, (content.string as NSString).length, "text unchanged")
+        var previous: NSColor?
+        flat.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: flat.length)) {
+            value, _, _ in
+            if let colour = value as? NSColor {
+                try? expect(previous == nil || colour == previous, "one flat colour per string")
+                previous = colour
+            }
+        }
+        // Metrics never depend on the highlight: same box, same wrap.
+        let measuredWithHighlight = flat.boundingRect(
             with: NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
         try close(measuredWithHighlight.height, natural.height,
                   "highlight does not reflow text", epsilon: 1)
+    }
+
+    /// The wipe must cover exactly the sung prefix and stop inside the active
+    /// character, like the Windows `highlight_rects` clip.
+    private static func textWipe() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 64)
+        let string = "沿着灯火慢慢走向远方"
+        let units = { (sung: Double) in
+            TextContent(string: string, size: 29, bold: true, role: .lead,
+                        sungUnits: sung, right: false)
+        }
+        try equal(TextRenderer.highlightRects(units(0), in: bounds).count, 0,
+                  "nothing sung, no wipe")
+        try equal(TextRenderer.highlightRects(
+            TextContent(string: string, size: 29, bold: true, role: .translation,
+                        sungUnits: 4, right: false), in: bounds).count, 0,
+                  "translations are never wiped")
+
+        let none = TextRenderer.highlightRects(units(0), in: bounds)
+        let half = TextRenderer.highlightRects(units(3.5), in: bounds)
+        let all = TextRenderer.highlightRects(units(Double(string.count)), in: bounds)
+        try equal(none.count, 0, "zero-length wipe")
+        try expect(half.count == 1 && all.count == 1, "one line, one wipe")
+        let halfWidth = half[0].width, allWidth = all[0].width
+        try expect(halfWidth > 0 && halfWidth < allWidth,
+                   "wipe grows with the timings: \(halfWidth) of \(allWidth)")
+        // Three full Han characters plus half of the fourth (1.0em each).
+        try close(halfWidth, 3.5 * 29, "wipe stops inside the active character", epsilon: 1)
+        try close(allWidth, CGFloat(string.count) * 29, "full line is fully wiped", epsilon: 1)
+        // Left-aligned text wipes from the left inset, never from the right.
+        try close(half[0].minX, Layout.HORIZONTAL, "wipe starts at the text origin", epsilon: 1)
+        try expect(half[0].height >= 29, "wipe covers the whole line box")
+
+        // Right-aligned rows are aligned inside the widest row, so a shorter row
+        // starts further right than the left-aligned one; the wipe follows it.
+        let wide = CGRect(x: 0, y: 0, width: 200, height: 120)
+        let uneven = "沿着灯火慢慢走向"
+        let leftRows = TextRenderer.highlightRects(
+            TextContent(string: uneven, size: 29, bold: true, role: .lead,
+                        sungUnits: Double(uneven.count), right: false), in: wide)
+        let rightRows = TextRenderer.highlightRects(
+            TextContent(string: uneven, size: 29, bold: true, role: .lead,
+                        sungUnits: Double(uneven.count), right: true), in: wide)
+        try equal(leftRows.count, 2, "the fixture wraps")
+        try equal(rightRows.count, leftRows.count, "alignment never changes the wrap")
+        try expect(rightRows[1].minX > leftRows[1].minX + 1,
+                   "right-aligned short row starts further right: "
+                   + "\(rightRows[1].minX) vs \(leftRows[1].minX)")
+
+        // A wrapped line gets one rect per row, and the wipe never crosses a
+        // row boundary: the second row only starts filling once the first ends.
+        let narrow = CGRect(x: 0, y: 0, width: 200, height: 120)
+        let wrapped = TextContent(string: string, size: 29, bold: true, role: .lead,
+                                  sungUnits: 0, right: false)
+        let firstRow = TextRenderer.highlightRects(
+            TextContent(string: wrapped.string, size: 29, bold: true, role: .lead,
+                        sungUnits: 3.5, right: false), in: narrow)
+        let bothRows = TextRenderer.highlightRects(
+            TextContent(string: wrapped.string, size: 29, bold: true, role: .lead,
+                        sungUnits: Double(string.count), right: false), in: narrow)
+        try equal(firstRow.count, 1, "only the first row is being wiped")
+        try equal(bothRows.count, 2, "one wipe rect per wrapped row")
+        try expect(bothRows[1].minY > firstRow[0].minY + 10,
+                   "wipes stay inside their own line box")
     }
 
     /// `systemFont` falls back to PingFang *Regular* for CJK; the explicit
@@ -362,6 +496,295 @@ public enum Checks {
         }
     }
 
+    private final class WrapProbeView: NSView {
+        let content: TextContent
+        init(frame: NSRect, content: TextContent) {
+            self.content = content
+            super.init(frame: frame)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override var isFlipped: Bool { true }
+        override func draw(_ rect: NSRect) {
+            NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.10, alpha: 1).setFill()
+            bounds.fill()
+            TextRenderer.draw(content, tint: .white, in: bounds)
+        }
+    }
+
+    /// The sampled window must always cover the whole bubble: a texture that
+    /// stops short leaves a see-through strip where only the tint is painted.
+    private static func fieldTextureCoversTheBubble() throws {
+        let cover = CGRect(x: 874, y: 541, width: Layout.COVER, height: Layout.COVER)
+        let field = MeshRenderer.fieldRect(cover: cover)
+        let views: [CoreFFI.FieldView] = [
+            .still,
+            CoreFFI.FieldView(zoom: CGSize(width: 1.06, height: 1.06), drift: .zero),
+            CoreFFI.FieldView(zoom: CGSize(width: 1.3, height: 1.3),
+                              drift: CGSize(width: 0.1, height: -0.1)),
+            CoreFFI.FieldView(zoom: CGSize(width: 1.0, height: 1.0),
+                              drift: CGSize(width: 0.7, height: 0.7)),
+        ]
+        let rects = [
+            CGRect(x: 938, y: 541, width: 383, height: 98),
+            CGRect(x: 938, y: 689, width: 400, height: 98),
+            CGRect(x: 1045, y: 643, width: 293, height: 36),
+        ]
+        for rect in rects {
+            for view in views {
+                for mesh in [CGFloat(1), 0.8, 1.4] {
+                    let target = MeshRenderer.textureRect(rect: rect, mesh: mesh,
+                                                          field: field, view: view)
+                    try expect(target.minX <= rect.minX + 0.5 && target.maxX >= rect.maxX - 0.5
+                               && target.minY <= rect.minY + 0.5 && target.maxY >= rect.maxY - 0.5,
+                               "texture covers \(rect) but got \(target) "
+                               + "for zoom \(view.zoom) drift \(view.drift) mesh \(mesh)")
+                }
+            }
+        }
+    }
+
+    /// The bubble must be opaque and dark: the tint is a wash *over* the field,
+    /// never a replacement for it. A see-through bubble shows the desktop
+    /// through the lyrics, which reads as doubled text.
+    private final class PaintProbeView: NSView {
+        var artwork: CGImage?
+        var wash: CGImage?
+        var tint: RGB = .white
+        var role: Role = .lead
+        var surfaceOrigin: CGPoint = .zero
+        override var isFlipped: Bool { true }
+        override func draw(_ rect: NSRect) {
+            // A bright desktop stand-in: anything showing through is visible.
+            NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.97, alpha: 1).setFill()
+            bounds.fill()
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            let path = CGPath(roundedRect: bounds, cornerWidth: Layout.RADIUS,
+                              cornerHeight: Layout.RADIUS, transform: nil)
+            context.saveGState()
+            context.addPath(path)
+            context.clip()
+            let rect = CGRect(origin: surfaceOrigin, size: bounds.size)
+            let field = MeshRenderer.fieldRect(cover: rect)
+            MeshRenderer.paint(wash: wash, artwork: artwork, rect: rect, mesh: 1,
+                               field: field, view: .still, role: role, tint: tint,
+                               bounds: bounds, context: context)
+            context.restoreGState()
+        }
+    }
+
+    private static func bubbleSurfaceIsOpaque() throws {
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 98)
+        let view = PaintProbeView(frame: frame)
+        // A real bubble sits at a screen-local origin, not at (0, 0): the paint
+        // has to rebase the shared field onto the view, or the texture lands
+        // outside the bubble and only the tint remains.
+        view.surfaceOrigin = CGPoint(x: 955, y: 507)
+        // Two-colour field so the texture cannot be mistaken for a flat wash.
+        let fieldImage = try twoColourCGImage()
+        view.artwork = fieldImage
+        view.wash = fieldImage
+        view.tint = RGB(0.92, 0.62, 0.78)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure(message: "no offscreen bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / frame.height
+        // Sample well inside the rounded rect, away from the corners.
+        var lightest = 0.0
+        var worst = ""
+        for py in stride(from: Int(10 * scale), to: Int(88 * scale), by: 3) {
+            for px in stride(from: Int(20 * scale), to: Int(380 * scale), by: 3) {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB)
+                else { continue }
+                let luma = 0.2126 * c.redComponent + 0.7152 * c.greenComponent
+                    + 0.0722 * c.blueComponent
+                if luma > lightest {
+                    lightest = luma
+                    worst = String(format: "%.2f at %d,%d", luma, px, py)
+                }
+            }
+        }
+        try expect(lightest < 0.5,
+                   "the field shows through the tint, not the desktop (\(worst))")
+    }
+
+    /// A layer-backed window reuses its CGContext, and CoreText's pen position
+    /// is not part of the saved graphics state. A stale pen shifted the bright
+    /// copy sideways, which is what "two copies of the line" looked like.
+    private final class PenProbeView: NSView {
+        let content: TextContent
+        let pen: CGPoint
+        init(frame: NSRect, content: TextContent, pen: CGPoint) {
+            self.content = content
+            self.pen = pen
+            super.init(frame: frame)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override var isFlipped: Bool { true }
+        override func draw(_ rect: NSRect) {
+            NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.10, alpha: 1).setFill()
+            bounds.fill()
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            // No save/restore: the pen really does stay where it is left.
+            context.textMatrix = .identity
+            context.textPosition = pen
+            TextRenderer.draw(content, tint: .white, in: bounds)
+        }
+    }
+
+    private static func inkBounds(_ view: NSView) throws -> CGRect {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure(message: "no offscreen bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / max(view.bounds.height, 1)
+        var minX = CGFloat.infinity, minY = CGFloat.infinity
+        var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+        for py in 0..<rep.pixelsHigh {
+            for px in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB),
+                      c.redComponent > 0.5, c.greenComponent > 0.5, c.blueComponent > 0.5
+                else { continue }
+                minX = min(minX, CGFloat(px) / scale)
+                maxX = max(maxX, CGFloat(px) / scale)
+                minY = min(minY, CGFloat(py) / scale)
+                maxY = max(maxY, CGFloat(py) / scale)
+            }
+        }
+        guard maxX >= minX else { return .zero }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// The wipe is a second copy of the same text: if the two passes disagree
+    /// about alignment, the copy shows up beside the original. Right-aligned
+    /// rows are where the alignment shift is non-zero.
+    private static func wipeLandsOnTheText() throws {
+        let frame = NSRect(x: 0, y: 0, width: 384, height: 98)
+        let text = "沿着灯火穿过这座城市慢慢走向远方"
+        let unsung = TextContent(string: text, size: 29, bold: true, role: .lead,
+                                 sungUnits: 0, right: true, maxWidth: 355)
+        let sung = TextContent(string: text, size: 29, bold: true, role: .lead,
+                               sungUnits: Double(text.count), right: true, maxWidth: 355)
+        let plain = try inkBounds(PenProbeView(frame: frame, content: unsung, pen: .zero))
+        let wiped = try inkBounds(PenProbeView(frame: frame, content: sung, pen: .zero))
+        try expect(plain.width > 10, "the fixture draws something")
+        // A fully sung line is entirely bright, so the ink box must not grow.
+        try close(wiped.minX, plain.minX, "the wipe lands on the text", epsilon: 0.5)
+        try close(wiped.maxX, plain.maxX, "the wipe lands on the text", epsilon: 0.5)
+        try close(wiped.minY, plain.minY, "the wipe lands on the text", epsilon: 0.5)
+        try close(wiped.maxY, plain.maxY, "the wipe lands on the text", epsilon: 0.5)
+    }
+
+    private static func staleTextPositionDoesNotShiftTheWipe() throws {
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 64)
+        let content = TextContent(string: "沿着灯火慢慢走向远方", size: 29, bold: true,
+                                  role: .lead, sungUnits: 4.5, right: false,
+                                  maxWidth: 372)
+        let clean = try inkBounds(PenProbeView(frame: frame, content: content, pen: .zero))
+        try expect(clean.width > 10, "the fixture draws something")
+        for pen in [CGPoint(x: 3, y: 0), CGPoint(x: 120, y: 40)] {
+            let stale = try inkBounds(PenProbeView(frame: frame, content: content, pen: pen))
+            try close(stale.minX, clean.minX, "a stale pen must not move the wipe",
+                      epsilon: 0.5)
+            try close(stale.maxX, clean.maxX, "a stale pen must not move the wipe",
+                      epsilon: 0.5)
+        }
+    }
+
+    /// The measurer sizes the box, the renderer draws into it: they must agree
+    /// on the wrap for mixed CJK/Latin and space-heavy lines, or the last row
+    /// ends up outside a box that was sized for fewer rows.
+    private static func measurerAgreesWithRenderer() throws {
+        let samples = [
+            ("沿着灯火慢慢走向远方的城市", CGFloat(29), CGFloat(172)),
+            ("We find our way through the quiet night", 29, 260),
+            ("沿着灯火 walking through 这座城市 tonight", 29, 300),
+            ("Follow the lights, slowly into the distance", 14, 190),
+            ("轻轻回应，在你的身旁跟着唱下去", 18, 150),
+        ]
+        for (text, size, maxWidth) in samples {
+            let metrics = AppKitTextMeasurer().measure(
+                text, size: size, maxWidth: maxWidth, bold: size == 29, hant: false)
+            let frame = NSRect(x: 0, y: 0,
+                               width: ceil(metrics.width + Layout.HORIZONTAL * 2),
+                               height: ceil(CGFloat(metrics.lines) * size * 1.4
+                                            + Layout.VERTICAL * 2))
+            let content = TextContent(string: text, size: size, bold: size == 29,
+                                      role: .lead, sungUnits: 0, right: false,
+                                      maxWidth: maxWidth)
+            let view = WrapProbeView(frame: frame, content: content)
+            let bands = try inkBands(view)
+            try equal(bands, metrics.lines,
+                      "\(metrics.lines) measured rows must all be drawn: \(text)")
+        }
+    }
+
+    /// Distinct vertical runs of glyph ink in a rendered probe.
+    private static func inkBands(_ view: NSView) throws -> Int {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure(message: "no offscreen bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        var bands = 0
+        var inBand = false
+        for py in 0..<rep.pixelsHigh {
+            var ink = false
+            for px in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB)
+                else { continue }
+                if c.redComponent > 0.5, c.greenComponent > 0.5, c.blueComponent > 0.5 {
+                    ink = true
+                    break
+                }
+            }
+            if ink, !inBand { bands += 1 }
+            inBand = ink
+        }
+        return bands
+    }
+
+    /// The core sizes a bubble from the wrap it measured at `maxWidth`. Laying
+    /// the text out again at the window width instead is what hid the last row
+    /// of a three-line lyric, so the renderer has to reproduce exactly the same
+    /// wrap and draw every row it counted.
+    private static func wrappedRowsAreDrawn() throws {
+        let text = "沿着灯火慢慢走向远方的城市"
+        let maxWidth = CGFloat(172)
+        let metrics = AppKitTextMeasurer().measure(
+            text, size: 29, maxWidth: maxWidth, bold: true, hant: false)
+        try equal(metrics.lines, 3, "the fixture wraps into three rows")
+        // Exactly the box the shared core derives from those metrics.
+        let frame = NSRect(x: 0, y: 0,
+                           width: ceil(metrics.width + Layout.HORIZONTAL * 2),
+                           height: ceil(3 * 29 * 1.4 + Layout.VERTICAL * 2))
+        let content = TextContent(string: text, size: 29, bold: true, role: .lead,
+                                  sungUnits: 0, right: false, maxWidth: maxWidth)
+        let view = WrapProbeView(frame: frame, content: content)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure(message: "no offscreen bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+
+        // Count ink bands: three distinct vertical runs of glyphs means every
+        // wrapped row was drawn.
+        var bands = 0
+        var inBand = false
+        for py in 0..<rep.pixelsHigh {
+            var ink = false
+            for px in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB)
+                else { continue }
+                if c.redComponent > 0.5, c.greenComponent > 0.5, c.blueComponent > 0.5 {
+                    ink = true
+                    break
+                }
+            }
+            if ink, !inBand { bands += 1 }
+            inBand = ink
+        }
+        try equal(bands, 3, "all three rows are visible")
+    }
+
     private static func textCentering() throws {
         let view = TextProbeView(frame: NSRect(x: 0, y: 0, width: 400, height: 64))
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
@@ -435,8 +858,9 @@ public enum Checks {
         var field: CGRect = .zero
         override func draw(_ rect: NSRect) {
             guard let ctx = NSGraphicsContext.current?.cgContext, let image else { return }
-            MeshRenderer.draw(image, rect: self.rect, mesh: 1, role: .lead,
-                              tint: .white, field: field, bounds: bounds, context: ctx)
+            MeshRenderer.paint(wash: image, artwork: nil, rect: self.rect, mesh: 1,
+                               field: field, view: .still, role: .lead,
+                               tint: .white, bounds: bounds, context: ctx)
         }
     }
 
@@ -509,6 +933,103 @@ public enum Checks {
         scene = plan.update(ms: 4430, now: 1000.43, placement: place,
                             reduced: false, measurer: measurer)
         try expect(scene.surfaces.isEmpty, "released after the fade")
+    }
+
+    /// Two overlapping lyric lines must occupy two slots, never the same one:
+    /// the daytime case is the outgoing line holding for 240 ms while the next
+    /// one slides in, and a shared slot is exactly "the text jumps in place".
+    private static func stackedLinesKeepTheirSlots() throws {
+        let xml = #"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><p begin="0" end="3">第一条歌词在这里</p><p begin="2.5" end="6">第二条歌词也在这里</p></body></tt>"#
+        let lyrics = try need(CoreFFI.Lyrics(ttml: xml), "parse")
+        let measurer = AppKitTextMeasurer()
+        let plan = try need(CoreFFI.Plan(lyrics: lyrics, width: 400, right: false, cover: nil),
+                            "plan")
+        let placement = Placement(anchor: CGPoint(x: 40, y: 300),
+                                  direction: Direction(right: false, bottom: true))
+        var now = 1000.0
+        var ms = 2000
+        var sharedSlots = 0
+        var sharedVoices = 0
+        for frame in 0..<200 {
+            now += 1.0 / 60.0
+            ms = 2000 + frame * 16
+            let scene = plan.update(ms: ms, now: now, placement: placement,
+                                    reduced: false, measurer: measurer)
+            let leads = scene.surfaces.filter { $0.role == .lead }
+            guard leads.count > 1 else { continue }
+            for (a, b) in zip(leads, leads.dropFirst()) {
+                // Crossing during the hold/fade is intended on both platforms;
+                // sharing one window would make the bubble swap between the two
+                // lines instead (what "the text jumps in place" looks like).
+                if a.id == b.id { sharedSlots += 1 }
+                if a.voice == b.voice { sharedVoices += 1 }
+            }
+        }
+        try equal(sharedSlots, 0, "overlapping lines never share a window slot")
+        try equal(sharedVoices, 0, "overlapping lines are different voices")
+    }
+
+    /// Dragging is absolute: the group lands where the pointer is, however many
+    /// or few drag events were delivered, and never accumulates drift.
+    private static func dragFollowsThePointer() throws {
+        let origin = CGPoint(x: 300, y: 700)
+        let start = CGPoint(x: 320, y: 690)
+        let end = Drag.anchor(origin: origin, from: start, to: CGPoint(x: 520, y: 590))
+        try close(end.x, 500, "one event lands the group on the pointer")
+        try close(end.y, 600, "and in y")
+        // The same cursor position after a dropped event still lands exactly.
+        let recovered = Drag.anchor(origin: origin, from: start, to: CGPoint(x: 520, y: 590))
+        try equal(recovered, end, "no accumulation between events")
+        // Many small events add up to the same place.
+        var last = origin
+        for step in 1...20 {
+            last = Drag.anchor(
+                origin: origin, from: start,
+                to: CGPoint(x: start.x + CGFloat(step) * 10, y: start.y - CGFloat(step) * 5))
+        }
+        try close(last.x, 500, "20 events, same anchor", epsilon: 0.001)
+        try close(last.y, 600, "20 events, same anchor in y", epsilon: 0.001)
+    }
+
+    /// A settled bubble must not move: the text jitter people reported can only
+    /// come from geometry that keeps changing after the entry animation ended.
+    private static func settledBubblesHoldStill() throws {
+        let xml = #"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><translation xml:lang="zh-Hans"><text for="L1">follow the lights slowly into the distance tonight</text></translation></head><body><p begin="0" end="30" itunes:key="L1">沿着灯火慢慢走向远方又穿过这座城市然后再回到这里<span ttm:role="x-bg" begin="2" end="30">轻轻回应在你的身旁</span></p></body></tt>"#
+        let lyrics = try need(CoreFFI.Lyrics(ttml: xml), "parse")
+        let measurer = AppKitTextMeasurer()
+        let plan = try need(CoreFFI.Plan(lyrics: lyrics, width: 300, right: false, cover: nil),
+                            "plan")
+        let placement = Placement(anchor: CGPoint(x: 40, y: 100),
+                                  direction: Direction(right: false, bottom: true))
+        var now = 1000.0
+        var ms = 1200
+        var reference: [CoreFFI.Surface] = []
+        var positions = Set<String>()
+        // Let the entry slide finish first: the wobble that matters is the one
+        // that survives long after the bubble has arrived.
+        for _ in 0..<90 {
+            now += 1.0 / 60.0
+            ms += 16
+            _ = plan.update(ms: ms, now: now, placement: placement,
+                           reduced: false, measurer: measurer)
+        }
+        for frame in 0..<40 {
+            now += 1.0 / 60.0
+            ms += 16
+            let scene = plan.update(ms: ms, now: now, placement: placement,
+                                    reduced: false, measurer: measurer)
+            if frame == 0 { reference = scene.surfaces; continue }
+            try equal(scene.surfaces.count, reference.count, "surface count stays put")
+            for (surface, settled) in zip(scene.surfaces, reference) {
+                try close(surface.rect.minX, settled.rect.minX, "x stays put", epsilon: 0.01)
+                try close(surface.rect.minY, settled.rect.minY, "y stays put", epsilon: 0.01)
+                try close(surface.rect.width, settled.rect.width, "width stays put", epsilon: 0.01)
+                try close(surface.rect.height, settled.rect.height, "height stays put",
+                          epsilon: 0.01)
+            }
+            positions.insert("\\(scene.surfaces.map { Int($0.rect.minY * 100) })")
+        }
+        try equal(positions.count, 1, "one settled position, not a wobble: \\(positions.count)")
     }
 
     // MARK: - End-to-end pipeline (no windows, no Music.app)

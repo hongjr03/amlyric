@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CoreText
 import Foundation
 
 /// Colour kept in display space; the shared core speaks plain RGB triples.
@@ -63,9 +64,14 @@ public struct TextContent: Equatable, Sendable {
     public let sungUnits: Double
     public let right: Bool
     public let hant: Bool
+    /// The wrap width the shared core measured this surface with. The renderer
+    /// must lay out at exactly this width or the drawn wrap can disagree with
+    /// the box the core sized (a dropped last line, and text that jumps).
+    public let maxWidth: CGFloat
 
     public init(string: String, size: CGFloat, bold: Bool, role: Role,
-                sungUnits: Double = 0, right: Bool, hant: Bool = false) {
+                sungUnits: Double = 0, right: Bool, hant: Bool = false,
+                maxWidth: CGFloat = 0) {
         self.string = string
         self.size = size
         self.bold = bold
@@ -73,6 +79,7 @@ public struct TextContent: Equatable, Sendable {
         self.sungUnits = sungUnits
         self.right = right
         self.hant = hant
+        self.maxWidth = maxWidth
     }
 }
 
@@ -92,24 +99,16 @@ public final class AppKitTextMeasurer: CoreFFI.TextMeasuring {
         return (ceil(rect.width), lineCount(attributed, width: maxWidth))
     }
 
+    /// The line count must come from the *same* engine as `TextRenderer`: the
+    /// core sizes the bubble from this count, so a different wrap rule here
+    /// (NSLayoutManager breaks some CJK runs differently from CoreText) sizes a
+    /// box that is one row too short and the last row is clipped away.
     private func lineCount(_ attributed: NSAttributedString, width: CGFloat) -> Int {
-        let storage = NSTextStorage(attributedString: attributed)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(
-            size: NSSize(width: max(width, 1), height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.ensureLayout(for: container)
-        var count = 0
-        var index = 0
-        while index < manager.numberOfGlyphs {
-            var range = NSRange()
-            manager.lineFragmentRect(forGlyphAt: index, effectiveRange: &range)
-            index = NSMaxRange(range)
-            count += 1
-        }
-        return max(count, 1)
+        let framesetter = CTFramesetterCreateWithAttributedString(attributed as CFAttributedString)
+        let path = CGPath(rect: CGRect(x: 0, y: 0, width: max(width, 1), height: 100_000),
+                          transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
+        return max((CTFrameGetLines(frame) as [AnyObject]).count, 1)
     }
 }
 
@@ -131,17 +130,20 @@ public final class FixedTextMeasurer: CoreFFI.TextMeasuring {
     }
 }
 
-/// Decode the client's artwork once: a display image plus the 64x64 pixels the
-/// shared core uses for palette, tones and mesh.
+/// Decode the client's artwork once: a display image, the 64x64 pixels the
+/// shared core uses for palette and tones, and the blurred field texture the
+/// Windows overlay also uploads (128x128 source, 160x128 field).
 public enum CoverImage {
-    public static func decode(_ data: Data) -> (image: NSImage?, palette: [RGB], cover: Cover?) {
+    public static let fieldSourceSide = 128
+    public static let fieldColumns = 160
+    public static let fieldRows = 128
+
+    public static func decode(_ data: Data)
+        -> (image: NSImage?, palette: [RGB], cover: Cover?, field: CGImage?) {
         let image = NSImage(data: data)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceThumbnailMaxPixelSize: 64,
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-              ] as CFDictionary) else {
-            return (image, RGB.neutralPalette, nil)
+              let thumbnail = thumbnail(source, side: 64) else {
+            return (image, RGB.neutralPalette, nil, nil)
         }
         let side = 64
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
@@ -151,21 +153,52 @@ public enum CoverImage {
                       space: CGColorSpaceCreateDeviceRGB(),
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }) else {
-            return (image, RGB.neutralPalette, nil)
+            return (image, RGB.neutralPalette, nil, nil)
         }
         // A CGBitmapContext's first row is the image's top row; no flip here.
         context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
         guard let cover = Cover(rgba: pixels) else {
-            return (image, RGB.neutralPalette, nil)
+            return (image, RGB.neutralPalette, nil, nil)
         }
-        return (image, cover.palette.map { RGB($0) }, cover)
+        return (image, cover.palette.map { RGB($0) }, cover, field(source))
+    }
+
+    /// The cover's own texture, blurred into the shared dark band. `nil` keeps
+    /// the palette-only background, exactly like the Windows build.
+    private static func field(_ source: CGImageSource) -> CGImage? {
+        let side = fieldSourceSide
+        guard let thumbnail = thumbnail(source, side: side) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = pixels.withUnsafeMutableBytes({ raw -> CGContext? in
+            CGContext(data: raw.baseAddress, width: side, height: side,
+                      bitsPerComponent: 8, bytesPerRow: side * 4,
+                      space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }) else { return nil }
+        context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let blurred = CoreFFI.artworkField(source: Data(pixels), width: side, height: side)
+        else { return nil }
+        return MeshRenderer.image(blurred, width: fieldColumns, height: fieldRows)
+    }
+
+    private static func thumbnail(_ source: CGImageSource, side: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceThumbnailMaxPixelSize: side,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+        ] as CFDictionary)
     }
 }
 
 /// The shared 1200x1000 field: every bubble clips its own window onto it.
+///
+/// Two layers, the same two the Windows overlay paints: the cover's blurred
+/// texture, then the palette flow over it at 45%, so a static cover still
+/// moves. Both sample through the same zoom-and-drift window.
 public enum MeshRenderer {
     public static let fieldWidth: CGFloat = 1200
     public static let fieldHeight: CGFloat = 1000
+    /// Share of the palette wash over the cover texture (Windows: `0.45`).
+    static let washOverArtwork: CGFloat = 0.45
 
     public static func fieldRect(cover: CGRect) -> CGRect {
         CGRect(x: cover.minX - fieldWidth / 2, y: cover.minY - fieldHeight / 2,
@@ -182,24 +215,57 @@ public enum MeshRenderer {
         }
     }
 
-    public static func draw(_ image: CGImage, rect: CGRect, mesh: CGFloat, role: Role,
-                            tint: RGB, field: CGRect, bounds: CGRect, context: CGContext) {
+    /// Where the whole field texture has to go so that the bubble shows the
+    /// window the flow asks for. Mirrors the Windows `paint_surface` sampler.
+    public static func textureRect(rect: CGRect, mesh: CGFloat, field: CGRect,
+                                   view: CoreFFI.FieldView) -> CGRect {
+        // A mesh scale other than 1 samples the same field at a different
+        // frequency, so near-monochrome voices differ by texture, not hue.
         let scale = max(mesh, 0.5)
-        let size = CGSize(width: field.width / scale, height: field.height / scale)
-        let half = CGSize(width: bounds.width / 2, height: bounds.height / 2)
-        let origin = CGPoint(
-            x: (field.minX - rect.minX) / scale + half.width * (1 - 1 / scale),
-            y: (field.minY - rect.minY) / scale + half.height * (1 - 1 / scale))
-        let meshRect = CGRect(origin: origin, size: size)
-        // CGImage is top-row-first while the flipped view's context grows
-        // downwards; flip around the field rect so the mesh is upright.
-        context.saveGState()
-        context.translateBy(x: meshRect.minX, y: meshRect.maxY)
-        context.scaleBy(x: 1, y: -1)
-        context.draw(image, in: CGRect(x: 0, y: 0,
-                                       width: meshRect.width, height: meshRect.height))
-        context.restoreGState()
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        let sampled = CGRect(x: centre.x + (rect.minX - centre.x) * scale,
+                             y: centre.y + (rect.minY - centre.y) * scale,
+                             width: rect.width * scale, height: rect.height * scale)
+        var uv = CGRect(x: (sampled.minX - field.minX) / field.width,
+                        y: (sampled.minY - field.minY) / field.height,
+                        width: sampled.width / field.width,
+                        height: sampled.height / field.height)
+        // Slow zoom and drift of the sampled window: the field itself is static
+        // per track, so this is what the eye reads as motion.
+        var half = CGSize(width: uv.width / (2 * max(view.zoom.width, 0.01)),
+                          height: uv.height / (2 * max(view.zoom.height, 0.01)))
+        func inside(_ value: CGFloat, _ half: CGFloat) -> CGFloat {
+            half >= 0.5 ? 0.5 : min(max(value, half), 1 - half)
+        }
+        let centreUV = CGPoint(x: inside(uv.midX + view.drift.width, half.width),
+                               y: inside(uv.midY + view.drift.height, half.height))
+        half.width = min(half.width, 0.5)
+        half.height = min(half.height, 0.5)
+        uv = CGRect(x: centreUV.x - half.width, y: centreUV.y - half.height,
+                    width: half.width * 2, height: half.height * 2)
+        guard uv.width > 0, uv.height > 0 else { return rect }
+        return CGRect(x: rect.minX - uv.minX * rect.width / uv.width,
+                      y: rect.minY - uv.minY * rect.height / uv.height,
+                      width: rect.width / uv.width,
+                      height: rect.height / uv.height)
+    }
 
+    /// `rect` and `field` are in the layout's screen-local space; the drawing
+    /// happens in the bubble view's own space, so both are rebased on the
+    /// bubble's origin first. Skipping that put the texture outside the view.
+    public static func paint(wash: CGImage?, artwork: CGImage?, rect: CGRect, mesh: CGFloat,
+                             field: CGRect, view: CoreFFI.FieldView, role: Role,
+                             tint: RGB, bounds: CGRect, context: CGContext) {
+        let bubble = CGRect(origin: .zero, size: rect.size)
+        let localField = CGRect(x: field.minX - rect.minX, y: field.minY - rect.minY,
+                                width: field.width, height: field.height)
+        let target = textureRect(rect: bubble, mesh: mesh, field: localField, view: view)
+        if let artwork {
+            draw(artwork, in: target, alpha: 1, context: context)
+        }
+        if let wash {
+            draw(wash, in: target, alpha: artwork == nil ? 1 : washOverArtwork, context: context)
+        }
         if role == .backing || role == .translation {
             context.setFillColor(NSColor(calibratedWhite: 0, alpha: 22 / 255).cgColor)
             context.fill(bounds)
@@ -209,5 +275,17 @@ public enum MeshRenderer {
                                          blue: tint.b, alpha: 92 / 255).cgColor)
             context.fill(bounds)
         }
+    }
+
+    private static func draw(_ image: CGImage, in target: CGRect, alpha: CGFloat,
+                             context: CGContext) {
+        // CGImage is top-row-first while the flipped view's context grows
+        // downwards; flip around the field rect so the texture is upright.
+        context.saveGState()
+        context.setAlpha(alpha)
+        context.translateBy(x: target.minX, y: target.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))
+        context.restoreGState()
     }
 }

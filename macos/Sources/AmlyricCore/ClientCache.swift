@@ -10,15 +10,19 @@ public struct TrackDescriptor: Equatable, Sendable {
     public var album: String
     public var durationMs: Int
     public var catalogID: String?
+    /// `track number` from Music, only used to break ties between editions of
+    /// the same album. It is not part of the identity on its own.
+    public var trackNumber: Int?
 
     public init(persistentID: String, name: String, artist: String, album: String,
-                durationMs: Int, catalogID: String?) {
+                durationMs: Int, catalogID: String?, trackNumber: Int? = nil) {
         self.persistentID = persistentID
         self.name = name
         self.artist = artist
         self.album = album
         self.durationMs = durationMs
         self.catalogID = catalogID
+        self.trackNumber = trackNumber
     }
 }
 
@@ -29,6 +33,7 @@ public struct LyricAsset: Equatable, Sendable {
     public let artist: String?
     public let album: String?
     public let durationMs: Int?
+    public let trackNumber: Int?
     public let ttml: String
     public let modified: Date
     public let file: URL
@@ -110,8 +115,9 @@ public final class ClientCache {
     /// Exact-ID match first; strict four-field metadata verification second.
     /// Apple's own request uses `filter[equivalents]`, so a client response may
     /// legitimately carry a different but equivalent catalogue id than the
-    /// track file. Metadata verification still covers that case, and
-    /// ambiguity remains a miss — a wrong song's lyrics are worse than none.
+    /// track file — and this library file's `cnID` really does differ from the
+    /// id its cached lyrics carry. Metadata verification still covers that case,
+    /// and ambiguity remains a miss — a wrong song's lyrics are worse than none.
     public func asset(for track: TrackDescriptor, force: Bool = false) -> (LyricAsset, LyricMatch)? {
         let assets = index(force: force)
         if let id = track.catalogID, !id.isEmpty {
@@ -120,20 +126,29 @@ public final class ClientCache {
                 return (newest, .catalogID)
             }
         }
-        let key = normalized(track.name) + "\u{1}" + normalized(track.artist)
-            + "\u{1}" + normalized(track.album)
-        var ids = Set<String>()
-        var candidate: LyricAsset?
+        let name = normalized(track.name)
+        let artist = normalized(track.artist)
+        let albumn = albumKey(track.album)
+        var matches: [LyricAsset] = []
         for asset in assets {
-            guard let name = asset.name, let artist = asset.artist, let album = asset.album,
-                  let duration = asset.durationMs,
-                  normalized(name) + "\u{1}" + normalized(artist) + "\u{1}" + normalized(album) == key,
+            guard let assetName = asset.name, let assetArtist = asset.artist,
+                  let assetAlbum = asset.album, let duration = asset.durationMs,
+                  normalized(assetName) == name,
+                  normalized(assetArtist) == artist,
+                  albumKey(assetAlbum) == albumn,
                   abs(duration - track.durationMs) <= 1500
             else { continue }
-            ids.insert(asset.catalogID)
-            if candidate.map({ asset.modified > $0.modified }) ?? true { candidate = asset }
+            matches.append(asset)
         }
-        guard ids.count == 1, let candidate else { return nil }
+        // Editions of one album share the first three fields and the duration;
+        // the track number separates them without being part of the identity.
+        if let number = track.trackNumber {
+            let byNumber = matches.filter { $0.trackNumber == number }
+            if !byNumber.isEmpty { matches = byNumber }
+        }
+        let ids = Set(matches.map(\.catalogID))
+        guard ids.count == 1, let candidate = matches.max(by: { $0.modified < $1.modified })
+        else { return nil }
         return (candidate, .verifiedMetadata)
     }
 
@@ -141,7 +156,25 @@ public final class ClientCache {
     public func assetCount() -> Int { index().count }
 
     private func normalized(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // NFC so that HFS-style decomposed metadata and the API's precomposed
+        // text compare equal ("Maîtrise" is one composer that trips this).
+        value.precomposedStringWithCanonicalMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    /// Album name with Apple's edition suffix removed: the local file says
+    /// "马拉美的星期二" while the same album's lyric asset says
+    /// "马拉美的星期二 (Deluxe Edition)". Only a trailing parenthesised or
+    /// bracketed group is dropped, so nothing else is fuzzy.
+    private func albumKey(_ value: String) -> String {
+        var text = normalized(value)
+        while let open = text.lastIndex(where: { $0 == "(" || $0 == "[" }),
+              let close = text.lastIndex(where: { $0 == ")" || $0 == "]" }),
+              close > open, text[text.index(after: close)...].isEmpty {
+            text = String(text[..<open]).trimmingCharacters(in: .whitespaces)
+        }
+        return text
     }
 
     private func directoryModificationDate() -> Date? {
@@ -176,6 +209,7 @@ public final class ClientCache {
                         artist: songAttributes["artistName"] as? String,
                         album: songAttributes["albumName"] as? String,
                         durationMs: Self.millis(songAttributes["durationInMillis"]),
+                        trackNumber: Self.millis(songAttributes["trackNumber"]),
                         ttml: ttml, modified: modified, file: file))
                 }
             } else if type == "syllable-lyrics" {
@@ -185,7 +219,8 @@ public final class ClientCache {
                 let id = (params["catalogId"] as? String) ?? (row["id"] as? String)
                 guard let id = Self.catalogID(id), !id.isEmpty else { continue }
                 out.append(LyricAsset(catalogID: id, name: nil, artist: nil, album: nil,
-                                      durationMs: nil, ttml: ttml, modified: modified, file: file))
+                                      durationMs: nil, trackNumber: nil,
+                                      ttml: ttml, modified: modified, file: file))
             }
         }
         return out

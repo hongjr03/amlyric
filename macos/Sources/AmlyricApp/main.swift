@@ -32,17 +32,27 @@ func invalid() -> Never {
 }
 
 /// A second overlay would stack bubbles on top of each other and race on the
-/// config file. Only applies to a real .app bundle; CLI diagnostics are free.
-func anotherInstanceRunning() -> Bool {
-    guard ProcessInfo.processInfo.environment["AMLYRIC_ALLOW_MULTIPLE"] == nil,
-          let bundleID = Bundle.main.bundleIdentifier else { return false }
-    let me = ProcessInfo.processInfo.processIdentifier
-    return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-        .contains { $0.processIdentifier != me }
+/// config file — two copies of the same text at slightly different positions
+/// look exactly like "the text is jittering inside the bubble". The lock is a
+/// file lock, not a bundle check, so a terminal binary and the .app cannot run
+/// as two overlays either. CLI diagnostics never reach here.
+var instanceLock: Int32 = -1
+
+func acquireInstanceLock() -> Bool {
+    let url = Config.directory().appendingPathComponent("instance.lock")
+    let descriptor = open(url.path, O_CREAT | O_RDWR, 0o644)
+    guard descriptor >= 0 else { return true }
+    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+        close(descriptor)
+        return false
+    }
+    instanceLock = descriptor
+    return true
 }
 
 func runWindowApp(_ mode: AppMode) -> Never {
-    if anotherInstanceRunning() {
+    if ProcessInfo.processInfo.environment["AMLYRIC_ALLOW_MULTIPLE"] == nil,
+       !acquireInstanceLock() {
         fputs("amlyric 已在运行；请先退出已有实例（菜单栏「退出 amlyric」）。\n", stderr)
         exit(0)
     }

@@ -227,6 +227,46 @@ public enum CoreFFI {
         }
     }
 
+    /// Sampling transform of the shared field.
+    public struct FieldView: Equatable, Sendable {
+        public let zoom: CGSize
+        public let drift: CGSize
+
+        public init(zoom: CGSize, drift: CGSize) {
+            self.zoom = zoom
+            self.drift = drift
+        }
+
+        public static let still = FieldView(zoom: CGSize(width: 1, height: 1), drift: .zero)
+    }
+
+    /// Blurred, cover-fitted artwork as the shared field texture: the same
+    /// `artwork_field` the Windows overlay uploads, so the two backgrounds are
+    /// made from the same bytes.
+    public static func artworkField(source: Data, width: Int, height: Int,
+                                    columns: Int = CoverImage.fieldColumns,
+                                    rows: Int = CoverImage.fieldRows) -> Data? {
+        guard width > 1, height > 1, columns > 1, rows > 1,
+              source.count >= width * height * 4 else { return nil }
+        let needed = source.withUnsafeBytes { raw -> Int in
+            amlyric_artwork_field(raw.bindMemory(to: UInt8.self).baseAddress,
+                                  UInt32(width), UInt32(height),
+                                  UInt32(columns), UInt32(rows), nil, 0)
+        }
+        guard needed > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        let written = source.withUnsafeBytes { raw -> Int in
+            bytes.withUnsafeMutableBufferPointer { out in
+                amlyric_artwork_field(raw.bindMemory(to: UInt8.self).baseAddress,
+                                      UInt32(width), UInt32(height),
+                                      UInt32(columns), UInt32(rows),
+                                      out.baseAddress, out.count)
+            }
+        }
+        guard written == needed else { return nil }
+        return Data(bytes)
+    }
+
     public final class Background {
         private let raw: OpaquePointer
 
@@ -255,6 +295,19 @@ public enum CoreFFI {
                     )
                 }
             }
+        }
+
+        /// Zoom and drift every bubble applies to its sampled window of the
+        /// field. Windows samples with the same transform, so both platforms
+        /// move identically.
+        public func view() -> FieldView {
+            var values = [Float](repeating: 0, count: 4)
+            let written = values.withUnsafeMutableBufferPointer {
+                amlyric_background_view(raw, $0.baseAddress)
+            }
+            guard written == 4 else { return .still }
+            return FieldView(zoom: CGSize(width: CGFloat(values[0]), height: CGFloat(values[1])),
+                             drift: CGSize(width: CGFloat(values[2]), height: CGFloat(values[3])))
         }
 
         /// RGBA bytes for the shared mesh field.

@@ -101,6 +101,11 @@ public final class AppleScriptMusicSource: MusicSource {
         on error
             set end of out to ""
         end try
+        try
+            set end of out to (track number of t as integer)
+        on error
+            set end of out to 0
+        end try
         return out
     end tell
     """
@@ -136,18 +141,20 @@ public final class AppleScriptMusicSource: MusicSource {
 
     public func trackInfo(persistentID: String) throws -> TrackInfo {
         guard isRunning() else { throw MusicError.notRunning }
-        let descriptor = try execute(trackScript, minimumItems: 5)
+        let descriptor = try execute(trackScript, minimumItems: 6)
         let name = descriptor.atIndex(1)?.stringValue ?? ""
         let artist = descriptor.atIndex(2)?.stringValue ?? ""
         let album = descriptor.atIndex(3)?.stringValue ?? ""
         let duration = descriptor.atIndex(4)?.doubleValue ?? 0
         let path = descriptor.atIndex(5)?.stringValue ?? ""
+        let trackNumber = descriptor.atIndex(6)?.int32Value ?? 0
         let fileURL = path.isEmpty ? nil : URL(fileURLWithPath: path)
         let artwork = artworkData()
         let catalogID = fileURL.flatMap { TrackIdentifier.catalogID(fileAt: $0) }
         let descriptorValue = TrackDescriptor(
             persistentID: persistentID, name: name, artist: artist, album: album,
-            durationMs: Int((duration * 1000).rounded()), catalogID: catalogID)
+            durationMs: Int((duration * 1000).rounded()), catalogID: catalogID,
+            trackNumber: trackNumber > 0 ? Int(trackNumber) : nil)
         return TrackInfo(persistentID: persistentID, name: name, artist: artist,
                          album: album, durationSeconds: duration, fileURL: fileURL,
                          artworkData: artwork, descriptor: descriptorValue)

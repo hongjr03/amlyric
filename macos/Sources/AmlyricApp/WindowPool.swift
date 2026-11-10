@@ -9,16 +9,18 @@ final class WindowPool {
     private var windows: [String: BubbleWindow] = [:]
     private let display: DisplayResolver
 
-    var onDragStart: (() -> Void)?
-    var onDrag: ((CGFloat, CGFloat) -> Void)?
+    /// Drag callbacks carry the *global* cursor position, so the controller can
+    /// derive an absolute anchor and never accumulates rounding drift.
+    var onDragStart: ((CGPoint) -> Void)?
+    var onDrag: ((CGPoint) -> Void)?
     var onDragEnd: (() -> Void)?
 
     init(display: DisplayResolver) {
         self.display = display
     }
 
-    func apply(scene: CoreFFI.Scene, surfaces: [Surface], mesh: CGImage?,
-               coverImage: NSImage?) {
+    func apply(scene: CoreFFI.Scene, surfaces: [Surface], wash: CGImage?,
+               artwork: CGImage?, view: CoreFFI.FieldView, coverImage: NSImage?) {
         let field = MeshRenderer.fieldRect(cover: scene.cover)
         var specs: [(String, Surface, Bool)] = [
             ("cover", Surface(id: "cover", rect: scene.cover, opacity: 1, role: .status,
@@ -40,7 +42,8 @@ final class WindowPool {
             }()
             window.apply(surface: surface,
                          frame: display.frame(for: surface.rect),
-                         mesh: isCover ? nil : mesh, field: field,
+                         wash: isCover ? nil : wash, artwork: isCover ? nil : artwork,
+                         field: field, view: view,
                          coverImage: coverImage, isCover: isCover)
         }
         for (id, window) in windows where !wanted.contains(id) {
@@ -59,9 +62,18 @@ final class WindowPool {
 
     func debugFrames() -> [NSRect] { windows.values.map(\.frame) }
 
+    func debugGeometry() -> [String] {
+        windows.sorted { $0.key < $1.key }.map { key, window in
+            let view = window.bubbleView
+            return "\(key) window \(window.frame) view \(view.frame) "
+                + "bounds \(view.bounds) alpha \(window.alphaValue) "
+                + "layerBacked \(view.wantsLayer)"
+        }
+    }
+
     func simulateDrag(dx: CGFloat, dy: CGFloat) {
-        onDragStart?()
-        onDrag?(dx, dy)
+        onDragStart?(.zero)
+        onDrag?(CGPoint(x: dx, y: dy))
         onDragEnd?()
     }
 

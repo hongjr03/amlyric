@@ -75,9 +75,8 @@ public enum TextStyle {
         }
     }
 
-    /// Builds the same string every frame, colouring each composed character by
-    /// how far the real TTML timing has progressed. Colour-only changes keep
-    /// shaping/kerning/line breaks identical — no clip-rect geometry needed.
+    /// One flat colour per string. The sung wipe is a clip over a second copy
+    /// (see `TextRenderer`), so no character ever carries a partial colour.
     public static func attributes(_ content: TextContent, with colour: NSColor) -> NSAttributedString {
         let result = NSMutableAttributedString(string: content.string, attributes: [
             .foregroundColor: colour,
@@ -85,36 +84,5 @@ public enum TextStyle {
         ])
         applyFonts(result, content)
         return result
-    }
-
-    public static func attributed(_ content: TextContent, tint: RGB) -> NSAttributedString {
-        let dim = plain(content: content)
-        let bright = bright(content: content, tint: tint)
-        let result = NSMutableAttributedString(string: content.string, attributes: [
-            .foregroundColor: dim,
-            .paragraphStyle: paragraph(content),
-        ])
-        applyFonts(result, content)
-        guard content.role == .lead || content.role == .backing else { return result }
-        let ns = content.string as NSString
-        var location = 0
-        while location < ns.length {
-            let range = ns.rangeOfComposedCharacterSequence(at: location)
-            let length = Double(max(1, range.length))
-            let fraction = min(max((content.sungUnits - Double(range.location)) / length, 0), 1)
-            result.addAttribute(.foregroundColor, value: blend(dim, bright, fraction), range: range)
-            location = NSMaxRange(range)
-        }
-        return result
-    }
-
-    private static func blend(_ a: NSColor, _ b: NSColor, _ t: CGFloat) -> NSColor {
-        guard let a = a.usingColorSpace(.deviceRGB), let b = b.usingColorSpace(.deviceRGB) else {
-            return t > 0.5 ? b : a
-        }
-        return NSColor(calibratedRed: a.redComponent + (b.redComponent - a.redComponent) * t,
-                       green: a.greenComponent + (b.greenComponent - a.greenComponent) * t,
-                       blue: a.blueComponent + (b.blueComponent - a.blueComponent) * t,
-                       alpha: 1)
     }
 }
