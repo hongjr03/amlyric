@@ -40,6 +40,11 @@ pub struct Analyzer {
     scratch: Vec<Complex32>,
     bands: Bands,
 }
+impl Default for Analyzer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Analyzer {
     pub fn new() -> Self {
         Self::with_sample_rate(SAMPLE_RATE)

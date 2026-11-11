@@ -355,6 +355,50 @@ struct HeadTranslation {
     backgrounds: Vec<String>,
 }
 
+/// Apple wraps a backing vocal in a matched bracket pair: "(My baby)". The
+/// role already carries that meaning, so the brackets are dropped — and the
+/// syllable byte ranges move with the text so the karaoke wipe stays aligned.
+fn strip_outer_brackets(line: &mut Line) {
+    const PAIRS: [(char, char); 4] = [('(', ')'), ('（', '）'), ('[', ']'), ('【', '】')];
+    let Some((_, first)) = line.text.char_indices().next() else {
+        return;
+    };
+    let Some((last_start, last)) = line.text.char_indices().last() else {
+        return;
+    };
+    if last_start == 0
+        || !PAIRS
+            .iter()
+            .any(|(open, close)| *open == first && *close == last)
+    {
+        return;
+    }
+    let head = first.len_utf8();
+    let text = line.text[head..last_start].to_string();
+    if let Some(translation) = line.translation.as_mut() {
+        let mut chars = translation.char_indices();
+        if let (Some((_, open)), Some((close_at, close))) =
+            (chars.next(), translation.char_indices().last())
+            && close_at > 0
+            && PAIRS.iter().any(|(o, c)| *o == open && *c == close)
+            && !translation[open.len_utf8()..close_at].trim().is_empty()
+        {
+            *translation = translation[open.len_utf8()..close_at].to_string();
+        }
+    }
+    if text.trim().is_empty() {
+        return;
+    }
+    let length = text.len();
+    for syllable in &mut line.syllables {
+        syllable.start_byte = syllable.start_byte.saturating_sub(head).min(length);
+        syllable.end_byte = syllable.end_byte.saturating_sub(head).min(length);
+        syllable.text = text[syllable.start_byte..syllable.end_byte].into();
+    }
+    line.syllables.retain(|syllable| !syllable.text.is_empty());
+    line.text = text;
+}
+
 /// Ruby/annotation markup whose text is a *reading*, not part of the line.
 fn is_reading(node: &Node) -> bool {
     if node.name == "rt" || node.name == "rp" {
@@ -526,6 +570,17 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
     agent_order(&root, &mut agents);
     for line in &lines {
         used_agents(line, &mut agents);
+    }
+    // Done once the document is complete, so a translated backing line gets the
+    // same treatment as its original.
+    fn simplify(line: &mut Line) {
+        for background in &mut line.background {
+            simplify(background);
+            strip_outer_brackets(background);
+        }
+    }
+    for line in &mut lines {
+        simplify(line);
     }
     let lyrics = Lyrics {
         agents,

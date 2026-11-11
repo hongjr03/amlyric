@@ -73,7 +73,9 @@ fn a_constant_level_settles_and_pause_freezes_the_entire_flow() {
     let palette = [[0.5, 0.3, 0.2]; 4];
     assert!(
         mesh(palette, &flow, 32, 12)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|pixel| pixel[..3].iter().all(|c| *c <= 77))
     );
 }
@@ -107,13 +109,20 @@ fn a_bright_palette_keeps_its_gradient_instead_of_clipping() {
     ];
     let flow = Flow::default();
     let pixels = mesh(palette, &flow, 64, 24);
-    let red: Vec<f32> = pixels.chunks_exact(4).map(|p| p[0] as f32).collect();
+    let red: Vec<f32> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[0] as f32)
+        .collect();
     let mean = red.iter().sum::<f32>() / red.len() as f32;
     let variance = red.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / red.len() as f32;
     assert!(variance.sqrt() > 5.0, "red channel is flat: {variance}");
     assert!(
         pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[0] <= 77 && p[1] <= 77 && p[2] <= 77)
     );
 }
@@ -216,10 +225,12 @@ fn the_artwork_field_fills_the_frame_blurs_and_stays_in_the_band() {
     let (columns, rows) = (16usize, 12usize);
     let field = artwork_field(&source, width, height, columns, rows);
     assert_eq!(field.len(), columns * rows * 4);
-    assert!(field.chunks_exact(4).all(|p| p[3] == 255));
+    assert!(field.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     assert!(
         field
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[..3].iter().all(|c| *c <= 77))
     );
     // The seam is blurred: the middle column is neither pure red nor pure blue.

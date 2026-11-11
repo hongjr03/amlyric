@@ -222,14 +222,14 @@ fn head_translation_moves_its_backing_part_to_the_backing_line() {
     let first = &lyrics.lines[0];
     assert_eq!(first.text, "mind, mind");
     assert_eq!(first.translation.as_deref(), Some("我只是不想改变心意"));
-    assert_eq!(first.background[0].text, "(mind)");
-    assert_eq!(first.background[0].translation.as_deref(), Some("(心意)"));
+    assert_eq!(first.background[0].text, "mind");
+    assert_eq!(first.background[0].translation.as_deref(), Some("心意"));
     // A translation that is only a backing part leaves the line untranslated.
     let second = &lyrics.lines[1];
     assert_eq!(second.translation, None);
     assert_eq!(
         second.background[0].translation.as_deref(),
-        Some("(只有伴唱)")
+        Some("只有伴唱")
     );
 }
 
@@ -242,4 +242,34 @@ fn ruby_readings_are_not_glued_into_the_line() {
 </body></tt>"#;
     let lyrics = parse(xml).expect("parses");
     assert_eq!(lyrics.lines[0].text, "漢字を読む");
+}
+
+#[test]
+fn a_backing_vocal_drops_its_redundant_brackets() {
+    // Shape taken from the client's own cache: the brackets are attached to the
+    // first and last syllable of the backing span.
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+<p begin="58.611" end="63.683" ttm:agent="v1"><span begin="58.611" end="59.210">Test</span> <span begin="59.210" end="59.597">drive</span><span ttm:role="x-bg"><span begin="62.208" end="62.515">(My</span> <span begin="62.515" end="63.683">baby)</span></span></p>
+</body></tt>"#;
+    let lyrics = parse(xml).expect("parses");
+    let background = &lyrics.lines[0].background[0];
+    assert_eq!(background.text, "My baby");
+    assert_eq!(background.syllables[0].begin_ms, 62_208);
+    assert_eq!(background.syllables[1].end_ms, 63_683);
+    // The wipe indexes into the stripped text, so the ranges have to match it.
+    assert_eq!(background.syllables[0].text, "My");
+    assert_eq!(background.syllables[1].text, "baby");
+    assert_eq!(background.syllables[1].end_byte, background.text.len());
+}
+
+#[test]
+fn brackets_that_are_not_a_matched_pair_are_kept() {
+    let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+<p begin="0" end="4"><span ttm:role="x-bg">(unclosed</span></p>
+<p begin="4" end="8">(lead line)</p>
+</body></tt>"#;
+    let lyrics = parse(xml).expect("parses");
+    assert_eq!(lyrics.lines[0].background[0].text, "(unclosed");
+    // Only backing vocals are re-styled; a lead line keeps its own brackets.
+    assert_eq!(lyrics.lines[1].text, "(lead line)");
 }

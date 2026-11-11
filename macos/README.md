@@ -74,7 +74,8 @@ swift test                                     # 需要完整 Xcode（同一个�
 1. `AppleScriptMusicSource` 用官方字典取 `player position` / `player state` / `current track` 元数据 / 封面数据。
 2. 曲目有本地文件时，从其 MP4 `cnID` atom 读出精确 Adam ID；流媒体曲目没有文件。
 3. `ClientCache` 读 `~/Library/Caches/com.apple.Music/fsCachedData` 中客户端自己的 `syllable-lyrics` 响应 JSON，先按精确 ID 匹配；未命中（含 `filter[equivalents]` 造成的等价 ID）时，用歌名＋艺人＋专辑＋时长四字段严格校验且要求唯一。比较前统一做 NFC 规范化，并允许专辑名一侧带 Apple 的版本后缀（`马拉美的星期二` 对 `马拉美的星期二 (Deluxe Edition)`）——本机文件里的 `cnID` 与缓存里同一个 id 空间并不重合，这一层兜底才是本地文件的实际命中方式。多张同专辑版本靠 `track number` 打破平局，仍要求唯一，不做模糊搜索。
-4. 共享 core 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。日语的**假名注音（ruby/`<rt>`）目前丢弃**：注音文本不会被拼进歌词（不会出现「漢字かんじ」），但也还不显示在汉字上方，行内只显示正文；`amlyric cache` 的 `ruby` 字段可以找出哪些歌带注音标记。
+4. 共享 core 解析官方 TTML，保留逐字时间、翻译、agents、重叠主唱与独立伴唱。**伴唱的括号会被去掉**：客户端把伴唱写成 `(My baby)`（`x-bg` 里逐字挂着括号），角色本身已经表明是伴唱、气泡也已经独立且字号更小，所以只去掉**包住整段**的成对括号（含伴唱翻译），不成对的括号和主唱自己的括号都保留。
+4b. 日语的**假名注音（ruby/`<rt>`）目前丢弃**：注音文本不会被拼进歌词（不会出现「漢字かんじ」），但也还不显示在汉字上方，行内只显示正文；`amlyric cache` 的 `ruby` 字段可以找出哪些歌带注音标记。
 5. 共享 `PlaybackClock` 在两次 Apple Event 之间用单调时钟插值，暂停/seek 重锚，进度停滞 3 秒后停止外推。
 6. 共享 `layout::Plan` 产出气泡几何，`WindowPool` 把每个气泡变成独立的小 `NSPanel`。
 7. `MusicAudioTap` 用 macOS 14.2+ 的 CoreAudio **进程 tap** 只截「音乐」自己的输出，交给共享 core 的 4096 点 Hann FFT，低/中/高三段驱动背景动效；峰值驱动整体强度。首次使用会请求「系统音频录制」授权（`NSAudioCaptureUsageDescription`）。
