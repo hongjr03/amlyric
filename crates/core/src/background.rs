@@ -1,31 +1,29 @@
-//! Cover-coloured background driven by the beat clock.
+//! Cover-coloured background. One shared field is rendered from a handful of
+//! slow parameters plus a single fast one — the hit — so the music is visible
+//! without anything shaking:
 //!
-//! The visual is a function of a **tempo-locked phase**, not of per-frame
-//! springs. That is the structure beat-synced visuals use (VJ software, VJ-style
-//! shaders): one dominant period, everything else is a shape on top of it. It is
-//! also what keeps the motion calm — a fast layer can only exist at a harmonic
-//! of the beat, and there is exactly one of those.
+//! | feature                | what it drives               | reads as                     |
+//! |------------------------|------------------------------|------------------------------|
+//! | low / mid / high band  | blob spread, drift, warp     | the colour mass breathes     |
+//! | onset envelope (hit)   | brightness, zoom, grain      | a short punch on the drum    |
+//! | stereo width           | blob distance, grain detail  | a wide chorus opens up       |
+//! | centroid               | grain scale, colour tilt     | timbre: dark vs bright       |
+//! | chroma novelty         | palette rotation             | a new voice or chord arrives |
+//! | level                  | overall body                 | presence                     |
 //!
-//! ```text
-//! analysis (crate::spectrum, crate::beat)      motion (this module)      render
-//!   bands[3]  ─────────────────────────────┐
-//!   width[3]  ─────────────────────────────┤   one-pole followers   ┌────────────────┐
-//!   centroid  ─────────────────────────────┤──▶ Look  ──────────────▶│ CPU mesh       │
-//!   novelty   ─────────────────────────────┤   (zoom, drift, spin,  │ (macOS, tests) │
-//!   tempo φ   ─────────────────────────────┘    warp, scale, detail,└────────────────┘
-//!                                               beat, swell, hue)   ┌────────────────┐
-//!                                                                   │ WGSL pass      │
-//!                                                                   │ (Windows)      │
-//!                                                                   └────────────────┘
-//! ```
+//! The hit is an envelope follower, not a tempo grid: onset detection is about
+//! 11 ms on average (worst 21 ms at the analysis hop), the attack is fast and the
+//! release short, so a drum reads as a punch without the visual ever predicting a
+//! beat it could get wrong.
 //!
-//! Both renderers read the same [`Look`], so the two platforms stay in step the
-//! way `MeshRenderer.textureRect` mirrors `sample_window`.
+//! Both renderers read the same [`Look`], [`placement`] and [`shaded_palette`], so
+//! the two platforms stay in step the way `MeshRenderer.textureRect` mirrors
+//! `sample_window`.
 use crate::cover::NEUTRAL;
 use crate::spectrum::Analysis;
 use std::time::Instant;
 
-/// The packed audio contract: thirteen scalars, all 0…1 except `period`.
+/// The packed audio contract: nine scalars, all 0…1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Audio {
     pub bands: [f32; 3],
@@ -36,17 +34,9 @@ pub struct Audio {
     pub centroid: f32,
     /// Harmony movement, 0…1.
     pub novelty: f32,
-    /// Seconds per beat.
-    pub period: f32,
-    /// Position inside the beat, 0…1.
-    pub phase: f32,
-    /// How periodic the envelope is, 0…1.
-    pub confidence: f32,
-    /// Analysis frame counter, so the motion can tell a new frame from a repeat.
-    pub frame: f32,
 }
 /// Floats in the packed form; the C ABI and the Swift side both use this.
-pub const AUDIO_FLOATS: usize = 13;
+pub const AUDIO_FLOATS: usize = 9;
 impl Audio {
     pub fn to_floats(self) -> [f32; AUDIO_FLOATS] {
         [
@@ -59,10 +49,6 @@ impl Audio {
             self.flux,
             self.centroid,
             self.novelty,
-            self.period,
-            self.phase,
-            self.confidence,
-            self.frame,
         ]
     }
     pub fn from_floats(values: &[f32]) -> Option<Self> {
@@ -76,10 +62,6 @@ impl Audio {
             flux: values[6],
             centroid: values[7],
             novelty: values[8],
-            period: values[9],
-            phase: values[10],
-            confidence: values[11],
-            frame: values[12],
         })
     }
 }
@@ -91,10 +73,6 @@ impl From<Analysis> for Audio {
             flux: analysis.flux,
             centroid: analysis.centroid,
             novelty: analysis.novelty,
-            period: analysis.beat.period,
-            phase: analysis.beat.phase,
-            confidence: analysis.beat.confidence,
-            frame: analysis.frame as f32,
         }
     }
 }
@@ -115,8 +93,8 @@ impl Look {
     }
 }
 
-/// What the renderers read. Only `beat`, `phase` and the followers move quickly;
-/// everything else changes at beat or bar rate.
+/// What the renderers read. Only `hit` moves quickly; everything else changes at
+/// the rate of the music itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub zoom: [f32; 2],
@@ -129,15 +107,14 @@ pub struct Look {
     pub scale: f32,
     /// Grain amount, 0…1.
     pub detail: f32,
-    /// Decaying envelope on the grid, 0…1.
-    pub beat: f32,
-    /// Smooth bell over one beat cycle, 0…1.
-    pub swell: f32,
+    /// The hit: onset envelope with a fast attack and a short release, 0…1.
+    /// This is the only fast layer there is.
+    pub hit: f32,
     /// Palette rotation, 0…1, committed on bar lines.
     pub hue: f32,
     /// Timbre tint, 0…1.
     pub bright: f32,
-    /// Brightness lift on the beat: the one term that reads as a hit without
+    /// Brightness lift on the hit: the one term that reads as a punch without
     /// moving anything.
     pub glow: f32,
     pub bands: [f32; 3],
@@ -152,8 +129,7 @@ impl Default for Look {
             warp: 0.015,
             scale: 12.0,
             detail: 0.1,
-            beat: 0.0,
-            swell: 0.0,
+            hit: 0.0,
             hue: 0.0,
             bright: 0.5,
             glow: 0.0,
@@ -174,13 +150,20 @@ pub const MESH: [usize; 2] = [128, 107];
 /// Follower rates: a meter-style attack and a slower release, in 1/s.
 const ATTACK: f32 = 12.0;
 const RELEASE: f32 = 2.5;
-/// The beat envelope decays over this fraction of a beat.
-const BEAT_DECAY: f32 = 0.28;
-/// Orbits complete every N beats; slower than the eye tracks, so it reads as
-/// drift rather than rotation.
-const ORBIT_BEATS: f32 = 32.0;
-/// Harmony changes are committed on bar lines, not mid-phrase.
-const BEATS_PER_BAR: u32 = 4;
+/// The hit: almost instant up, short down. `120/s` is 85% inside one 16.7 ms
+/// frame, `9/s` falls back to a tenth in ~260 ms — a drum, not a strobe and not
+/// a swell. A slower attack would make the punch depend on how long the onset
+/// envelope stays high.
+const HIT_ATTACK: f32 = 120.0;
+const HIT_RELEASE: f32 = 9.0;
+/// Flux below this is not an event, so a noise floor cannot punch in silence.
+const HIT_FLOOR: f32 = 0.03;
+/// The hit is normalised against the loudest one in the last few seconds, so a
+/// quiet passage still punches and a loud one does not pin at full scale.
+const HIT_MEMORY: f32 = 3.0;
+/// One orbit of the colour composition, in seconds: slow enough to read as drift
+/// rather than rotation.
+const ORBIT_SECONDS: f32 = 24.0;
 
 /// Apply a follower step toward `target`, fast on the way up and slow on the way
 /// down — the envelope follower every audio meter uses.
@@ -196,15 +179,12 @@ pub struct Background {
     width: [f32; 3],
     centroid: f32,
     level: f32,
-    /// Harmony event envelope and the novelty accumulated inside the bar.
+    /// Harmony event envelope.
     novelty: f32,
-    bar_novelty: f32,
-    /// Beat clock.
-    phase: f32,
-    period: f32,
-    confidence: f32,
-    beat_count: u32,
-    frame: f32,
+    /// Onset envelope: the punch.
+    hit: f32,
+    /// Loudest recent flux, the reference the hit is normalised against.
+    peak: f32,
     orbit: f32,
     /// Palette rotation, committed on bar lines only.
     hue: f32,
@@ -220,12 +200,8 @@ impl Default for Background {
             centroid: 0.5,
             level: 0.0,
             novelty: 0.0,
-            bar_novelty: 0.0,
-            phase: 0.0,
-            period: 0.5,
-            confidence: 0.0,
-            beat_count: 0,
-            frame: -1.0,
+            hit: 0.0,
+            peak: 0.0,
             orbit: 0.0,
             hue: 0.0,
             frame_at: Instant::now(),
@@ -261,7 +237,8 @@ impl Background {
         };
         let audio = audio.unwrap_or_default();
         self.follow(&audio, dt, level);
-        self.clock(&audio, dt);
+        self.orbit = (self.orbit + dt * std::f32::consts::TAU / ORBIT_SECONDS)
+            .rem_euclid(std::f32::consts::TAU);
         self.look = self.compose();
     }
 
@@ -287,51 +264,36 @@ impl Background {
         follow(&mut self.centroid, centroid, dt, 3.0);
         follow(&mut self.level, level, dt, RELEASE);
         self.novelty = (self.novelty * (-dt * 1.2).exp()).max(audio.novelty.clamp(0.0, 1.0));
-        // Accrued inside the bar and committed on its first beat.
-        self.bar_novelty += audio.novelty.clamp(0.0, 1.0) * dt;
-    }
+        // A harmony change rotates the palette as it happens; there is no bar to
+        // wait for, because there is no grid.
+        self.hue = (self.hue + dt * (self.novelty * 0.35 + 0.002)) % 1.0;
 
-    /// Tempo-locked phase. The analyser owns the PLL; this only extrapolates
-    /// between frames and counts bars.
-    fn clock(&mut self, audio: &Audio, dt: f32) {
-        if audio.frame != self.frame {
-            self.frame = audio.frame;
-            if audio.period.is_finite() && audio.period > 0.05 {
-                // 60–180 BPM, the same range the estimator searches.
-                self.period = audio.period.clamp(1.0 / 3.0, 1.0);
-            }
-            self.confidence = audio.confidence.clamp(0.0, 1.0);
-            // Pull toward the measured phase instead of snapping to it.
-            let error = shortest(audio.phase.clamp(0.0, 1.0) - self.phase);
-            self.phase = (self.phase + 0.5 * error).rem_euclid(1.0);
+        // The hit, normalised against the loudest recent onset.
+        let flux = audio.flux.clamp(0.0, 1.0);
+        self.peak = (self.peak * (-dt / HIT_MEMORY).exp())
+            .max(flux)
+            .max(HIT_FLOOR);
+        let target = if flux > HIT_FLOOR {
+            (flux / self.peak).clamp(0.0, 1.0)
         } else {
-            follow(&mut self.confidence, 0.0, dt, 0.5);
-        }
-        let before = self.phase;
-        self.phase = (self.phase + dt / self.period).rem_euclid(1.0);
-        if self.phase < before {
-            self.beat_count = self.beat_count.wrapping_add(1);
-            if self.beat_count.is_multiple_of(BEATS_PER_BAR) {
-                // A bar line is where the harmony may change colour.
-                self.hue = (self.hue + self.bar_novelty.min(0.25)) % 1.0;
-                self.bar_novelty = 0.0;
-            }
-        }
-        self.orbit = (self.orbit + dt * std::f32::consts::TAU / (self.period * ORBIT_BEATS))
-            .rem_euclid(std::f32::consts::TAU);
+            0.0
+        };
+        let rate = if target > self.hit {
+            HIT_ATTACK
+        } else {
+            HIT_RELEASE
+        };
+        follow(&mut self.hit, target, dt, rate);
     }
 
     fn compose(&self) -> Look {
         let bands = self.bands;
         let centroid = self.centroid;
-        // Locked onsets decay from the grid; unlocked audio only breathes.
-        let lock = 0.35 + 0.65 * self.confidence;
-        let beat = (-self.phase / BEAT_DECAY).exp() * lock;
-        let swell = 0.5 - 0.5 * (std::f32::consts::TAU * self.phase).cos();
-        let zoom = 1.08 + swell * 0.05 + beat * 0.04 + bands[0] * 0.08 + self.level * 0.05;
+        let hit = self.hit;
+        let zoom = 1.08 + self.level * 0.12 + bands[0] * 0.08 + hit * 0.12;
         Look {
             zoom: [
-                zoom + bands[2] * 0.03,
+                zoom + bands[2] * 0.03 + hit * 0.02,
                 zoom - bands[1] * 0.03 - self.width[2] * 0.02,
             ],
             drift: [
@@ -339,18 +301,17 @@ impl Background {
                 (self.orbit * 0.8 + 1.1).sin() * (0.030 + self.level * 0.015),
             ],
             spin: self.orbit * 0.35,
-            warp: 0.015 + bands[2] * 0.020 + beat * 0.030,
+            warp: 0.015 + bands[2] * 0.020 + hit * 0.030,
             // The field is only 128 texels wide: a 200 px bubble sees ~21 of
             // them, so a feature has to be 4–8 texels (≈40–75 screen px) to read
             // as texture. Anything finer degenerates into per-texel speckle,
             // which is what made the background look dense.
             scale: 26.0 + centroid * 10.0 + bands[2] * 6.0,
-            detail: 0.07 + bands[2] * 0.05 + beat * 0.06,
-            beat,
-            swell,
+            detail: 0.07 + bands[2] * 0.05 + hit * 0.08,
+            hit,
             hue: self.hue,
             bright: centroid,
-            glow: 0.16 * beat,
+            glow: 0.16 * hit,
             bands,
             width: self.width,
         }
@@ -366,11 +327,6 @@ impl Background {
     }
 }
 
-/// Signed distance between two phases, in beats, −0.5…0.5.
-fn shortest(delta: f32) -> f32 {
-    delta - (delta + 0.5).floor()
-}
-
 /// Where the four colour blobs sit, in field space: `[x, y, spread, rotation]`
 /// per blob, with the spread already multiplied by [`SPREAD_SCALE`].
 ///
@@ -380,7 +336,7 @@ pub fn placement(look: &Look) -> [[f32; 4]; 4] {
     std::array::from_fn(|i| {
         let angle = [3.9, 5.5, 2.4, 0.8][i] + look.spin * (1.0 + i as f32 * 0.05);
         let radius = 0.30 + look.bands[0] * 0.10 + look.width[1] * 0.16;
-        let spread = (5.0 + look.bands[0] * 1.6 + look.width[1] * 1.1 + look.beat * 0.8
+        let spread = (5.0 + look.bands[0] * 1.6 + look.width[1] * 1.1 + look.hit * 0.8
             - look.bands[2] * 0.5)
             .max(2.0)
             * SPREAD_SCALE;

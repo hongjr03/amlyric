@@ -12,21 +12,19 @@ fn audio() -> Audio {
         bands: [0.5; 3],
         width: [0.3; 3],
         centroid: 0.5,
-        period: 0.5,
-        confidence: 0.6,
         ..Audio::default()
     }
 }
 
-/// Feed a stream of analysis frames, one every 21.3 ms, at 60 fps of UI time.
-fn run(background: &mut Background, frames: u32, mut frame: impl FnMut(u32) -> Audio) -> Look {
+/// Feed analysis frames one UI frame apart and return the look each time.
+fn run(background: &mut Background, frames: u32, mut frame: impl FnMut(u32) -> Audio) -> Vec<Look> {
     let start = Instant::now();
-    let mut look = background.look();
-    for step in 0..frames {
-        let now = start + std::time::Duration::from_millis(16 * step as u64);
-        look = advance(background, now, 0.6, Some(frame(step)), true);
-    }
-    look
+    (0..frames)
+        .map(|step| {
+            let now = start + std::time::Duration::from_millis(16 * step as u64);
+            advance(background, now, 0.6, Some(frame(step)), true)
+        })
+        .collect()
 }
 
 fn advance(
@@ -59,10 +57,6 @@ fn the_packed_audio_round_trips() {
         flux: 0.25,
         centroid: 0.35,
         novelty: 0.45,
-        period: 0.55,
-        phase: 0.65,
-        confidence: 0.75,
-        frame: 7.0,
     };
     let floats = a.to_floats();
     assert_eq!(floats.len(), AUDIO_FLOATS);
@@ -74,124 +68,78 @@ fn the_packed_audio_round_trips() {
 }
 
 #[test]
-fn the_beat_envelope_peaks_on_the_grid_not_in_between() {
-    // The analyser reports a 120 BPM clock; the motion only extrapolates it.
+fn a_hit_rises_in_about_forty_ms_and_falls_in_about_a_quarter_second() {
     let mut background = Background::default();
-    let start = Instant::now();
-    let mut on = [0.0f32; 2];
-    let mut off = [0.0f32; 2];
-    for step in 0..240u32 {
-        let now = start + std::time::Duration::from_millis(16 * step as u64);
-        let phase = (step as f32 * 0.016 / 0.5).rem_euclid(1.0);
-        let look = advance(
-            &mut background,
-            now,
-            0.6,
-            Some(Audio {
-                phase,
-                frame: step as f32,
-                ..audio()
-            }),
-            true,
-        );
-        if phase < 0.2 {
-            on[0] += look.beat;
-            on[1] += 1.0;
-        } else if phase > 0.4 {
-            off[0] += look.beat;
-            off[1] += 1.0;
-        }
-        assert!(look.beat >= 0.0 && look.beat <= 1.0);
-        assert!(look.swell >= 0.0 && look.swell <= 1.0);
-    }
-    let on = on[0] / on[1];
-    let off = off[0] / off[1];
+    // Settle, then one onset frame, then silence in the music again.
+    // An onset stays above the floor for two analysis frames, so the envelope
+    // gets two frames of attack.
+    let looks = run(&mut background, 120, |step| Audio {
+        flux: if (40..42).contains(&step) { 0.5 } else { 0.0 },
+        ..audio()
+    });
+    let peak = looks.iter().map(|l| l.hit).fold(0.0f32, f32::max);
+    assert!(peak > 0.9, "the onset did not punch: {peak}");
+    let first = looks
+        .iter()
+        .position(|l| l.hit >= 0.5 * peak)
+        .expect("a rise");
+    let rise_ms = (first as f32 - 40.0) * 16.0;
+    assert!(rise_ms <= 48.0, "the rise took {rise_ms} ms");
+    // Back under a tenth of the peak within a quarter of a second.
+    let after = &looks[first..];
+    let settled = after.iter().position(|l| l.hit <= 0.1 * peak).unwrap_or(0);
+    let fall_ms = settled as f32 * 16.0;
+    assert!(fall_ms <= 280.0, "the fall took {fall_ms} ms");
+    assert!(looks.last().unwrap().hit < 0.02);
+}
+
+#[test]
+fn the_hit_is_relative_to_the_loudest_recent_onset() {
+    // A louder mix must not pin the punch at full scale, and a quiet passage
+    // must still punch: the reference follows the loudest onset of recent
+    // seconds.
+    let mut background = Background::default();
+    let loud = run(&mut background, 40, |step| Audio {
+        flux: if (20..22).contains(&step) { 0.6 } else { 0.0 },
+        ..audio()
+    });
+    let loud_peak = loud.iter().map(|l| l.hit).fold(0.0f32, f32::max);
+    let quiet = run(&mut background, 40, |step| Audio {
+        flux: if (20..22).contains(&step) { 0.12 } else { 0.0 },
+        ..audio()
+    });
+    let quiet_peak = quiet.iter().map(|l| l.hit).fold(0.0f32, f32::max);
+    assert!(loud_peak > 0.9, "{loud_peak}");
     assert!(
-        on > off * 2.0,
-        "the pulse is not on the grid: {on} vs {off}"
+        (0.1..0.4).contains(&quiet_peak),
+        "a fifth of the level punched {quiet_peak}"
     );
 }
 
 #[test]
-fn one_dominant_period_bounds_every_fast_layer() {
-    // Whatever the audio does, the beat-locked parameters stay inside the calm
-    // envelope: this is what stops the old "everything shakes" feel.
+fn silence_never_punches() {
     let mut background = Background::default();
-    let mut max_zoom = 0.0f32;
-    let mut max_drift = 0.0f32;
-    let mut max_beat = 0.0f32;
-    for step in 0..600u32 {
-        let audio = Audio {
-            bands: [(step % 7) as f32 / 6.0, 0.9, 1.0],
-            width: [1.0; 3],
-            flux: 1.0,
-            centroid: (step % 13) as f32 / 12.0,
-            novelty: (step % 17) as f32 / 16.0,
-            period: 0.4,
-            phase: (step as f32 * 0.016 / 0.4).rem_euclid(1.0),
-            confidence: 1.0,
-            frame: step as f32,
-        };
-        let look = run(&mut background, 1, |_| audio);
-        max_zoom = max_zoom.max(look.zoom[0]).max(look.zoom[1]);
-        max_drift = max_drift.max(look.drift[0].abs()).max(look.drift[1].abs());
-        max_beat = max_beat.max(look.beat);
-    }
-    assert!(max_zoom < 1.5, "zoom ran away: {max_zoom}");
-    assert!(max_drift < 0.10, "drift ran away: {max_drift}");
-    assert!(max_beat <= 1.0);
+    let looks = run(&mut background, 120, |_| Audio::default());
+    assert!(looks.iter().all(|look| look.hit == 0.0));
+    assert!(looks.iter().all(|look| look.glow == 0.0));
 }
 
 #[test]
-fn a_harmony_change_only_recolours_on_a_bar_line() {
-    let mut background = Background::default();
-    // Two quiet beats: nothing to commit.
-    run(&mut background, 60, |step| Audio {
-        phase: (step as f32 * 0.016 / 0.5).rem_euclid(1.0),
-        novelty: 0.0,
-        ..audio()
-    });
-    let before = background.look().hue;
-    // A loud harmony move arrives mid-bar; the colour may not jump yet.
-    let during = run(&mut background, 10, |step| Audio {
-        phase: (step as f32 * 0.016 / 0.5).rem_euclid(1.0),
+fn a_harmony_change_rotates_the_colour_as_it_happens() {
+    let mut steady = Background::default();
+    let mut moving = Background::default();
+    run(&mut steady, 60, |_| audio());
+    run(&mut moving, 60, |_| Audio {
         novelty: 1.0,
         ..audio()
     });
-    assert_eq!(during.hue, before, "the colour moved inside the bar");
-    // One bar later it has moved, and the picture with it.
-    let early = field(&during);
-    let after = run(&mut background, 140, |step| Audio {
-        phase: (step as f32 * 0.016 / 0.5).rem_euclid(1.0),
-        novelty: 0.0,
-        ..audio()
-    });
-    assert!(after.hue > during.hue, "{} {}", after.hue, during.hue);
-    assert!(distance(&field(&after), &early) > 200);
-}
-
-#[test]
-fn unity_confidence_pulses_harder_than_an_unlocked_clock() {
-    let locked = Look {
-        beat: 0.9,
-        ..Look::default()
-    };
-    let unsure = Look {
-        beat: 0.2,
-        ..Look::default()
-    };
-    assert!(distance(&field(&locked), &field(&unsure)) > 100);
-    // Same for the swell: the shapes differ, not only the brightness.
-    let mut background = Background::default();
-    let a = run(&mut background, 60, |_| Audio {
-        confidence: 0.0,
-        ..audio()
-    });
-    let b = run(&mut background, 60, |_| Audio {
-        confidence: 1.0,
-        ..audio()
-    });
-    assert!(b.beat > 0.0 && a.beat >= 0.0);
+    let steady_hue = steady.look().hue;
+    let moving_hue = moving.look().hue;
+    assert!(
+        moving_hue > steady_hue + 0.2,
+        "{moving_hue} vs {steady_hue}"
+    );
+    assert!(distance(&field(&moving.look()), &field(&steady.look())) > 200);
 }
 
 #[test]
@@ -204,131 +152,46 @@ fn stereo_width_pulls_the_voices_apart() {
         width: [0.9; 3],
         ..Look::default()
     };
-    let radius = |look: &Look| -> f32 {
-        // The blob centres are the shape; compare how far the field spreads.
-        let palette = [[0.5, 0.5, 0.5]; 4];
-        let _ = palette;
-        look.width[1] * 0.16 + look.bands[0] * 0.10
-    };
-    assert!(radius(&wide) > radius(&narrow));
     assert!(distance(&field(&wide), &field(&narrow)) > 500);
-}
-
-#[test]
-fn the_grain_stays_soft_instead_of_speckled() {
-    // The field is 128 texels wide, so a feature finer than ~4 texels becomes
-    // per-texel speckle: that is what the background looked "dense" for. Isolate
-    // the grain by rendering the same field twice, once with the layer off.
-    let [columns, rows] = MESH;
-    let grained = Look {
-        scale: 26.0,
-        detail: 0.14,
-        ..Look::default()
-    };
-    let smooth = Look {
-        detail: 0.0,
-        ..grained
-    };
-    let a = mesh(PALETTE, &grained, columns, rows);
-    let b = mesh(PALETTE, &smooth, columns, rows);
-    let grain: Vec<f32> = a
-        .iter()
-        .zip(&b)
-        .step_by(4)
-        .map(|(a, b)| *a as f32 - *b as f32)
-        .collect();
-    let amplitude = grain.iter().map(|value| value.abs()).sum::<f32>() / grain.len() as f32;
-    assert!(
-        (0.3..3.0).contains(&amplitude),
-        "grain amplitude should be present but soft: {amplitude}"
-    );
-    // Hard horizontal steps are what reads as dots; count them.
-    let mut harsh = 0;
-    let mut pairs = 0;
-    for row in 0..rows {
-        for column in 0..columns - 1 {
-            let at = row * columns + column;
-            if (grain[at] - grain[at + 1]).abs() > 3.0 {
-                harsh += 1;
-            }
-            pairs += 1;
-        }
-    }
-    let share = harsh as f32 / pairs as f32;
-    assert!(
-        share < 0.25,
-        "{:.0}% of neighbours are hard steps",
-        share * 100.0
-    );
-}
-
-#[test]
-fn the_beat_is_still_visible_after_softening() {
-    let mut background = Background::default();
-    let start = Instant::now();
-    let mut samples: Vec<(f32, f32)> = Vec::new();
-    for step in 0..300u32 {
-        let t = step as f32 * 0.016;
-        let phase = (t / 0.5).fract();
-        let now = start + std::time::Duration::from_millis(16 * step as u64);
-        advance(
-            &mut background,
-            now,
-            0.7,
-            Some(Audio {
-                phase,
-                frame: step as f32,
-                ..audio()
-            }),
-            true,
-        );
-        if step > 200 {
-            let look = background.look();
-            let pixels = mesh(PALETTE, &look, MESH[0], MESH[1]);
-            // What one bubble actually samples, not the whole field: the field
-            // mean is diluted by the blobs that sit at the band ceiling.
-            let [columns, rows] = MESH;
-            let window: f32 = (rows / 5..=rows / 3)
-                .flat_map(|row| {
-                    (columns * 2 / 5..=columns * 3 / 5).map(move |column| (row, column))
-                })
-                .map(|(row, column)| pixels[(row * columns + column) * 4] as f32)
-                .sum();
-            let count = (rows / 3 - rows / 5 + 1) * (columns * 3 / 5 - columns * 2 / 5 + 1);
-            samples.push((look.beat, window / count as f32));
-        }
-    }
-    let on = samples
-        .iter()
-        .filter(|(beat, _)| *beat > 0.6)
-        .map(|(_, m)| *m);
-    let off = samples
-        .iter()
-        .filter(|(beat, _)| *beat < 0.1)
-        .map(|(_, m)| *m);
-    let mean = |values: &mut dyn Iterator<Item = f32>| {
-        let all: Vec<f32> = values.collect();
-        all.iter().sum::<f32>() / all.len().max(1) as f32
-    };
-    let (on, off) = (mean(&mut on.clone()), mean(&mut off.clone()));
-    assert!(on > 0.0 && off > 0.0, "{on} {off}");
-    let swing = (on - off) / off;
-    assert!(swing > 0.08, "the beat no longer moves the field: {swing}");
 }
 
 #[test]
 fn the_centroid_scales_the_grain() {
     let dark = Look {
         bright: 0.0,
-        scale: 7.0,
+        scale: 26.0,
         ..Look::default()
     };
     let bright = Look {
         bright: 1.0,
-        scale: 16.0,
+        scale: 36.0,
         ..Look::default()
     };
     assert!(distance(&field(&bright), &field(&dark)) > 500);
+}
+
+#[test]
+fn the_hit_is_the_only_fast_layer_and_it_is_bounded() {
+    // Whatever the music does, the parameters stay inside the calm envelope:
+    // this is what stops the old "everything shakes" feel from coming back.
+    let mut background = Background::default();
+    let mut max_zoom = 0.0f32;
+    let mut max_drift = 0.0f32;
+    for step in 0..600u32 {
+        let look = run(&mut background, 1, |_| Audio {
+            bands: [(step % 7) as f32 / 6.0, 0.9, 1.0],
+            width: [1.0; 3],
+            flux: 1.0,
+            centroid: (step % 13) as f32 / 12.0,
+            novelty: (step % 17) as f32 / 16.0,
+        });
+        max_zoom = max_zoom.max(look[0].zoom[0]).max(look[0].zoom[1]);
+        max_drift = max_drift
+            .max(look[0].drift[0].abs())
+            .max(look[0].drift[1].abs());
+    }
+    assert!(max_zoom < 1.6, "zoom ran away: {max_zoom}");
+    assert!(max_drift < 0.10, "drift ran away: {max_drift}");
 }
 
 #[test]
@@ -340,25 +203,19 @@ fn a_constant_level_settles_and_pause_freezes_the_entire_look() {
             &mut background,
             start + std::time::Duration::from_millis(16 * step as u64),
             0.7,
-            Some(Audio {
-                frame: step as f32,
-                ..audio()
-            }),
+            Some(audio()),
             true,
         );
     }
     let frozen = background.look();
-    // While playing, the beat clock keeps moving even with a steady level: the
-    // motion must not die when the music is legato.
+    assert!(frozen.hit < 0.01);
+    // While playing, the orbit keeps the field moving even with a steady level.
     for step in 200..260u32 {
         advance(
             &mut background,
             start + std::time::Duration::from_millis(16 * step as u64),
             0.7,
-            Some(Audio {
-                frame: step as f32,
-                ..audio()
-            }),
+            Some(audio()),
             true,
         );
     }
@@ -374,6 +231,56 @@ fn a_constant_level_settles_and_pause_freezes_the_entire_look() {
         );
     }
     assert_eq!(background.look(), paused);
+}
+
+#[test]
+fn a_click_reaches_the_glow_in_under_sixty_ms() {
+    // The whole chain: samples → spectrum → flux → hit → glow, driven at 60 fps.
+    use crate::spectrum::{Analyzer, SAMPLE_RATE};
+    let mut analyzer = Analyzer::new();
+    let mut background = Background::default();
+    let start = Instant::now();
+    let click_at = SAMPLE_RATE;
+    let burst = SAMPLE_RATE / 200;
+    let mut click_ms = 0.0f32;
+    let mut samples: Vec<(f32, f32)> = Vec::new();
+    let mut frame = 0u32;
+    for index in 0..SAMPLE_RATE * 2 {
+        let mut value = 0.0;
+        if (click_at..click_at + burst).contains(&index) {
+            let phase = (index - click_at) as f32 / burst as f32;
+            value = 0.7
+                * (std::f32::consts::PI * phase).sin()
+                * (std::f32::consts::TAU * 2000.0 * (index - click_at) as f32 / SAMPLE_RATE as f32)
+                    .sin();
+        }
+        analyzer.push(value, value);
+        if index % (SAMPLE_RATE / 60) == 0 {
+            frame += 1;
+            let now = start + std::time::Duration::from_millis(16 * frame as u64);
+            let look = advance(
+                &mut background,
+                now,
+                0.7,
+                Some(Audio::from(analyzer.analysis())),
+                true,
+            );
+            let ms = index as f32 * 1000.0 / SAMPLE_RATE as f32;
+            if index == click_at {
+                click_ms = ms;
+            }
+            samples.push((ms, look.glow));
+        }
+    }
+    let peak = samples.iter().map(|(_, glow)| *glow).fold(0.0f32, f32::max);
+    assert!(peak > 0.05, "the click never lit the field: {peak}");
+    let reached = samples
+        .iter()
+        .find(|(_, glow)| *glow >= 0.5 * peak)
+        .map(|(ms, _)| *ms)
+        .expect("a rise");
+    let latency = reached - click_ms;
+    assert!(latency < 60.0, "the glow took {latency} ms to reach half");
 }
 
 #[test]
@@ -404,6 +311,80 @@ fn a_bright_palette_keeps_its_gradient_instead_of_clipping() {
             .chunks_exact(4)
             .all(|p| p[0] <= 77 && p[1] <= 77 && p[2] <= 77)
     );
+}
+
+#[test]
+fn the_grain_stays_soft_instead_of_speckled() {
+    // The field is 128 texels wide, so a feature finer than ~4 texels becomes
+    // per-texel speckle: that is what the background looked "dense" for. Isolate
+    // the grain by rendering the same field twice, once with the layer off.
+    let [columns, rows] = MESH;
+    let grained = Look {
+        scale: 26.0,
+        detail: 0.14,
+        ..Look::default()
+    };
+    let smooth = Look {
+        detail: 0.0,
+        ..grained
+    };
+    let a = mesh(PALETTE, &grained, columns, rows);
+    let b = mesh(PALETTE, &smooth, columns, rows);
+    let grain: Vec<f32> = a
+        .iter()
+        .zip(&b)
+        .step_by(4)
+        .map(|(a, b)| *a as f32 - *b as f32)
+        .collect();
+    let amplitude = grain.iter().map(|value| value.abs()).sum::<f32>() / grain.len() as f32;
+    assert!(
+        (0.3..3.0).contains(&amplitude),
+        "grain amplitude should be present but soft: {amplitude}"
+    );
+    let mut harsh = 0;
+    let mut pairs = 0;
+    for row in 0..rows {
+        for column in 0..columns - 1 {
+            let at = row * columns + column;
+            if (grain[at] - grain[at + 1]).abs() > 3.0 {
+                harsh += 1;
+            }
+            pairs += 1;
+        }
+    }
+    let share = harsh as f32 / pairs as f32;
+    assert!(
+        share < 0.25,
+        "{:.0}% of neighbours are hard steps",
+        share * 100.0
+    );
+}
+
+#[test]
+fn the_punch_lifts_the_bubble_even_though_the_grain_is_soft() {
+    // Same spin, same bands, same palette: only the hit-driven terms differ, so
+    // the difference is what a drum would actually show.
+    let quiet = Look::default();
+    let hit = Look {
+        hit: 1.0,
+        glow: 0.16,
+        detail: quiet.detail + 0.08,
+        zoom: [quiet.zoom[0] + 0.14, quiet.zoom[1] + 0.14],
+        ..quiet
+    };
+    let mean = |look: &Look| {
+        let pixels = mesh(PALETTE, look, MESH[0], MESH[1]);
+        let [columns, rows] = MESH;
+        let window: f32 = (rows / 5..=rows / 3)
+            .flat_map(|row| (columns * 2 / 5..=columns * 3 / 5).map(move |column| (row, column)))
+            .map(|(row, column)| pixels[(row * columns + column) * 4] as f32)
+            .sum();
+        let count = (rows / 3 - rows / 5 + 1) * (columns * 3 / 5 - columns * 2 / 5 + 1);
+        window / count as f32
+    };
+    let (on, off) = (mean(&hit), mean(&quiet));
+    let swing = (on - off) / off;
+    assert!(swing > 0.08, "the punch does not lift the field: {swing}");
 }
 
 #[test]
@@ -455,10 +436,8 @@ fn the_artwork_field_fills_the_frame_blurs_and_stays_in_the_band() {
             .chunks_exact(4)
             .all(|p| p[..3].iter().all(|c| *c <= 77))
     );
-    // The seam is blurred: the middle column is neither pure red nor pure blue.
     let middle = field[(6 * columns + 7) * 4..(6 * columns + 7) * 4 + 3].to_vec();
     assert!(middle[0] > 0 && middle[2] > 0, "{middle:?}");
-    // Both halves survive.
     let left = field[(6 * columns + 1) * 4];
     let right = field[(6 * columns + 14) * 4 + 2];
     assert!(left > 0 && right > 0, "{left} {right}");

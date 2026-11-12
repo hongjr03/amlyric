@@ -43,8 +43,8 @@ extension CoreFFI {
         }
 
         /// The packed audio contract the visual consumes, one array for both
-        /// platforms: three band levels, three width shares, flux, centroid,
-        /// novelty, beat period, beat phase, beat confidence and the frame count.
+        /// platforms: three band levels, three width shares, flux, centroid and
+        /// novelty.
         public var frame: [Float] {
             var values = [Float](repeating: 0, count: CoreFFI.audioFloats)
             let written = values.withUnsafeMutableBufferPointer {
@@ -56,9 +56,7 @@ extension CoreFFI {
         /// Share of each band that sits outside the centre, 0…1.
         public var width: [Float] { frame.count == CoreFFI.audioFloats ? Array(frame[3..<6]) : [] }
 
-        /// Where the beat clock is, 0…1, and how sure the tempo estimate is.
-        public var beatPhase: Float { frame.count == CoreFFI.audioFloats ? frame[10] : 0 }
-        public var beatPeriod: Float { frame.count == CoreFFI.audioFloats ? frame[9] : 0 }
-        public var confidence: Float { frame.count == CoreFFI.audioFloats ? frame[11] : 0 }
+        /// Onset strength, the envelope the punch is driven from.
+        public var flux: Float { frame.count == CoreFFI.audioFloats ? frame[6] : 0 }
     }
 }

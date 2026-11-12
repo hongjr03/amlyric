@@ -226,7 +226,7 @@ public enum CoreFFI {
 
     /// Sampling transform of the shared field.
     /// Floats in the packed audio contract (`amlyric_core::background::Audio`).
-    public static let audioFloats = 13
+    public static let audioFloats = 9
 
     public struct FieldView: Equatable, Sendable {
         public let zoom: CGSize
@@ -277,8 +277,8 @@ public enum CoreFFI {
 
         deinit { amlyric_background_free(raw) }
 
-        /// `audio` is the thirteen packed floats of `background::Audio`, or nil
-        /// when the platform captures nothing.
+        /// `audio` is the nine packed floats of `background::Audio`, or nil when
+        /// the platform captures nothing.
         public func advance(now: TimeInterval, palette: [[Float]], level: CGFloat,
                             audio: [Float]?, playing: Bool) {
             var flat = palette.flatMap { $0 }

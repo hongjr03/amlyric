@@ -381,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_field_brightens_on_the_beat_and_follows_the_palette() {
+    fn the_gpu_field_brightens_on_the_hit_and_follows_the_palette() {
         let Some(wash) = Wash::headless() else {
             eprintln!("no GPU adapter: skipping the field readback");
             return;
@@ -392,7 +392,7 @@ mod tests {
         };
         let beat = Look {
             glow: 0.16,
-            beat: 1.0,
+            hit: 1.0,
             ..Look::default()
         };
         let before = mean(&red(&readback(&wash, &quiet, PALETTE)));

@@ -13,8 +13,8 @@ import Foundation
 public final class MusicAudioTap {
     public struct Snapshot: Equatable {
         public var peak: Float?
-        /// The thirteen packed floats the visual consumes (`CoreFFI.Audio`).
-        /// `nil` until the tap has produced audio.
+        /// The nine packed floats the visual consumes (`CoreFFI.Audio`). `nil`
+        /// until the tap has produced audio.
         public var frame: [Float]?
         public var status: String
         /// Frames the HAL delivered, so "no audio" can be told from "never called".

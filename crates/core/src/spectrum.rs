@@ -8,13 +8,10 @@
 //! - **spectral flux** (Böck & Widmer) — half-wave rectified rise of the
 //!   magnitude spectrum, normalised by total magnitude so it measures change
 //!   rather than loudness. This is the onset-strength envelope.
-//! - **tempo and beat phase** — autocorrelation of that envelope with a
-//!   log-Gaussian prior, then a PLL (`crate::beat`, Ellis 2007).
 //! - **log-frequency centroid** — timbre, not loudness.
 //! - **chroma movement** — cosine distance of pitch-class histograms folded from
 //!   a ~200 ms smoothing of the spectrum (Müller), so a chord change or a new
 //!   voice fires it but a drum hit does not.
-use crate::beat::{Beat, Tempo};
 use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 use std::sync::Arc;
 
@@ -58,11 +55,6 @@ pub struct Analysis {
     pub centroid: f32,
     /// How far the smoothed chroma moved since the previous frame, 0…1.
     pub novelty: f32,
-    /// Tempo and beat phase, locked to the onset envelope.
-    pub beat: Beat,
-    /// Analysis frame counter. The motion uses it to tell a fresh frame from a
-    /// repeated one when it extrapolates the beat phase between frames.
-    pub frame: u32,
 }
 impl Analysis {
     /// Bands on a fixed dBFS scale. Not normalised per band: silence stays zero
@@ -81,17 +73,17 @@ impl Analysis {
     /// Independent captures add in power, so their RMS values combine by
     /// hypotenuse; events and geometry come from whichever source is louder.
     pub fn combine(&mut self, other: Self) {
+        // Compare before summing, otherwise every source looks quieter than the
+        // merged one and the richer frame never wins.
+        let louder = other.rms[1] > self.rms[1];
         for i in 0..3 {
             self.rms[i] = self.rms[i].hypot(other.rms[i]);
             self.side[i] = self.side[i].hypot(other.side[i]);
         }
         self.flux = self.flux.max(other.flux);
         self.novelty = self.novelty.max(other.novelty);
-        if other.rms[1] > self.rms[1] {
+        if louder {
             self.centroid = other.centroid;
-        }
-        if other.beat.confidence > self.beat.confidence {
-            self.beat = other.beat;
         }
     }
 }
@@ -125,8 +117,6 @@ pub struct Analyzer {
     chroma_at: usize,
     /// Valid (non-silent) frames in the history, capped at `HARMONY_LAG`.
     chroma_valid: usize,
-    frame: u32,
-    tempo: Tempo,
     primed: bool,
     analysis: Analysis,
 }
@@ -193,8 +183,6 @@ impl Analyzer {
             chroma: [[0.0; 12]; HARMONY_LAG],
             chroma_at: 0,
             chroma_valid: 0,
-            frame: 0,
-            tempo: Tempo::new(HOP as f32 / sample_rate),
             primed: false,
             analysis: Analysis::default(),
         }
@@ -209,8 +197,6 @@ impl Analyzer {
         self.chroma = [[0.0; 12]; HARMONY_LAG];
         self.chroma_at = 0;
         self.chroma_valid = 0;
-        self.tempo.clear();
-        self.frame = 0;
         // The first frame after a gap is all rise; it must not read as an onset.
         self.primed = false;
         self.analysis = Analysis::default();
@@ -259,16 +245,12 @@ impl Analyzer {
             }
         }
         let (flux, centroid, novelty) = self.describe();
-        let beat = self.tempo.push(flux);
-        self.frame = self.frame.wrapping_add(1);
         self.analysis = Analysis {
             rms: rms.map(f32::sqrt),
             side: side.map(f32::sqrt),
             flux,
             centroid,
             novelty,
-            beat,
-            frame: self.frame,
         };
     }
 

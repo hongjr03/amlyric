@@ -410,9 +410,7 @@ final class OverlayController {
             $0.dropFirst(3).prefix(3).map { Double($0) }
         } as Any? ?? NSNull()
         payload["flux"] = lastLevels?.frame.map { Double($0[6]) } as Any? ?? NSNull()
-        payload["bpm"] = lastLevels?.frame.map { Double(60.0 / max($0[9], 0.01)) } as Any? ?? NSNull()
-        payload["beatPhase"] = lastLevels?.frame.map { Double($0[10]) } as Any? ?? NSNull()
-        payload["beatConfidence"] = lastLevels?.frame.map { Double($0[11]) } as Any? ?? NSNull()
+
         payload["peak"] = lastLevels?.peak.map { Double($0) } as Any? ?? NSNull()
         payload["frames"] = lastLevels?.frames ?? 0
         payload["hidden"] = hiddenNow

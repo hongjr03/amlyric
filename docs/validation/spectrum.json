@@ -16,14 +16,12 @@
   "flow_inputs": {
     "visual_mapping_dbfs": [-85.0, -15.0],
     "visual_tilt": [1.35, 1.0, 1.35],
-    "tempo_estimator": "onset autocorrelation, log-Gaussian prior 120 BPM sigma 1 octave, parabolic peak",
-    "tempo_range_bpm": [60, 180],
-    "phase_lock": "PLL, gain 0.18 on accented onsets",
+    "hit_envelope": {"attack_per_s": 120, "release_per_s": 9, "floor": 0.03, "normalised_against": "loudest flux of the last 3 s"},
     "harmony_novelty": "cosine distance of chroma folded from a 200 ms smoothed spectrum, compared 0.5 s back, gain 2",
     "grain_features_across_field": [26, 42],
     "mesh_pixels": {"windows_gpu": [512, 427], "cpu_fallback": [128, 107]},
-    "packed_scalars_to_ui": 13,
-    "measured_bubble_beat_swing": {"mean_luma": [57.4, 70.3], "pixel_delta_peak": 7.3},
+    "packed_scalars_to_ui": 9,
+    "measured_punch": {"glow_half_at_ms": 17, "under_10_percent_at_ms": 317, "peak_glow": 0.157},
     "note": "max_rms_by_band was captured under the previous -65 dBFS mapping; raw RMS is independent of it"
   },
   "corrected_live_capture_observation": {
@@ -43,7 +41,7 @@
     "exit_code": 0
   },
   "checks": {
-    "rust_passed": 125,
+    "rust_passed": 121,
     "rust_manual_tests_default_ignored": 6,
     "strict_clippy_passed": ["amlyric-core", "amlyric-audio", "amlyric-ffi"],
     "python_passed": 12,

@@ -26,9 +26,7 @@ enum AudioCommand {
                     $0.dropFirst(3).prefix(3).map { Double($0) }
                 } as Any? ?? NSNull()
                 payload["flux"] = levels.frame.map { Double($0[6]) } as Any? ?? NSNull()
-                payload["bpm"] = levels.frame.map { Double(60.0 / max($0[9], 0.01)) } as Any? ?? NSNull()
-                payload["beatPhase"] = levels.frame.map { Double($0[10]) } as Any? ?? NSNull()
-                payload["beatConfidence"] = levels.frame.map { Double($0[11]) } as Any? ?? NSNull()
+
                 if let data = try? JSONSerialization.data(withJSONObject: payload,
                                                           options: [.sortedKeys]),
                    let line = String(data: data, encoding: .utf8) {

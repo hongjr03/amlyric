@@ -106,12 +106,12 @@ public enum Checks {
         try expect(width.allSatisfy { $0 < 0.01 }, "a centred tone is narrow: \(width)")
         try expect(spectrum.frame.count == CoreFFI.audioFloats, "packed audio frame")
         try expect(spectrum.frame[6] < 0.05, "a steady tone has no flux: \(spectrum.frame[6])")
-        try expect(spectrum.confidence < 0.05, "a steady tone has no beat")
+        try expect(spectrum.flux < 0.05, "a steady tone has no onset")
         spectrum.clear()
         visual = spectrum.visual
         try expect(visual == [0, 0, 0], "clearing returns silence, not a held value")
-        try expect(spectrum.width == [0, 0, 0] && spectrum.confidence == 0,
-                   "clearing drops width and beat confidence too")
+        try expect(spectrum.width == [0, 0, 0] && spectrum.flux == 0,
+                   "clearing drops width and onsets too")
     }
 
     /// The HAL hands over interleaved or planar float32; a tap must read both.

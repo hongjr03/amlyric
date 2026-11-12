@@ -95,10 +95,8 @@ fn the_abi_round_trips_a_scene_a_highlight_a_mesh_and_a_clock() {
         assert_eq!(written, 2, "lead and backing");
 
         let background = amlyric_background_new();
-        // Bands, width, flux, centroid, novelty, tempo, phase, confidence, frame.
-        let audio = [
-            0.8f32, 0.4, 0.2, 0.5, 0.5, 0.5, 0.3, 0.6, 0.1, 0.5, 0.25, 0.8, 4.0,
-        ];
+        // Bands, width, flux, centroid, novelty.
+        let audio = [0.8f32, 0.4, 0.2, 0.5, 0.5, 0.5, 0.3, 0.6, 0.1];
         amlyric_background_advance(background, 1000.0, palette.as_ptr(), 0.5, audio.as_ptr(), 1);
         let needed = amlyric_background_mesh(background, 8, 4, std::ptr::null_mut(), 0);
         assert_eq!(needed, 8 * 4 * 4);
@@ -188,26 +186,18 @@ fn the_abi_round_trips_a_scene_a_highlight_a_mesh_and_a_clock() {
         assert!(visual[1] > 0.5 && visual[1] <= 1.0, "{visual:?}");
         assert_eq!(visual[0], 0.0, "silence stays zero, not normalised up");
         let mut frame = [0f32; amlyric_core::background::AUDIO_FLOATS];
-        assert_eq!(amlyric_spectrum_frame(spectrum, frame.as_mut_ptr()), 13);
+        assert_eq!(amlyric_spectrum_frame(spectrum, frame.as_mut_ptr()), 9);
         assert!(frame[3..6].iter().all(|value| *value < 0.01), "{frame:?}");
         assert!(
             frame[6] < 0.05,
             "a steady tone is not an onset: {}",
             frame[6]
         );
-        assert!(
-            frame[9] > 0.0 && frame[10] >= 0.0 && frame[10] < 1.0,
-            "{frame:?}"
-        );
         amlyric_spectrum_clear(spectrum);
         assert_eq!(amlyric_spectrum_visual(spectrum, visual.as_mut_ptr()), 3);
         assert_eq!(visual, [0.0; 3]);
-        assert_eq!(amlyric_spectrum_frame(spectrum, frame.as_mut_ptr()), 13);
-        // Cleared: no bands, no onsets, no confidence. The tempo keeps its last
-        // value so the visual still has a sane period to fall back on.
-        assert!(frame[..9].iter().all(|value| *value == 0.0), "{frame:?}");
-        assert_eq!(frame[11], 0.0);
-        assert!(frame[9] > 0.0, "{frame:?}");
+        assert_eq!(amlyric_spectrum_frame(spectrum, frame.as_mut_ptr()), 9);
+        assert!(frame.iter().all(|value| *value == 0.0), "{frame:?}");
         amlyric_spectrum_free(spectrum);
 
         let clock = amlyric_clock_new();

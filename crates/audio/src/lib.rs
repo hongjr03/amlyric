@@ -245,9 +245,7 @@ mod tests {
             let mut max = [0.0_f32; 3];
             let mut max_width = [0.0_f32; 3];
             let mut max_flux = 0.0_f32;
-            let mut beats = 0;
-            let mut last_phase = 0.0_f32;
-            let mut beat = amlyric_core::beat::Beat::default();
+            let mut events = 0;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
             while std::time::Instant::now() < deadline {
                 for capture in &mut captures {
@@ -261,11 +259,7 @@ mod tests {
                             max_width[i] = max_width[i].max(bands.width()[i]);
                         }
                         max_flux = max_flux.max(bands.flux);
-                        if bands.beat.phase < last_phase {
-                            beats += 1;
-                        }
-                        last_phase = bands.beat.phase;
-                        beat = bands.beat;
+                        events += usize::from(bands.flux > 0.03);
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(15));
@@ -274,9 +268,7 @@ mod tests {
                 "{}",
                 serde_json::json!({"capture_roots":captures.len(),"valid_samples":valid,
                     "nonzero_samples_by_band":nonzero,"max_rms":max,
-                    "max_width":max_width,"max_flux":max_flux,
-                    "beat_period":beat.period,"beat_confidence":beat.confidence,
-                    "beat_wraps":beats,
+                    "max_width":max_width,"max_flux":max_flux,"onsets":events,
                     "audio_saved":false})
             );
             assert!(valid > 0, "loopback activated but returned no packets");

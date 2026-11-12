@@ -67,7 +67,6 @@ fn opposite_phase_channels_do_not_cancel_and_silence_clears_history() {
     assert_eq!(analysis.flux, 0.0);
     assert_eq!(analysis.centroid, 0.0);
     assert_eq!(analysis.novelty, 0.0);
-    assert_eq!(analysis.beat.confidence, 0.0);
     assert_eq!(Analysis::default().visual(), [0.0; 3]);
 }
 
@@ -169,61 +168,25 @@ fn a_chord_change_is_novel_but_a_steady_note_is_not() {
 }
 
 #[test]
-fn a_click_track_locks_the_beat_end_to_end() {
-    // 120 BPM: a 60 ms burst of 2 kHz every 0.5 s, the whole chain from samples
-    // to beat phase.
-    let mut analyzer = Analyzer::new();
-    let frames = SAMPLE_RATE * 8;
-    for i in 0..frames {
-        let phase = (i % (SAMPLE_RATE / 2)) as f32 / SAMPLE_RATE as f32;
-        let envelope = if phase < 0.06 {
-            (std::f32::consts::PI * phase / 0.06).sin()
-        } else {
-            0.0
-        };
-        let value =
-            0.7 * envelope * (std::f32::consts::TAU * 2000.0 * i as f32 / SAMPLE_RATE as f32).sin();
-        analyzer.push(value, value);
-    }
-    let beat = analyzer.analysis().beat;
-    let bpm = 60.0 / beat.period;
-    assert!((bpm - 120.0).abs() < 8.0, "{bpm} BPM from a 120 BPM pulse");
-    assert!(beat.confidence > 0.05, "{beat:?}");
-    assert!(beat.phase >= 0.0 && beat.phase < 1.0);
-}
-
-#[test]
-fn independent_captures_add_in_power_and_keep_the_richer_frame() {
+fn independent_captures_add_in_power_and_keep_the_louder_frame() {
     let mut left = Analysis {
         rms: [0.1, 0.1, 0.1],
         side: [0.0, 0.02, 0.0],
         flux: 0.2,
         centroid: 0.2,
         novelty: 0.1,
-        beat: Beat {
-            period: 0.5,
-            phase: 0.25,
-            confidence: 0.2,
-        },
-        frame: 3,
     };
     let right = Analysis {
-        rms: [0.1, 0.1, 0.1],
+        rms: [0.1, 0.14, 0.1],
         side: [0.1, 0.1, 0.1],
         flux: 0.6,
         centroid: 0.8,
         novelty: 0.4,
-        beat: Beat {
-            period: 0.4,
-            phase: 0.75,
-            confidence: 0.7,
-        },
-        frame: 9,
     };
     left.combine(right);
     assert!((left.rms[0] - 0.1 * 2.0_f32.sqrt()).abs() < 1e-6);
     assert!((left.side[1] - (0.0004f32 + 0.01).sqrt()).abs() < 1e-6);
     assert_eq!(left.flux, 0.6);
-    assert_eq!(left.beat.period, 0.4);
+    assert_eq!(left.centroid, 0.8);
     assert!(left.width()[1] > 0.5);
 }
