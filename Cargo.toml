@@ -51,6 +51,8 @@ rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
 
 # Only the independent diagnostic examples need these extra features.
 [dev-dependencies]
+# The GPU field readback test drives its own headless device.
+pollster = "1"
 windows = { workspace = true, features = [
     "Media_Control",
     "Win32_System_Diagnostics_ToolHelp",
@@ -58,6 +60,12 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
 ] }
 windows-future = "0.3"
+
+# The background mesh is rebuilt from the shared flow every frame; unoptimised
+# it costs more than the rest of the overlay's frame budget, so the small core
+# crate keeps optimisation in dev builds.
+[profile.dev.package.amlyric-core]
+opt-level = 2
 
 # Smaller, faster release: one codegen unit, whole-program LTO, no unwinder and
 # no symbol table in the shipped executable.

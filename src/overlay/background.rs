@@ -22,29 +22,25 @@ pub struct ArtworkField<'a> {
 pub struct Inputs<'a> {
     pub palette: [[f32; 3]; 4],
     pub level: f32,
-    pub bands: Option<crate::audio::Bands>,
+    pub audio: Option<core::Audio>,
     pub playing: bool,
     pub artwork: Option<ArtworkField<'a>>,
+    /// The GPU field, when the platform has one. Without it the palette flow is
+    /// rendered on the CPU at `core::MESH` resolution (macOS, headless tests).
+    pub gpu: Option<&'a super::render::Field>,
 }
 
+#[derive(Default)]
 pub struct Background {
     state: core::Background,
     /// Blurred artwork for the current track, uploaded once.
     field: Option<TextureHandle>,
-    /// Palette flow rebuilt every frame; it carries the motion and the colour.
+    /// CPU palette flow, rebuilt every frame; used where there is no GPU field.
     wash: Option<TextureHandle>,
+    /// GPU palette flow, rendered into its own texture every frame.
+    gpu_wash: Option<egui::TextureId>,
     /// Track the uploaded artwork field belongs to.
     field_track: Option<String>,
-}
-impl Default for Background {
-    fn default() -> Self {
-        Self {
-            state: core::Background::default(),
-            field: None,
-            wash: None,
-            field_track: None,
-        }
-    }
 }
 impl Background {
     pub fn update(&mut self, painter: &Painter, inputs: Inputs<'_>) {
@@ -52,16 +48,27 @@ impl Background {
             Instant::now(),
             inputs.palette,
             inputs.level,
-            inputs.bands.map(|bands| bands.visual()),
+            inputs.audio,
             inputs.playing,
         );
         // The palette flow is rebuilt every frame: it is what moves. The artwork
         // is uploaded once per track and only supplies texture and colour.
-        let wash = ColorImage::from_rgba_unmultiplied(
-            [64, 24],
-            &core::mesh(self.state.palette(), self.state.flow(), 64, 24),
-        );
-        upload(painter, &mut self.wash, "palette-flow", wash);
+        match inputs.gpu {
+            Some(field) => {
+                field.render(&self.state.look(), self.state.palette());
+                self.gpu_wash = Some(field.id());
+                self.wash = None;
+            }
+            None => {
+                let [columns, rows] = core::MESH;
+                let wash = ColorImage::from_rgba_unmultiplied(
+                    [columns, rows],
+                    &core::mesh(self.state.palette(), &self.state.look(), columns, rows),
+                );
+                upload(painter, &mut self.wash, "palette-flow", wash);
+                self.gpu_wash = None;
+            }
+        }
         match inputs.artwork {
             Some(artwork) => {
                 if self.field_track.as_deref() != Some(artwork.track) {
@@ -82,7 +89,7 @@ impl Background {
     }
     /// Current sampling transform, shared by every bubble.
     pub fn view(&self) -> core::View {
-        self.state.flow().view()
+        self.state.look().view()
     }
     pub fn paint_surface(
         &self,
@@ -92,7 +99,10 @@ impl Background {
         style: Surface,
         view: core::View,
     ) {
-        if self.field.is_none() && self.wash.is_none() {
+        let wash = self
+            .gpu_wash
+            .or_else(|| self.wash.as_ref().map(|texture| texture.id()));
+        if self.field.is_none() && wash.is_none() {
             return;
         }
         // A mesh scale other than 1 samples the same field at a different
@@ -122,7 +132,7 @@ impl Background {
         // The artwork supplies texture; the palette flow is layered over it so a
         // static cover still moves.
         let mut painter = painter.clone();
-        let wash = if self.field.is_some() { 0.45 } else { 1.0 };
+        let wash_opacity = if self.field.is_some() { 0.45 } else { 1.0 };
         if let Some(field) = &self.field {
             let mut layer = painter.clone();
             layer.multiply_opacity(style.opacity);
@@ -135,15 +145,15 @@ impl Background {
                 .with_texture(field.id(), uv),
             );
         }
-        if let Some(wash_texture) = &self.wash {
-            painter.multiply_opacity(style.opacity * wash);
+        if let Some(wash_texture) = wash {
+            painter.multiply_opacity(style.opacity * wash_opacity);
             painter.add(
                 egui::epaint::RectShape::filled(
                     rect,
                     egui::CornerRadius::same(RADIUS as u8),
                     Color32::WHITE,
                 )
-                .with_texture(wash_texture.id(), uv),
+                .with_texture(wash_texture, uv),
             );
         }
         if style.subordinate {

@@ -41,5 +41,24 @@ extension CoreFFI {
             }
             return written == 3 ? values : []
         }
+
+        /// The packed audio contract the visual consumes, one array for both
+        /// platforms: three band levels, three width shares, flux, centroid,
+        /// novelty, beat period, beat phase, beat confidence and the frame count.
+        public var frame: [Float] {
+            var values = [Float](repeating: 0, count: CoreFFI.audioFloats)
+            let written = values.withUnsafeMutableBufferPointer {
+                amlyric_spectrum_frame(raw, $0.baseAddress)
+            }
+            return written == CoreFFI.audioFloats ? values : []
+        }
+
+        /// Share of each band that sits outside the centre, 0…1.
+        public var width: [Float] { frame.count == CoreFFI.audioFloats ? Array(frame[3..<6]) : [] }
+
+        /// Where the beat clock is, 0…1, and how sure the tempo estimate is.
+        public var beatPhase: Float { frame.count == CoreFFI.audioFloats ? frame[10] : 0 }
+        public var beatPeriod: Float { frame.count == CoreFFI.audioFloats ? frame[9] : 0 }
+        public var confidence: Float { frame.count == CoreFFI.audioFloats ? frame[11] : 0 }
     }
 }

@@ -100,9 +100,18 @@ public enum Checks {
         try equal(visual.count, 3, "three bands")
         try expect(visual[1] > 0.5, "the tone lands in the middle band: \(visual)")
         try expect(visual[0] == 0 && visual[2] == 0, "other bands stay quiet: \(visual)")
+        // A centred tone has no width and a steady tone is not an onset.
+        let width = spectrum.width
+        try equal(width.count, 3, "three width shares")
+        try expect(width.allSatisfy { $0 < 0.01 }, "a centred tone is narrow: \(width)")
+        try expect(spectrum.frame.count == CoreFFI.audioFloats, "packed audio frame")
+        try expect(spectrum.frame[6] < 0.05, "a steady tone has no flux: \(spectrum.frame[6])")
+        try expect(spectrum.confidence < 0.05, "a steady tone has no beat")
         spectrum.clear()
         visual = spectrum.visual
         try expect(visual == [0, 0, 0], "clearing returns silence, not a held value")
+        try expect(spectrum.width == [0, 0, 0] && spectrum.confidence == 0,
+                   "clearing drops width and beat confidence too")
     }
 
     /// The HAL hands over interleaved or planar float32; a tap must read both.
@@ -920,11 +929,14 @@ public enum Checks {
         for _ in 0..<40 {
             now += 0.05
             background.advance(now: now, palette: RGB.neutralPalette.map(\.floats),
-                               level: 0.45, bands: nil, playing: true)
+                               level: 0.45, audio: nil, playing: true)
         }
-        let data = try need(background.mesh(width: 64, height: 24), "mesh bytes")
-        try equal(data.count, 64 * 24 * 4, "mesh dimensions")
-        let image = try need(MeshRenderer.image(data, width: 64, height: 24), "mesh image")
+        let data = try need(background.mesh(width: MeshRenderer.meshColumns,
+                                            height: MeshRenderer.meshRows), "mesh bytes")
+        try equal(data.count, MeshRenderer.meshColumns * MeshRenderer.meshRows * 4,
+                  "mesh dimensions")
+        let image = try need(MeshRenderer.image(data, width: MeshRenderer.meshColumns,
+                                                height: MeshRenderer.meshRows), "mesh image")
         let rep = NSBitmapImageRep(cgImage: image)
         var low: CGFloat = 1, high: CGFloat = 0
         for y in 0..<rep.pixelsHigh {

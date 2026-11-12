@@ -21,10 +21,12 @@ enum RenderCommand {
         for _ in 0..<40 {
             now += 0.05
             background.advance(now: now, palette: decoded.palette.map(\.floats),
-                               level: 0.45, bands: nil, playing: true)
+                               level: 0.45, audio: nil, playing: true)
         }
-        guard let data = background.mesh(width: 64, height: 24),
-              let wash = MeshRenderer.image(data, width: 64, height: 24) else {
+        guard let data = background.mesh(width: MeshRenderer.meshColumns,
+                                         height: MeshRenderer.meshRows),
+              let wash = MeshRenderer.image(data, width: MeshRenderer.meshColumns,
+                                            height: MeshRenderer.meshRows) else {
             fputs("mesh 生成失败\n", stderr)
             return
         }

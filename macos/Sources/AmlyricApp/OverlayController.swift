@@ -366,9 +366,13 @@ final class OverlayController {
         lastLevels = levels
         writeAudioState(playing: playing, level: level)
         background.advance(now: now, palette: palette.map(\.floats),
-                           level: level, bands: levels.bands, playing: playing)
-        let meshData = background.mesh(width: 64, height: 24)
-        let wash = meshData.flatMap { MeshRenderer.image($0, width: 64, height: 24) }
+                           level: level, audio: levels.frame, playing: playing)
+        let meshData = background.mesh(width: MeshRenderer.meshColumns,
+                                       height: MeshRenderer.meshRows)
+        let wash = meshData.flatMap {
+            MeshRenderer.image($0, width: MeshRenderer.meshColumns,
+                               height: MeshRenderer.meshRows)
+        }
         let view = background.view()
 
         // Keep the scene live while dragging: the windows are translated per
@@ -402,6 +406,13 @@ final class OverlayController {
         case .unavailable(let reason): payload["tap"] = reason
         }
         payload["bands"] = lastLevels?.bands.map { $0.map { Double($0) } } as Any? ?? NSNull()
+        payload["width"] = lastLevels?.frame.map {
+            $0.dropFirst(3).prefix(3).map { Double($0) }
+        } as Any? ?? NSNull()
+        payload["flux"] = lastLevels?.frame.map { Double($0[6]) } as Any? ?? NSNull()
+        payload["bpm"] = lastLevels?.frame.map { Double(60.0 / max($0[9], 0.01)) } as Any? ?? NSNull()
+        payload["beatPhase"] = lastLevels?.frame.map { Double($0[10]) } as Any? ?? NSNull()
+        payload["beatConfidence"] = lastLevels?.frame.map { Double($0[11]) } as Any? ?? NSNull()
         payload["peak"] = lastLevels?.peak.map { Double($0) } as Any? ?? NSNull()
         payload["frames"] = lastLevels?.frames ?? 0
         payload["hidden"] = hiddenNow

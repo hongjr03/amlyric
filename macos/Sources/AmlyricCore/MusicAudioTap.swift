@@ -13,11 +13,16 @@ import Foundation
 public final class MusicAudioTap {
     public struct Snapshot: Equatable {
         public var peak: Float?
-        public var bands: [Float]?
+        /// The thirteen packed floats the visual consumes (`CoreFFI.Audio`).
+        /// `nil` until the tap has produced audio.
+        public var frame: [Float]?
         public var status: String
         /// Frames the HAL delivered, so "no audio" can be told from "never called".
         public var frames: Int
         public var callbacks: Int
+
+        /// The three band levels alone, for the diagnostic printouts.
+        public var bands: [Float]? { frame.map { Array($0.prefix(3)) } }
     }
 
     /// Why the flow has no spectrum. Shown in the menu bar, not swallowed.
@@ -108,20 +113,20 @@ public final class MusicAudioTap {
         let delivered = frames
         let calls = callbacks
         lock.unlock()
-        var bands: [Float]?
+        var frame: [Float]?
         if current == .running, let spectrum {
             var index = 0
             while index + 1 < samples.count {
                 spectrum.push(left: samples[index], right: samples[index + 1])
                 index += 2
             }
-            let visual = spectrum.visual
-            if visual.count == 3 { bands = visual }
+            let packed = spectrum.frame
+            if packed.count == CoreFFI.audioFloats { frame = packed }
         }
 
         displayedPeak = max(blockPeak, displayedPeak * 0.7)
         let peak: Float? = current == .running ? displayedPeak : nil
-        return Snapshot(peak: peak, bands: bands, status: describe(current),
+        return Snapshot(peak: peak, frame: frame, status: describe(current),
                         frames: delivered, callbacks: calls)
     }
 

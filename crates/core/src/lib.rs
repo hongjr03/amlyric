@@ -1,6 +1,7 @@
 //! Platform-neutral core: lyric model, TTML, playback clock, bubble geometry,
-//! cover palette, voice tones and the background flow.
+//! cover palette, voice tones, the beat clock and the background flow.
 pub mod background;
+pub mod beat;
 pub mod clock;
 pub mod cover;
 pub mod layout;

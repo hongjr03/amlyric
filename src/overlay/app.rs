@@ -28,6 +28,8 @@ pub struct App {
     artwork: Artwork,
     cover_texture: Option<egui::TextureHandle>,
     background: super::background::Background,
+    /// GPU renderer for the shared palette field, when the platform has one.
+    gpu_field: Option<super::render::Field>,
     plan: Option<Plan>,
     layout_ppp: f32,
     voices: super::voices::Voices,
@@ -78,6 +80,7 @@ impl App {
             voices_cover: 0,
             cover_texture: None,
             background: super::background::Background::default(),
+            gpu_field: None,
             plan: None,
             layout_ppp: 0.0,
             track_key: String::new(),
@@ -366,14 +369,18 @@ impl eframe::App for App {
                 track: &state.track_key,
                 image,
             });
+        if self.gpu_field.is_none() {
+            self.gpu_field = frame.wgpu_render_state().map(super::render::Field::new);
+        }
         self.background.update(
             &painter,
             super::background::Inputs {
                 palette,
                 level: activity,
-                bands: audio.spectrum,
+                audio: audio.spectrum.map(amlyric_core::background::Audio::from),
                 playing: playing && !self.reduced,
                 artwork,
+                gpu: self.gpu_field.as_ref(),
             },
         );
         let view = self.background.view();

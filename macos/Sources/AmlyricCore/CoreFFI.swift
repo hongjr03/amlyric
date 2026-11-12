@@ -225,6 +225,9 @@ public enum CoreFFI {
     }
 
     /// Sampling transform of the shared field.
+    /// Floats in the packed audio contract (`amlyric_core::background::Audio`).
+    public static let audioFloats = 13
+
     public struct FieldView: Equatable, Sendable {
         public let zoom: CGSize
         public let drift: CGSize
@@ -274,16 +277,18 @@ public enum CoreFFI {
 
         deinit { amlyric_background_free(raw) }
 
+        /// `audio` is the thirteen packed floats of `background::Audio`, or nil
+        /// when the platform captures nothing.
         public func advance(now: TimeInterval, palette: [[Float]], level: CGFloat,
-                            bands: [Float]?, playing: Bool) {
+                            audio: [Float]?, playing: Bool) {
             var flat = palette.flatMap { $0 }
             if flat.count < 12 { flat += [Float](repeating: 0, count: 12 - flat.count) }
             flat.withUnsafeMutableBufferPointer { paletteBuffer in
-                if let bands, bands.count >= 3 {
-                    bands.withUnsafeBufferPointer { bandBuffer in
+                if let audio, audio.count >= CoreFFI.audioFloats {
+                    audio.withUnsafeBufferPointer { audioBuffer in
                         amlyric_background_advance(
                             raw, now, paletteBuffer.baseAddress, Float(level),
-                            bandBuffer.baseAddress, playing ? 1 : 0
+                            audioBuffer.baseAddress, playing ? 1 : 0
                         )
                     }
                 } else {

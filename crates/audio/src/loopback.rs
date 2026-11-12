@@ -1,5 +1,5 @@
 //! Windows process-loopback activation. Never opens a whole-device capture stream.
-use amlyric_core::spectrum::{Analyzer, Bands, SAMPLE_RATE};
+use amlyric_core::spectrum::{Analysis, Analyzer, SAMPLE_RATE};
 use std::{
     mem::{ManuallyDrop, size_of},
     sync::mpsc,
@@ -149,7 +149,7 @@ pub(super) struct Capture {
     last_packet: Option<Instant>,
 }
 impl Capture {
-    pub fn drain(&mut self) -> windows::core::Result<Option<Bands>> {
+    pub fn drain(&mut self) -> windows::core::Result<Option<Analysis>> {
         unsafe {
             // Bound catch-up work so shutdown/process discovery stay responsive.
             for _ in 0..32 {
@@ -187,7 +187,7 @@ impl Capture {
             .last_packet
             .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
         {
-            Ok(Some(self.analyzer.bands()))
+            Ok(Some(self.analyzer.analysis()))
         } else {
             self.analyzer.clear();
             Ok(None)

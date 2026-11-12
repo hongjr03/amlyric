@@ -197,6 +197,11 @@ public enum CoverImage {
 public enum MeshRenderer {
     public static let fieldWidth: CGFloat = 1200
     public static let fieldHeight: CGFloat = 1000
+    /// Shared field resolution (`amlyric_core::background::MESH`). A 200x64
+    /// bubble covers about 21x7 of these texels, which is the minimum where the
+    /// motion still reads inside one bubble; 64x24 left 11x1.5 and flattened it.
+    public static let meshColumns = 128
+    public static let meshRows = 107
     /// Share of the palette wash over the cover texture (Windows: `0.45`).
     static let washOverArtwork: CGFloat = 0.45
 

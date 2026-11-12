@@ -441,15 +441,16 @@ pub unsafe extern "C" fn amlyric_background_free(background: *mut AmlyricBackgro
     }
 }
 
-/// `palette` points at 12 floats (four RGB swatches); `bands` is three
-/// already-mapped levels or null when the platform captures no audio.
+/// `palette` points at 12 floats (four RGB swatches). `audio` points at the 13
+/// packed floats of `background::Audio` (bands, width, flux, centroid, novelty,
+/// tempo, phase, confidence, frame) or is null when nothing is captured.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn amlyric_background_advance(
     background: *mut AmlyricBackground,
     now: f64,
     palette: *const f32,
     level: f32,
-    bands: *const f32,
+    audio: *const f32,
     playing: i32,
 ) {
     let Some(background) = (unsafe { background.as_mut() }) else {
@@ -461,15 +462,18 @@ pub unsafe extern "C" fn amlyric_background_advance(
         let values = unsafe { std::slice::from_raw_parts(palette, 12) };
         std::array::from_fn(|i| [values[i * 3], values[i * 3 + 1], values[i * 3 + 2]])
     };
-    let bands = (!bands.is_null()).then(|| {
-        let values = unsafe { std::slice::from_raw_parts(bands, 3) };
-        [values[0], values[1], values[2]]
-    });
+    let audio = if audio.is_null() {
+        None
+    } else {
+        let values =
+            unsafe { std::slice::from_raw_parts(audio, amlyric_core::background::AUDIO_FLOATS) };
+        amlyric_core::background::Audio::from_floats(values)
+    };
     background.state.advance(
         at(background.origin, now),
         palette,
         level,
-        bands,
+        audio,
         playing != 0,
     );
 }
@@ -492,7 +496,7 @@ pub unsafe extern "C" fn amlyric_background_mesh(
     }
     let bytes = amlyric_core::background::mesh(
         background.state.palette(),
-        background.state.flow(),
+        &background.state.look(),
         columns as usize,
         rows as usize,
     );
@@ -516,7 +520,7 @@ pub unsafe extern "C" fn amlyric_background_view(
     if out.is_null() {
         return 0;
     }
-    let view = background.state.flow().view();
+    let view = background.state.look().view();
     let values = [view.zoom[0], view.zoom[1], view.drift[0], view.drift[1]];
     unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
     values.len()
@@ -614,7 +618,7 @@ pub unsafe extern "C" fn amlyric_spectrum_rms(
     if out.is_null() {
         return 0;
     }
-    let rms = spectrum.analyzer.bands().rms;
+    let rms = spectrum.analyzer.analysis().rms;
     unsafe { std::ptr::copy_nonoverlapping(rms.as_ptr(), out, rms.len()) };
     rms.len()
 }
@@ -630,10 +634,29 @@ pub unsafe extern "C" fn amlyric_spectrum_visual(
     };
     if out.is_null() {
         return 0;
-    }
-    let visual = spectrum.analyzer.bands().visual();
+    };
+    let visual = spectrum.analyzer.analysis().visual();
     unsafe { std::ptr::copy_nonoverlapping(visual.as_ptr(), out, visual.len()) };
     visual.len()
+}
+
+/// The packed audio contract the visual consumes: 13 floats (bands, width,
+/// flux, centroid, novelty, tempo, phase, confidence, frame). One call keeps the
+/// two platforms on the same numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_spectrum_frame(
+    spectrum: *const AmlyricSpectrum,
+    out: *mut f32,
+) -> usize {
+    let Some(spectrum) = (unsafe { spectrum.as_ref() }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    };
+    let frame = amlyric_core::background::Audio::from(spectrum.analyzer.analysis()).to_floats();
+    unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr(), out, frame.len()) };
+    frame.len()
 }
 
 // MARK: - Clock

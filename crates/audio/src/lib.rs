@@ -1,7 +1,7 @@
 //! Public session metering and process-scoped loopback analysis. Audio stays in RAM.
 // The analysis itself is platform-neutral and lives in the shared core; this
 // crate only adds the Windows process-loopback capture around it.
-pub use amlyric_core::spectrum::Bands;
+pub use amlyric_core::spectrum::Analysis;
 mod loopback;
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -30,7 +30,7 @@ use windows::{
 #[derive(Clone, Copy, Default)]
 pub struct Levels {
     pub peak: Option<f32>,
-    pub spectrum: Option<Bands>,
+    pub spectrum: Option<Analysis>,
 }
 struct ProcessCapture {
     pid: u32,
@@ -47,7 +47,7 @@ impl ProcessCapture {
             retry_at: Instant::now(),
         }
     }
-    fn poll(&mut self) -> Option<Bands> {
+    fn poll(&mut self) -> Option<Analysis> {
         if let Some(capture) = &mut self.capture {
             match capture.drain() {
                 Ok(bands) => return bands,
@@ -122,7 +122,7 @@ impl Meter {
                     let mut spectrum = None;
                     for capture in &mut captures {
                         if let Some(bands) = capture.poll() {
-                            spectrum.get_or_insert(Bands::default()).combine(bands);
+                            spectrum.get_or_insert(Analysis::default()).combine(bands);
                         }
                     }
                     *output.lock().unwrap() = Levels {
@@ -243,6 +243,11 @@ mod tests {
             let mut valid = 0;
             let mut nonzero = [0; 3];
             let mut max = [0.0_f32; 3];
+            let mut max_width = [0.0_f32; 3];
+            let mut max_flux = 0.0_f32;
+            let mut beats = 0;
+            let mut last_phase = 0.0_f32;
+            let mut beat = amlyric_core::beat::Beat::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
             while std::time::Instant::now() < deadline {
                 for capture in &mut captures {
@@ -253,14 +258,26 @@ mod tests {
                                 nonzero[i] += 1;
                             }
                             max[i] = max[i].max(bands.rms[i]);
+                            max_width[i] = max_width[i].max(bands.width()[i]);
                         }
+                        max_flux = max_flux.max(bands.flux);
+                        if bands.beat.phase < last_phase {
+                            beats += 1;
+                        }
+                        last_phase = bands.beat.phase;
+                        beat = bands.beat;
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(15));
             }
             println!(
                 "{}",
-                serde_json::json!({"capture_roots":captures.len(),"valid_samples":valid,"nonzero_samples_by_band":nonzero,"max_rms":max,"audio_saved":false})
+                serde_json::json!({"capture_roots":captures.len(),"valid_samples":valid,
+                    "nonzero_samples_by_band":nonzero,"max_rms":max,
+                    "max_width":max_width,"max_flux":max_flux,
+                    "beat_period":beat.period,"beat_confidence":beat.confidence,
+                    "beat_wraps":beats,
+                    "audio_saved":false})
             );
             assert!(valid > 0, "loopback activated but returned no packets");
         });

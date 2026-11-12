@@ -74,7 +74,7 @@ enum CoreFFICheck {
             throw Failure(message: "background")
         }
         background.advance(now: 1000, palette: cover.palette, level: 0.5,
-                           bands: nil, playing: true)
+                           audio: nil, playing: true)
         guard let mesh = background.mesh(width: 8, height: 4) else {
             throw Failure(message: "mesh")
         }
