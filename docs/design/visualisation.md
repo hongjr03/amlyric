@@ -17,16 +17,16 @@ crates/audio  ──PCM──▶  crates/core::spectrum::Analyzer ──Analysis
 
 | `Look` 字段 | 被什么驱动 | 看到的效果 | 出处 |
 |---|---|---|---|
-| `zoom[2]` | hit、低频、电平 | 打击时轻微放大，其余时候呼吸 | 包络跟随 |
-| `drift[2]` | 轨道相位（每 24 s 一圈）、宽度、电平 | 缓慢平移，一个乐句量级的位移 | 时间积分 |
-| `spin` | 轨道相位的 0.35 倍 | 色团构图极慢地转 | 时间积分 |
-| `warp` | 高频、hit | 局部形变 | 域扭曲（domain warp） |
+| `zoom[2]` | hit（主）、电平/低频（很小） | 打击时轻微放大，其余几乎不动 | 包络跟随 |
+| `drift[2]` | 轨道相位（每 180 s 一圈）、宽度、电平 | 极慢的平移 | 时间积分 |
+| `spin` | 轨道相位的 0.18 倍 | 色团构图 0.36°/s 地转 | 时间积分 |
+| `warp` | 高频（小） | 局部形变 | 域扭曲（domain warp） |
 | `scale` | 谱质心、高频 → 26–42 特征/场 | 4–8 texel 的柔和纹理（≈40–75 屏幕像素） | 值噪声（value noise） |
-| `detail` | 高频、hit | 颗粒的量，最大约 ±20% | 同上 |
-| `hit` | 谱通量 / 最近 3 s 最强通量，攻击 120/s、释放 9/s | 鼓点的一下（起得快、落得慢） | 包络跟随 + AGC |
+| `detail` | 高频（小） | 颗粒的量，最大约 ±10% | 同上 |
+| `hit` | 谱通量 ÷ 最近 6 s 最强通量，门槛 55%、平方曲线、150 ms 不应期、释放 13/s | 鼓点的一下（瞬间起、约 0.18 s 落回） | 包络跟随 + AGC + 不应期 |
 | `hue` | chroma novelty 的时间积分 | 转调 / 新声部进入时缓慢换配色 | chroma 余弦距离 |
 | `bright` | 谱质心 | 冷暖倾斜 | 对数频率质心 |
-| `glow` | hit（系数 0.16） | 打击时整体提亮（不位移也能看见） | 包络跟随 |
+| `glow` | hit（系数 0.14） | 打击时整体提亮（不位移也能看见） | 包络跟随 |
 
 ## 算法出处
 
@@ -34,20 +34,23 @@ crates/audio  ──PCM──▶  crates/core::spectrum::Analyzer ──Analysis
 |---|---|---|
 | 分频能量 | mid/side 变换 + Hann 窗 FFT，`mid²+side²` 等于原声道功率 | Parseval；立体声宽度 = side/rms |
 | onset 包络 | 半波整流谱通量，按总幅度归一化 | Böck & Widmer, *Maximum filter vibrato suppression for onset detection* (2013) |
-| 打击归一化 | 通量 ÷ 最近 3 s 的最强通量（peak 以 3 s 时间常数衰减） | 可视化的 AGC 惯例；避免安静段落看不见、响亮段落钉满 |
+| 打击归一化 | 通量 ÷ 最近 6 s 的最强通量（peak 以 6 s 时间常数衰减），并设 55% 门槛 + 平方曲线 | 可视化的 AGC 惯例；门槛把"每个音符/每个扫弦"挡掉，只留真正的重音 |
+| 不应期 | 一次打击后 150 ms 内不再触发，且上一次未落到 0.5 以下不触发 | 打击乐/鼓组填充的惯例，避免 16 Hz 的连击变成频闪 |
 | 音色 | 对数频率谱质心 | 通用 MIR 特征 |
 | 和声变化 | 平滑谱折叠的 12 维 chroma，与 0.5 s 前作余弦距离 | Müller, *Fundamentals of Music Processing* |
 
 ## 只有这几个旋钮
 
 ```
-HIT_ATTACK / HIT_RELEASE   120 / 9 每秒    —— 决定"一下有多快、多长"
-HIT_FLOOR                  0.03            —— 低于它的通量不算事件（静音不打）
-ATTACK / RELEASE           12 / 2.5 每秒   —— 慢层（能量、宽度）的跟随速度
-ORBIT_SECONDS              24 s            —— 缓慢平移一圈的时间
+HIT_RELEASE   13/s         —— 一下有多长（10% 用 177 ms）
+HIT_GATE      0.55         —— 只让够强的 onset（相对最近 6 s 最强）触发
+HIT_REST      0.15 s       —— 两次打击之间的最小间隔（最多约 6.7 次/秒）
+HIT_FLOOR     0.03         —— 低于它的通量不算事件（静音不打）
+ATTACK/RELEASE 12 / 2.5    —— 慢层（能量、宽度）的跟随速度
+ORBIT_SECONDS 180 s        —— 构图绕一圈的时间
 scale 公式  26 + 10·质心 + 6·高频          —— 纹理多细（越大越密，见下）
-detail 公式  0.07 + 0.05·高频 + 0.08·hit   —— 纹理对比度
-glow        0.16 · hit                     —— "提亮"有多明显
+detail 公式  0.06 + 0.03·高频              —— 纹理对比度
+glow        0.14 · hit                     —— "提亮"有多明显
 ```
 
 ### 纹理为什么不能更细
@@ -70,15 +73,26 @@ CPU 网格只有 **128 texel 宽**，而一个 200 px 的气泡只采样其中�
 | 时刻 | hit | glow |
 |---|---|---|
 | 0 ms | 0.00 | 0.000 |
-| +17 ms | 0.85 | 0.137 |
-| +33 ms | 0.98 | 0.157（峰值） |
-| +100 ms | 0.59 | 0.095 |
-| +200 ms | 0.25 | 0.040 |
-| +317 ms | — | < 10% 峰值 |
+| +17 ms | 1.00 | 0.140（峰值） |
+| +50 ms | 0.66 | 0.092 |
+| +100 ms | 0.35 | 0.049 |
+| +180 ms | 0.13 | 0.018 |
 
-即**样本到提亮过半 17 ms**，整下打击约 0.3 s 落回。气泡切片在打击帧比静止帧平均亮度高约 22%（`the_punch_lifts_the_bubble_even_though_the_grain_is_soft`），颗粒仍是软的（相邻 texel 平均差 ~1.5/255，硬跳变 < 25%）。
+即**样本到提亮峰值 17 ms**，整下打击约 0.18 s 落回一成。气泡切片在打击帧比静止帧平均亮度高约 22%（`the_punch_lifts_the_bubble_even_though_the_grain_is_soft`），颗粒仍是软的（相邻 texel 平均差 ~1.5/255，硬跳变 < 25%）。
 
-回归测试锁住这些性质：`a_hit_rises_in_about_forty_ms_and_falls_in_about_a_quarter_second`（起落时间）、`a_click_reaches_the_glow_in_under_sixty_ms`（全链路延迟）、`the_hit_is_relative_to_the_loudest_recent_onset`（AGC）、`silence_never_punches`、`the_hit_is_the_only_fast_layer_and_it_is_bounded`（zoom < 1.6、drift < 0.10）。
+**打击频率与静止度**（合成输入，60 fps）：
+
+| 输入 onset 密度 | 实际打击次数 |
+|---|---|
+| 1 Hz | 1.0/s |
+| 2 Hz | 2.0/s |
+| 4 Hz | 3.9/s |
+| 8 Hz | 3.9/s |
+| 16 Hz | 5.2/s（触顶约 6.7/s） |
+
+没有 onset 的稳定乐段，整张场每秒平均变化 **1.8/255**；一次打击在 33 ms 内平均变化 **4.0/255**。也就是说打击比"静止"的漂移快 20 倍——看得见，但平时是静的。
+
+回归测试锁住这些性质：`a_hit_rises_in_about_forty_ms_and_falls_in_about_a_quarter_second`（起落时间）、`a_click_reaches_the_glow_in_under_sixty_ms`（全链路延迟）、`only_the_strong_onsets_punch`（层级：70% 的 onset 只有约 1/4，50% 不触发）、`a_dense_onset_stream_cannot_machine_gun`（不应期上限）、`silence_never_punches`、`the_hit_is_the_only_fast_layer_and_it_is_bounded`（zoom < 1.6、drift < 0.10）。
 
 ## 渲染：两条路径，一份参数
 

@@ -94,26 +94,50 @@ fn a_hit_rises_in_about_forty_ms_and_falls_in_about_a_quarter_second() {
 }
 
 #[test]
-fn the_hit_is_relative_to_the_loudest_recent_onset() {
-    // A louder mix must not pin the punch at full scale, and a quiet passage
-    // must still punch: the reference follows the loudest onset of recent
-    // seconds.
-    let mut background = Background::default();
-    let loud = run(&mut background, 40, |step| Audio {
-        flux: if (20..22).contains(&step) { 0.6 } else { 0.0 },
-        ..audio()
-    });
-    let loud_peak = loud.iter().map(|l| l.hit).fold(0.0f32, f32::max);
-    let quiet = run(&mut background, 40, |step| Audio {
-        flux: if (20..22).contains(&step) { 0.12 } else { 0.0 },
-        ..audio()
-    });
-    let quiet_peak = quiet.iter().map(|l| l.hit).fold(0.0f32, f32::max);
-    assert!(loud_peak > 0.9, "{loud_peak}");
+fn only_the_strong_onsets_punch() {
+    // Hierarchy: against the loudest onset of recent seconds, a full hit is the
+    // whole punch, a 70% one is a nudge, and a half-strength one (every sung
+    // note, every strum) is nothing. Without this the field pumped on every note
+    // and read as constant motion.
+    let second_punch = |level: f32| {
+        let mut background = Background::default();
+        let looks = run(&mut background, 60, |step| Audio {
+            flux: if step == 5 {
+                0.6
+            } else if (30..32).contains(&step) {
+                level
+            } else {
+                0.0
+            },
+            ..audio()
+        });
+        looks[21..].iter().map(|l| l.hit).fold(0.0f32, f32::max)
+    };
+    let (full, medium, weak) = (second_punch(0.6), second_punch(0.42), second_punch(0.3));
+    assert!(full > 0.9, "a full hit must punch: {full}");
     assert!(
-        (0.1..0.4).contains(&quiet_peak),
-        "a fifth of the level punched {quiet_peak}"
+        medium > 0.0 && medium < full * 0.6,
+        "a 70% hit punched {medium} of {full}"
     );
+    assert!(weak < 0.05, "a half hit punched {weak}");
+}
+
+#[test]
+fn a_dense_onset_stream_cannot_machine_gun() {
+    // Onsets every 60 ms: without a refractory period the field would pump at
+    // ~16 Hz, which is the "always moving" feel. One punch per ~150 ms at most.
+    let mut background = Background::default();
+    let looks = run(&mut background, 120, |_| Audio {
+        flux: 0.5,
+        ..audio()
+    });
+    let punches = looks
+        .windows(2)
+        .filter(|pair| pair[1].hit > pair[0].hit + 0.2)
+        .count();
+    // 120 frames at 16 ms is 1.92 s; at most ~13 punches fit.
+    assert!(punches <= 13, "{punches} punches in 1.92 s");
+    assert!(punches >= 4, "the stream stopped punching: {punches}");
 }
 
 #[test]

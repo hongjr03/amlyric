@@ -150,20 +150,29 @@ pub const MESH: [usize; 2] = [128, 107];
 /// Follower rates: a meter-style attack and a slower release, in 1/s.
 const ATTACK: f32 = 12.0;
 const RELEASE: f32 = 2.5;
-/// The hit: almost instant up, short down. `120/s` is 85% inside one 16.7 ms
-/// frame, `9/s` falls back to a tenth in ~260 ms — a drum, not a strobe and not
-/// a swell. A slower attack would make the punch depend on how long the onset
-/// envelope stays high.
-const HIT_ATTACK: f32 = 120.0;
-const HIT_RELEASE: f32 = 9.0;
+/// The hit is set, not filtered: once an onset clears the gate the envelope
+/// jumps to it, then falls at `13/s` (a tenth in ~180 ms). A filtered attack
+/// would make the punch depend on how long the onset envelope stays high.
+const HIT_RELEASE: f32 = 13.0;
+/// An onset has to reach this share of the loudest recent onset before it
+/// punches at all, and the surviving range is squared. Without it every sung
+/// note and every strum punched, which is what made the field look busy.
+const HIT_GATE: f32 = 0.55;
+/// No second punch until this long after the previous one, and never while the
+/// last one is still above `HIT_HELD`: a drum fill then reads as a rhythm
+/// instead of a machine gun.
+const HIT_REST: f32 = 0.15;
+const HIT_HELD: f32 = 0.5;
 /// Flux below this is not an event, so a noise floor cannot punch in silence.
 const HIT_FLOOR: f32 = 0.03;
-/// The hit is normalised against the loudest one in the last few seconds, so a
-/// quiet passage still punches and a loud one does not pin at full scale.
-const HIT_MEMORY: f32 = 3.0;
-/// One orbit of the colour composition, in seconds: slow enough to read as drift
-/// rather than rotation.
-const ORBIT_SECONDS: f32 = 24.0;
+/// The hit is normalised against the loudest onset of the last few seconds. Long
+/// enough that one section's reference does not reset every bar, short enough
+/// that a quiet passage still punches.
+const HIT_MEMORY: f32 = 6.0;
+/// One orbit of the colour composition, in seconds. It was 24 s, which read as
+/// permanent motion; three minutes is slow enough to be a still picture that very
+/// occasionally is not.
+const ORBIT_SECONDS: f32 = 180.0;
 
 /// Apply a follower step toward `target`, fast on the way up and slow on the way
 /// down — the envelope follower every audio meter uses.
@@ -185,6 +194,8 @@ pub struct Background {
     hit: f32,
     /// Loudest recent flux, the reference the hit is normalised against.
     peak: f32,
+    /// Seconds left before another onset may punch.
+    rest: f32,
     orbit: f32,
     /// Palette rotation, committed on bar lines only.
     hue: f32,
@@ -202,6 +213,7 @@ impl Default for Background {
             novelty: 0.0,
             hit: 0.0,
             peak: 0.0,
+            rest: 0.0,
             orbit: 0.0,
             hue: 0.0,
             frame_at: Instant::now(),
@@ -268,50 +280,60 @@ impl Background {
         // wait for, because there is no grid.
         self.hue = (self.hue + dt * (self.novelty * 0.35 + 0.002)) % 1.0;
 
-        // The hit, normalised against the loudest recent onset.
+        // The hit, measured against the loudest onset of recent seconds and
+        // gated so only the strong ones punch. The reference is read *before*
+        // this onset joins it: otherwise every onset would normalise itself to
+        // full strength on its second analysis frame.
         let flux = audio.flux.clamp(0.0, 1.0);
+        let reference = self.peak.max(HIT_FLOOR);
+        self.rest = (self.rest - dt).max(0.0);
+        let ratio = flux / reference;
+        let gated = ((ratio - HIT_GATE) / (1.0 - HIT_GATE)).clamp(0.0, 1.0);
+        let ready = flux > HIT_FLOOR && self.rest == 0.0 && self.hit < HIT_HELD;
+        if ready && gated > 0.0 {
+            // Squaring keeps the hierarchy: a hit at the gate is barely visible,
+            // one at full strength is the whole punch.
+            self.hit = (gated * gated).max(self.hit);
+            if self.hit > 0.4 {
+                self.rest = HIT_REST;
+            }
+        } else {
+            follow(&mut self.hit, 0.0, dt, HIT_RELEASE);
+        }
         self.peak = (self.peak * (-dt / HIT_MEMORY).exp())
             .max(flux)
             .max(HIT_FLOOR);
-        let target = if flux > HIT_FLOOR {
-            (flux / self.peak).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let rate = if target > self.hit {
-            HIT_ATTACK
-        } else {
-            HIT_RELEASE
-        };
-        follow(&mut self.hit, target, dt, rate);
     }
 
     fn compose(&self) -> Look {
         let bands = self.bands;
         let centroid = self.centroid;
         let hit = self.hit;
-        let zoom = 1.08 + self.level * 0.12 + bands[0] * 0.08 + hit * 0.12;
+        // Loudness and band energy only nudge the scale; the punch is the hit's
+        // job. Coupling all of them to the same music is what read as constant
+        // motion.
+        let zoom = 1.08 + self.level * 0.04 + bands[0] * 0.04 + hit * 0.07;
         Look {
             zoom: [
-                zoom + bands[2] * 0.03 + hit * 0.02,
-                zoom - bands[1] * 0.03 - self.width[2] * 0.02,
+                zoom + bands[2] * 0.015 + hit * 0.02,
+                zoom - bands[1] * 0.015 - self.width[2] * 0.010,
             ],
             drift: [
                 self.orbit.cos() * (0.035 + self.width[1] * 0.020),
                 (self.orbit * 0.8 + 1.1).sin() * (0.030 + self.level * 0.015),
             ],
-            spin: self.orbit * 0.35,
-            warp: 0.015 + bands[2] * 0.020 + hit * 0.030,
+            spin: self.orbit * 0.18,
+            warp: 0.012 + bands[2] * 0.010,
             // The field is only 128 texels wide: a 200 px bubble sees ~21 of
             // them, so a feature has to be 4–8 texels (≈40–75 screen px) to read
             // as texture. Anything finer degenerates into per-texel speckle,
             // which is what made the background look dense.
             scale: 26.0 + centroid * 10.0 + bands[2] * 6.0,
-            detail: 0.07 + bands[2] * 0.05 + hit * 0.08,
+            detail: 0.06 + bands[2] * 0.03,
             hit,
             hue: self.hue,
             bright: centroid,
-            glow: 0.16 * hit,
+            glow: 0.14 * hit,
             bands,
             width: self.width,
         }
@@ -335,10 +357,11 @@ impl Background {
 pub fn placement(look: &Look) -> [[f32; 4]; 4] {
     std::array::from_fn(|i| {
         let angle = [3.9, 5.5, 2.4, 0.8][i] + look.spin * (1.0 + i as f32 * 0.05);
-        let radius = 0.30 + look.bands[0] * 0.10 + look.width[1] * 0.16;
-        let spread = (5.0 + look.bands[0] * 1.6 + look.width[1] * 1.1 + look.hit * 0.8
-            - look.bands[2] * 0.5)
-            .max(2.0)
+        // A still composition: the music moves brightness and scale, not the
+        // arrangement. Only the stereo width separates the voices, and the hit
+        // tightens the blobs slightly.
+        let radius = 0.30 + look.bands[0] * 0.03 + look.width[1] * 0.05;
+        let spread = (5.0 + look.bands[0] * 0.5 + look.width[1] * 0.35 + look.hit * 0.6).max(2.0)
             * SPREAD_SCALE;
         [
             0.5 + radius * angle.cos(),
@@ -380,7 +403,7 @@ pub fn mesh(palette: [[f32; 3]; 4], look: &Look, columns: usize, rows: usize) ->
         .collect();
     // Grain scrolls with the orbit: slow, so it reads as texture rather than as
     // motion of its own.
-    let scroll = look.spin * 0.6;
+    let scroll = look.spin * 0.25;
     let tilt = (look.bright - 0.5) * 0.12;
     let tint = [1.0 + tilt, 1.0, 1.0 - tilt];
 
