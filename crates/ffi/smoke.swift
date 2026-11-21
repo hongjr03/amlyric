@@ -58,10 +58,6 @@ let cover: OpaquePointer? = rgba.withUnsafeBufferPointer {
 }
 precondition(cover != nil, "cover")
 
-var palette = [Float](repeating: 0, count: 12)
-palette.withUnsafeMutableBufferPointer { amlyric_cover_palette(cover, $0.baseAddress) }
-precondition(palette.allSatisfy { $0 > 0 }, "palette")
-
 let tones = amlyric_tones_new(cover, lyrics)
 let plan = amlyric_plan_new(lyrics, 400, 0, tones)
 precondition(plan != nil, "plan")
@@ -104,14 +100,22 @@ surfaces = update(plan: plan, ms: 2500, now: 1001).1
 precondition(surfaces.count == 2, "lead + backing")
 
 let background = amlyric_background_new()
-palette.withUnsafeBufferPointer {
-    amlyric_background_advance(background, 1000, $0.baseAddress, 0.5, nil, 1)
+var rgba128 = [UInt8](repeating: 255, count: 128 * 128 * 4)
+rgba128.withUnsafeBufferPointer {
+    amlyric_background_set_cover(background, $0.baseAddress, 128, 128)
 }
-let needed = amlyric_background_mesh(background, 8, 4, nil, 0)
-precondition(needed == 8 * 4 * 4, "mesh size")
-var mesh = [UInt8](repeating: 0, count: needed)
-precondition(amlyric_background_mesh(background, 8, 4, &mesh, mesh.count) == needed, "mesh write")
-precondition(stride(from: 3, to: mesh.count, by: 4).allSatisfy { mesh[$0] == 255 }, "opaque")
+let audio: [Float] = [0.4, 0.2, 0.1, 0.3, 0.8]
+let animating = audio.withUnsafeBufferPointer {
+    amlyric_background_advance(background, 1000, 0.5, $0.baseAddress, 1)
+}
+precondition(animating == 1, "animating")
+var params = AmlyricAuroraParams()
+precondition(amlyric_background_params(background, &params) == 1, "params")
+let needed = amlyric_background_render(background, 8, 4, nil, 0)
+precondition(needed == 8 * 4 * 4, "field size")
+var field = [UInt8](repeating: 0, count: needed)
+precondition(amlyric_background_render(background, 8, 4, &field, field.count) == needed, "field write")
+precondition(stride(from: 3, to: field.count, by: 4).allSatisfy { field[$0] == 255 }, "opaque")
 
 let clock = amlyric_clock_new()
 let key = Array("track".utf8)

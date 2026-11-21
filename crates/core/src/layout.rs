@@ -1,12 +1,12 @@
 //! Cover-anchored lyric bubbles: stable geometry and continuous entrance/exit.
 //!
-//! This module is platform-neutral. Shaping and rasterisation belong to the
-//! adapter, which implements [`TextEngine`]; nothing here knows about a window,
-//! a painter or a GPU.
-use crate::{Line, Lyrics};
-use emath::{Pos2, Rect, Vec2};
+//! Platform-neutral state machine outputting a [`Scene`] via [`TextEngine`].
+use crate::{
+    Line, Lyrics,
+    geom::{Point, Rect, Vec2},
+};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -25,28 +25,30 @@ pub struct Direction {
     pub right: bool,
     pub bottom: bool,
 }
+
 impl Direction {
-    pub fn at(point: Pos2, area: Rect) -> Self {
+    pub fn at(point: Point, area: Rect) -> Self {
         Self {
             right: point.x > area.center().x,
             bottom: point.y > area.center().y,
         }
     }
 }
+
 #[derive(Clone, Copy)]
 pub struct Placement {
     /// Reference 64px cover's top-left. Its bottom and outer edge remain fixed.
-    pub anchor: Pos2,
+    pub anchor: Point,
     pub direction: Direction,
 }
+
 impl Placement {
     pub fn cover(self) -> Rect {
         Rect::from_min_size(self.anchor, Vec2::splat(COVER))
     }
 }
 
-/// One shaped text block as the layout sees it: what to draw and how wide it
-/// may wrap. `hant` and `bold` select the platform's text style, not a glyph.
+/// One shaped text block as the layout sees it: what to draw and how wide it may wrap.
 #[derive(Clone, Debug)]
 pub struct TextContent {
     pub text: Arc<str>,
@@ -57,13 +59,10 @@ pub struct TextContent {
     pub right: bool,
 }
 
-/// What the layout needs from shaping: the wrapped advance width and the line
-/// count. The box height is the shared 1.4em line-box contract, not an ink
-/// measurement, so one lyric gets one box on every platform and font.
+/// Measured wrapped advance width and line count. Box height uses the shared `1.4em` contract.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextMetrics {
     pub width: f32,
-    /// Wrapped line count, so callers can assert reflow without a glyph handle.
     pub lines: usize,
 }
 
@@ -77,19 +76,20 @@ pub trait Tones {
 }
 
 struct Voice {
-    source: usize,
     line: Arc<Line>,
     background: bool,
     parent: Option<usize>,
     tint: [f32; 3],
     mesh: f32,
 }
+
 #[derive(Clone, Debug)]
 pub struct Text {
     pub content: Arc<TextContent>,
     pub size: Vec2,
     pub lines: usize,
 }
+
 impl Text {
     fn new<E: TextEngine + ?Sized>(engine: &E, content: TextContent, minimum: f32) -> Self {
         let metrics = engine.measure(&content);
@@ -107,12 +107,14 @@ impl Text {
         }
     }
 }
+
 #[derive(Clone, Debug)]
 pub struct Prepared {
     pub original: Text,
     pub translation: Option<Text>,
     pub size: Vec2,
 }
+
 impl Prepared {
     fn new<E: TextEngine + ?Sized>(
         engine: &E,
@@ -170,23 +172,25 @@ impl Prepared {
         }
     }
 }
+
 #[derive(Debug)]
 pub struct Entry {
     pub prepared: Prepared,
-    pub position: Pos2,
-    pub target: Pos2,
+    pub position: Option<Point>,
+    pub target: Point,
     pub appeared: Instant,
     pub retired: Option<Instant>,
     pub opacity: f32,
 }
+
 #[derive(Clone, Debug)]
 pub struct Surface {
     pub rect: Rect,
     pub opacity: f32,
     pub role: Role,
-    /// Cover-derived voice tone, applied as a translucent wash over the mesh.
+    /// Cover-derived voice tone applied as a subtle tint over the fluid artwork.
     pub tint: [f32; 3],
-    /// Mesh sampling scale: texture, not a symbol, for near-monochrome covers.
+    /// Mesh sampling scale for near-monochrome covers.
     pub mesh: f32,
     /// Lyric text to draw; `None` for app-owned surfaces such as status text.
     pub content: Option<Arc<TextContent>>,
@@ -195,19 +199,22 @@ pub struct Surface {
     /// Voice index for timing queries; `None` for app-owned surfaces.
     pub voice: Option<usize>,
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Lead,
     Backing,
     Translation,
 }
+
 #[derive(Clone, Debug)]
 pub struct Scene {
     pub cover: Rect,
     pub surfaces: Vec<Surface>,
 }
+
 impl Scene {
-    pub fn hit(&self, point: Pos2) -> bool {
+    pub fn hit(&self, point: Point) -> bool {
         rounded_contains(self.cover, point)
             || self
                 .surfaces
@@ -215,12 +222,13 @@ impl Scene {
                 .any(|s| s.opacity > 0.01 && rounded_contains(s.rect, point))
     }
 }
-fn rounded_contains(rect: Rect, point: Pos2) -> bool {
+
+fn rounded_contains(rect: Rect, point: Point) -> bool {
     if !rect.contains(point) {
         return false;
     }
     let r = RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let center = Pos2::new(
+    let center = Point::new(
         point.x.clamp(rect.left() + r, rect.right() - r),
         point.y.clamp(rect.top() + r, rect.bottom() - r),
     );
@@ -235,47 +243,42 @@ pub struct Plan {
     right: bool,
     last_ms: Option<i64>,
     frame_at: Instant,
-    last_anchor: Option<Pos2>,
+    last_anchor: Option<Point>,
 }
+
 fn ease(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
+
 impl Plan {
     pub fn same_lyrics(&self, lyrics: &Arc<Lyrics>) -> bool {
         Arc::ptr_eq(&self.lyrics, lyrics)
     }
+
     pub fn width(&self) -> f32 {
         self.width
     }
+
     pub fn right(&self) -> bool {
         self.right
     }
-    pub fn entry(&self, voice: usize) -> Option<&Entry> {
-        self.entries.get(&voice)
-    }
+
     pub fn voice(&self, index: usize) -> Option<&Line> {
         self.voices.get(index).map(|v| v.line.as_ref())
     }
-    pub fn is_background(&self, index: usize) -> bool {
-        self.voices.get(index).is_some_and(|v| v.background)
+
+    pub fn is_animating(&self, now: Instant, reduced: bool) -> bool {
+        self.entries.values().any(|entry| {
+            entry.retired.is_some()
+                || (!reduced
+                    && now.saturating_duration_since(entry.appeared) < Duration::from_millis(240))
+                || entry
+                    .position
+                    .is_some_and(|pos| pos.distance_sq(entry.target) > 0.04)
+        })
     }
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-    pub fn iter(&self) -> impl Iterator<Item = (usize, &Entry)> {
-        self.entries.iter().map(|(voice, entry)| (*voice, entry))
-    }
-    /// Voice agents, tint and mesh scale for diagnostics and visual fixtures.
-    pub fn debug_voices(&self) -> Vec<(Vec<String>, [f32; 3], f32)> {
-        self.voices
-            .iter()
-            .map(|v| (v.line.agents.clone(), v.tint, v.mesh))
-            .collect()
-    }
+
     pub fn configure<E: TextEngine + ?Sized>(&mut self, engine: &E, width: f32, right: bool) {
         if self.width == width && self.right == right {
             return;
@@ -284,7 +287,7 @@ impl Plan {
         self.right = right;
         self.reprepare(engine);
     }
-    /// Re-measure every visible block, e.g. after the display scale changed.
+
     pub fn reprepare<E: TextEngine + ?Sized>(&mut self, engine: &E) {
         for (i, entry) in &mut self.entries {
             entry.prepared = Prepared::new(
@@ -296,6 +299,15 @@ impl Plan {
             );
         }
     }
+
+    pub fn apply_tones(&mut self, tones: &dyn Tones) {
+        for voice in &mut self.voices {
+            let (tint, mesh) = tones.tone(&voice.line.agents).unwrap_or(([1.0; 3], 1.0));
+            voice.tint = tint;
+            voice.mesh = mesh;
+        }
+    }
+
     pub fn build(lyrics: Arc<Lyrics>, width: f32, right: bool, tones: Option<&dyn Tones>) -> Self {
         fn collect(
             lines: &[Line],
@@ -311,7 +323,6 @@ impl Plan {
                     .and_then(|t| t.tone(&line.agents))
                     .unwrap_or(([1.0; 3], 1.0));
                 out.push(Voice {
-                    source: line as *const Line as usize,
                     line: Arc::new(line.clone()),
                     background,
                     parent,
@@ -340,6 +351,7 @@ impl Plan {
             last_anchor: None,
         }
     }
+
     fn order(&self) -> Vec<usize> {
         let mut leads: Vec<_> = self
             .entries
@@ -365,6 +377,7 @@ impl Plan {
         }
         ordered
     }
+
     pub fn update<E: TextEngine + ?Sized>(
         &mut self,
         engine: &E,
@@ -376,16 +389,20 @@ impl Plan {
         if let Some(previous) = self.last_anchor {
             let delta = placement.anchor - previous;
             for entry in self.entries.values_mut() {
-                entry.position += delta;
+                if let Some(pos) = &mut entry.position {
+                    *pos += delta;
+                }
                 entry.target += delta;
             }
         }
         self.last_anchor = Some(placement.anchor);
+
         let dt = now
             .saturating_duration_since(self.frame_at)
             .as_secs_f32()
             .min(0.1);
         self.frame_at = now;
+
         let seek = self
             .last_ms
             .is_some_and(|last| ms < last - 100 || (ms - last) as f32 > dt * 1000.0 + 500.0);
@@ -393,18 +410,15 @@ impl Plan {
         if seek {
             self.entries.clear();
         }
-        let active: HashSet<_> = self
-            .lyrics
-            .active_lines(ms)
-            .into_iter()
-            .map(|(line, _)| line as *const Line as usize)
-            .collect();
+
         for (i, voice) in self.voices.iter().enumerate() {
-            if !voice.line.text.is_empty() && active.contains(&voice.source) {
-                self.entries.entry(i).or_insert_with(|| Entry {
+            let active =
+                !voice.line.text.is_empty() && voice.line.begin_ms <= ms && ms < voice.line.end_ms;
+            if active {
+                let entry = self.entries.entry(i).or_insert_with(|| Entry {
                     prepared: Prepared::new(engine, voice, &self.lyrics, self.width, self.right),
-                    position: Pos2::ZERO,
-                    target: Pos2::ZERO,
+                    position: None,
+                    target: Point::ZERO,
                     appeared: if seek || reduced {
                         now - Duration::from_secs(1)
                     } else {
@@ -413,7 +427,7 @@ impl Plan {
                     retired: None,
                     opacity: 0.0,
                 });
-                self.entries.get_mut(&i).unwrap().retired = None;
+                entry.retired = None;
             } else if let Some(entry) = self.entries.get_mut(&i) {
                 entry.retired.get_or_insert_with(|| {
                     now - Duration::from_millis(ms.saturating_sub(voice.line.end_ms).max(0) as u64)
@@ -421,12 +435,14 @@ impl Plan {
                 });
             }
         }
+
         self.entries.retain(|_, e| {
             e.retired.is_none_or(|at| {
                 now.saturating_duration_since(at)
                     < HOLD + if reduced { Duration::ZERO } else { EXIT }
             })
         });
+
         let ordered = self.order();
         let response = if seek || reduced {
             1.0
@@ -445,6 +461,7 @@ impl Plan {
             } else {
                 0.0
             };
+
         let mut cursor = None;
         let mut surfaces = Vec::new();
         for (slot, i) in ordered.iter().enumerate() {
@@ -462,7 +479,7 @@ impl Plan {
                 Some(cursor) if placement.direction.bottom => cursor - size.y,
                 Some(cursor) => cursor,
             };
-            entry.target = Pos2::new(x, y);
+            entry.target = Point::new(x, y);
             let leave = entry.retired.map_or(0.0, |at| {
                 ease(
                     now.saturating_duration_since(at)
@@ -476,21 +493,21 @@ impl Plan {
             } else {
                 9.0
             } * leave;
-            let fresh = entry.position == Pos2::ZERO;
-            if fresh {
-                entry.position =
-                    entry.target + Vec2::new(if self.right { 14.0 } else { -14.0 }, 0.0);
-            }
-            if seek || reduced {
-                entry.position = entry.target;
-            } else {
-                entry.position += (entry.target - entry.position) * response;
-            }
+
+            let pos = match entry.position {
+                None => entry.target + Vec2::new(if self.right { 14.0 } else { -14.0 }, 0.0),
+                Some(_) if seek || reduced => entry.target,
+                Some(pos) => pos + (entry.target - pos) * response,
+            };
+            let pos = if seek || reduced { entry.target } else { pos };
+            entry.position = Some(pos);
+
             entry.opacity = if entry.retired.is_some() {
                 1.0 - leave
             } else {
                 ease(now.saturating_duration_since(entry.appeared).as_secs_f32() / 0.24)
             };
+
             let original = &entry.prepared.original;
             let ox = if self.right {
                 size.x - original.size.x
@@ -503,10 +520,7 @@ impl Plan {
                 translation_height
             };
             surfaces.push(Surface {
-                rect: Rect::from_min_size(
-                    entry.position + Vec2::new(ox, original_y),
-                    original.size,
-                ),
+                rect: Rect::from_min_size(pos + Vec2::new(ox, original_y), original.size),
                 opacity: entry.opacity,
                 role: if self.voices[*i].background {
                     Role::Backing
@@ -523,15 +537,14 @@ impl Plan {
                 let tx = if self.right { size.x - tr.size.x } else { 0.0 };
                 surfaces.push(Surface {
                     rect: Rect::from_min_size(
-                        entry.position
-                            + Vec2::new(
-                                tx,
-                                if placement.direction.bottom {
-                                    original.size.y + RELATED_GAP
-                                } else {
-                                    0.0
-                                },
-                            ),
+                        pos + Vec2::new(
+                            tx,
+                            if placement.direction.bottom {
+                                original.size.y + RELATED_GAP
+                            } else {
+                                0.0
+                            },
+                        ),
                         tr.size,
                     ),
                     opacity: entry.opacity,
@@ -543,6 +556,7 @@ impl Plan {
                     voice: Some(*i),
                 });
             }
+
             let next = ordered.get(slot + 1).map(|i| &self.voices[*i]);
             let voice = &self.voices[*i];
             let related = next.is_some_and(|n| {
@@ -555,6 +569,7 @@ impl Plan {
                 y + size.y + gap
             });
         }
+
         Scene {
             cover: placement.cover(),
             surfaces,
@@ -563,4 +578,62 @@ impl Plan {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    struct FixedText;
+    impl TextEngine for FixedText {
+        fn measure(&self, content: &TextContent) -> TextMetrics {
+            let chars = content.text.chars().count() as f32;
+            let width = (chars * content.size * 0.5).min(content.max_width);
+            TextMetrics { width, lines: 1 }
+        }
+    }
+
+    #[test]
+    fn enters_retires_seeks_and_tracks_animation_state() {
+        let lyrics = Arc::new(
+            crate::parse(
+                r#"<tt><body>
+                    <p begin="0s" end="2s">hello</p>
+                    <p begin="3s" end="5s">world</p>
+                </body></tt>"#,
+            )
+            .unwrap(),
+        );
+        let mut plan = Plan::build(lyrics, 400.0, false, None);
+        let placement = Placement {
+            anchor: Point::new(40.0, 200.0),
+            direction: Direction {
+                right: false,
+                bottom: true,
+            },
+        };
+        let t0 = Instant::now();
+        let scene = plan.update(&FixedText, 500, t0, placement, false);
+        assert_eq!(scene.surfaces.len(), 1);
+        assert!(plan.is_animating(t0, false));
+
+        // After settling & hold+exit, retiring bubble leaves and animation stops.
+        let t1 = t0 + Duration::from_millis(250);
+        plan.update(&FixedText, 2100, t1, placement, false);
+        let t2 = t1 + HOLD + EXIT + Duration::from_millis(50);
+        let scene = plan.update(&FixedText, 2600, t2, placement, false);
+        assert!(scene.surfaces.is_empty());
+        assert!(!plan.is_animating(t2, false));
+
+        // Seeking snaps immediately to target and drops old lines.
+        let scene = plan.update(
+            &FixedText,
+            3500,
+            t2 + Duration::from_millis(16),
+            placement,
+            false,
+        );
+        assert_eq!(scene.surfaces.len(), 1);
+        assert_eq!(
+            scene.surfaces[0].content.as_ref().unwrap().text.as_ref(),
+            "world"
+        );
+    }
+}

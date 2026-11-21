@@ -11,4 +11,6 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 amlyric-core.workspace = true
-emath.workspace = true
+
+[dev-dependencies]
+cbindgen = "0.29"

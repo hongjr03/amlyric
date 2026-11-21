@@ -1,9 +1,0 @@
-Traceback (most recent call last):
-  File "D:\amlyric\examples\native_passive_trial.py", line 136, in <module>
-    main()
-  File "D:\amlyric\examples\native_passive_trial.py", line 97, in main
-    if args.worker:return worker(args)
-                          ^^^^^^^^^^^^
-  File "D:\amlyric\examples\native_passive_trial.py", line 69, in worker
-    raise RuntimeError('Unverified AVFoundation ABI')
-RuntimeError: Unverified AVFoundation ABI

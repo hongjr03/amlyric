@@ -3,6 +3,8 @@
 //! Only what the layout derivation needs: the ordered method names of an
 //! interface. WinRT places interface methods in declaration order after the six
 //! `IInspectable` slots, so that order *is* the vtable slot order.
+use super::pe::{PeImage, u16_at, u32_at, u64_at};
+
 pub(super) struct Metadata<'a> {
     tables_bytes: &'a [u8],
     strings: &'a [u8],
@@ -27,16 +29,11 @@ const METHOD_DEF: usize = 0x06;
 
 impl<'a> Metadata<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
-        let sections = Sections::parse(bytes)?;
-        let pe = u32_at(bytes, 0x3c)? as usize;
-        let coff = pe.checked_add(4)?;
-        let optional = coff.checked_add(20)?;
-        let magic = u16_at(bytes, optional)?;
-        let directories = optional + if magic == 0x20b { 112 } else { 96 };
-        let cli_rva = u32_at(bytes, directories + 14 * 8)?;
-        let cli = sections.offset(cli_rva)?;
+        let pe = PeImage::parse(bytes)?;
+        let cli_rva = pe.data_directory_rva(14)?;
+        let cli = pe.offset(cli_rva)?;
         let metadata_rva = u32_at(bytes, cli + 8)?;
-        let metadata = sections.offset(metadata_rva)?;
+        let metadata = pe.offset(metadata_rva)?;
         if u32_at(bytes, metadata)? != 0x424a_5342 {
             return None;
         }
@@ -116,7 +113,8 @@ impl<'a> Metadata<'a> {
 
     /// Index of `method` in the declaration order of `interface`.
     pub fn method_index(&self, interface: &str, method: &str) -> Option<usize> {
-        for row in 0..self.types.rows as usize {
+        let type_count = self.types.rows as usize;
+        for row in 0..type_count {
             let base = self
                 .types
                 .offset
@@ -126,24 +124,24 @@ impl<'a> Metadata<'a> {
             }
             let start =
                 self.read_sized(base + self.type_methods_at, self.type_methods_size)? as usize;
-            let next = self
-                .types
-                .offset
-                .checked_add((row + 1).checked_mul(self.types.size)?)
-                .and_then(|next| {
-                    self.read_sized(next + self.type_methods_at, self.type_methods_size)
-                })
-                .map(|next| next as usize)
-                .unwrap_or(self.methods.rows as usize + 1);
+            let next = if row + 1 < type_count {
+                let next_base = self
+                    .types
+                    .offset
+                    .checked_add((row + 1).checked_mul(self.types.size)?)?;
+                self.read_sized(next_base + self.type_methods_at, self.type_methods_size)? as usize
+            } else {
+                self.methods.rows as usize + 1
+            };
             if start == 0 || next <= start || next > self.methods.rows as usize + 1 {
                 return None;
             }
-            for (index, row) in (start..next).enumerate() {
-                let base = self
+            for (index, method_row) in (start..next).enumerate() {
+                let method_base = self
                     .methods
                     .offset
-                    .checked_add((row - 1).checked_mul(self.methods.size)?)?;
-                if self.string(self.read(base + self.method_name_at)?)? == method {
+                    .checked_add((method_row - 1).checked_mul(self.methods.size)?)?;
+                if self.string(self.read(method_base + self.method_name_at)?)? == method {
                     return Some(index);
                 }
             }
@@ -158,9 +156,7 @@ impl<'a> Metadata<'a> {
 
     fn read_sized(&self, offset: usize, size: usize) -> Option<u32> {
         match size {
-            2 => Some(u16::from_le_bytes(
-                self.tables_bytes.get(offset..offset + 2)?.try_into().ok()?,
-            ) as u32),
+            2 => Some(u16_at(self.tables_bytes, offset)? as u32),
             _ => u32_at(self.tables_bytes, offset),
         }
     }
@@ -176,62 +172,76 @@ fn align4(value: usize) -> usize {
     (value + 3) & !3
 }
 
-fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(
-        bytes.get(offset..offset + 2)?.try_into().ok()?,
-    ))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
-    ))
-}
+    #[test]
+    fn method_index_on_final_typedef_row_uses_method_table_end_not_next_table() {
+        // Synthetic minimal metadata directly constructed in-memory to exercise
+        // `row + 1 == self.types.rows`.
+        let mut strings = vec![0u8];
+        let mut add_str = |s: &str| -> u16 {
+            let idx = strings.len() as u16;
+            strings.extend_from_slice(s.as_bytes());
+            strings.push(0);
+            idx
+        };
+        let iface_name = add_str("ILast");
+        let m1_name = add_str("First");
+        let m2_name = add_str("Second");
 
-fn u64_at(bytes: &[u8], offset: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(
-        bytes.get(offset..offset + 8)?.try_into().ok()?,
-    ))
-}
+        // TypeDef has 1 row (14 bytes when all heaps/rids are 2-byte);
+        // Field table (0x04) sits right after TypeDef and starts with bogus 0x0001
+        // that must NEVER be read as the next TypeDef's MethodList.
+        let mut tables = vec![0u8; 24];
+        let valid: u64 = (1 << TYPE_DEF) | (1 << 0x04) | (1 << METHOD_DEF);
+        tables[8..16].copy_from_slice(&valid.to_le_bytes());
+        tables.extend_from_slice(&1u32.to_le_bytes()); // TypeDef rows = 1
+        tables.extend_from_slice(&1u32.to_le_bytes()); // Field rows = 1
+        tables.extend_from_slice(&2u32.to_le_bytes()); // MethodDef rows = 2
 
-/// RVA to file offset mapping for the image that carries the metadata.
-struct Sections {
-    sections: Vec<(u32, u32, u32, u32)>,
-}
+        // TypeDef row 0 (14 bytes): flags(4), name(2), ns(2), extends(2), field_list(2), method_list(2)
+        tables.extend_from_slice(&0u32.to_le_bytes());
+        tables.extend_from_slice(&iface_name.to_le_bytes());
+        tables.extend_from_slice(&0u16.to_le_bytes());
+        tables.extend_from_slice(&0u16.to_le_bytes());
+        tables.extend_from_slice(&1u16.to_le_bytes());
+        tables.extend_from_slice(&1u16.to_le_bytes()); // MethodList = 1
 
-impl Sections {
-    fn parse(bytes: &[u8]) -> Option<Self> {
-        let pe = u32_at(bytes, 0x3c)? as usize;
-        if bytes.get(pe..pe + 4)? != b"PE\0\0" {
-            return None;
+        // Field row 0 (6 bytes): would collide with offset 12..14 if TypeDef overflowed.
+        tables.extend_from_slice(&[0x01; 6]);
+
+        // MethodDef rows 0..1 (14 bytes each): rva(4), impl(2), flags(2), name(2), sig(2), param(2)
+        for name in [m1_name, m2_name] {
+            tables.extend_from_slice(&0u32.to_le_bytes());
+            tables.extend_from_slice(&0u16.to_le_bytes());
+            tables.extend_from_slice(&0u16.to_le_bytes());
+            tables.extend_from_slice(&name.to_le_bytes());
+            tables.extend_from_slice(&0u16.to_le_bytes());
+            tables.extend_from_slice(&1u16.to_le_bytes());
         }
-        let coff = pe.checked_add(4)?;
-        let count = u16_at(bytes, coff + 2)? as usize;
-        let optional_size = u16_at(bytes, coff + 16)? as usize;
-        let table = coff.checked_add(20)?.checked_add(optional_size)?;
-        let mut sections = Vec::with_capacity(count.min(64));
-        for index in 0..count.min(64) {
-            let row = table.checked_add(index.checked_mul(40)?)?;
-            sections.push((
-                u32_at(bytes, row + 12)?,
-                u32_at(bytes, row + 8)?,
-                u32_at(bytes, row + 20)?,
-                u32_at(bytes, row + 16)?,
-            ));
-        }
-        Some(Self { sections })
-    }
 
-    fn offset(&self, rva: u32) -> Option<usize> {
-        for (address, size, raw, raw_size) in &self.sections {
-            if rva >= *address && rva - *address < (*size).max(*raw_size) {
-                let delta = rva.checked_sub(*address)?;
-                if delta >= *raw_size {
-                    return None;
-                }
-                return Some(raw.checked_add(delta)? as usize);
-            }
-        }
-        None
+        let meta = Metadata {
+            tables_bytes: &tables,
+            strings: &strings,
+            types: Table {
+                rows: 1,
+                offset: 36,
+                size: 14,
+            },
+            methods: Table {
+                rows: 2,
+                offset: 36 + 14 + 6,
+                size: 14,
+            },
+            type_name_at: 4,
+            type_methods_at: 12,
+            type_methods_size: 2,
+            method_name_at: 8,
+            index_size: 2,
+        };
+        assert_eq!(meta.method_index("ILast", "First"), Some(0));
+        assert_eq!(meta.method_index("ILast", "Second"), Some(1));
     }
 }

@@ -17,17 +17,17 @@ enum RenderCommand {
             fputs("背景初始化失败\n", stderr)
             return
         }
+        background.setCover(rgba: decoded.rgba128)
         var now = nowSeconds()
         for _ in 0..<40 {
             now += 0.05
-            background.advance(now: now, palette: decoded.palette.map(\.floats),
-                               level: 0.45, audio: nil, playing: true)
+            background.advance(now: now, level: 0.45, audio: nil, playing: true)
         }
-        guard let data = background.mesh(width: MeshRenderer.meshColumns,
-                                         height: MeshRenderer.meshRows),
-              let wash = MeshRenderer.image(data, width: MeshRenderer.meshColumns,
-                                            height: MeshRenderer.meshRows) else {
-            fputs("mesh 生成失败\n", stderr)
+        guard let data = background.render(columns: MeshRenderer.meshColumns,
+                                           rows: MeshRenderer.meshRows),
+              let fieldImage = MeshRenderer.image(data, width: MeshRenderer.meshColumns,
+                                                  height: MeshRenderer.meshRows) else {
+            fputs("aurora 渲染失败\n", stderr)
             return
         }
 
@@ -44,8 +44,7 @@ enum RenderCommand {
         coverView.render(
             surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status,
                              tint: .white, mesh: 1, content: nil),
-            wash: nil, artwork: nil, field: field, view: background.view(),
-            coverImage: decoded.image, isCover: true)
+            fieldImage: nil, field: field, coverImage: decoded.image, isCover: true)
         parent.addSubview(coverView)
 
         // Diagnostics: `AMLYRIC_RENDER_TEXT` / `AMLYRIC_RENDER_SUNG` reproduce a
@@ -62,8 +61,7 @@ enum RenderCommand {
         lead.render(
             surface: Surface(id: "lead:original", rect: bubbleRect, opacity: 1,
                              role: .lead, tint: .white, mesh: 1, content: content),
-            wash: wash, artwork: decoded.field, field: field, view: background.view(),
-            coverImage: nil, isCover: false)
+            fieldImage: fieldImage, field: field, coverImage: nil, isCover: false)
         parent.addSubview(lead)
 
         guard let rep = parent.bitmapImageRepForCachingDisplay(in: parent.bounds),
@@ -80,7 +78,7 @@ enum RenderCommand {
             // Also dump the shared field texture itself for visual debugging.
             let meshPath = (path as NSString).deletingPathExtension + "-mesh.png"
             autoreleasepool {
-                let meshRep = NSBitmapImageRep(cgImage: wash)
+                let meshRep = NSBitmapImageRep(cgImage: fieldImage)
                 if let meshPNG = meshRep.representation(using: .png, properties: [:]) {
                     try? meshPNG.write(to: URL(fileURLWithPath: meshPath))
                 }

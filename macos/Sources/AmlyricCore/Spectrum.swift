@@ -53,10 +53,10 @@ extension CoreFFI {
             return written == CoreFFI.audioFloats ? values : []
         }
 
-        /// Share of each band that sits outside the centre, 0…1.
-        public var width: [Float] { frame.count == CoreFFI.audioFloats ? Array(frame[3..<6]) : [] }
+        /// Onset strength, the envelope the background fluid reacts to.
+        public var flux: Float { frame.count == CoreFFI.audioFloats ? frame[3] : 0 }
 
-        /// Onset strength, the envelope the punch is driven from.
-        public var flux: Float { frame.count == CoreFFI.audioFloats ? frame[6] : 0 }
+        /// Low-band drum kick onset envelope, 0…1.
+        public var kick: Float { frame.count == CoreFFI.audioFloats ? frame[4] : 0 }
     }
 }

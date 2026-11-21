@@ -29,6 +29,7 @@ struct Controller<H: Host> {
     blocked: Option<u32>,
     retry: Option<Instant>,
     pid: Option<u32>,
+    transition_streak: u8,
 }
 impl<H: Host> Controller<H> {
     fn new(host: H) -> Self {
@@ -38,6 +39,7 @@ impl<H: Host> Controller<H> {
             blocked: None,
             retry: None,
             pid: None,
+            transition_streak: 0,
         }
     }
     fn sample(&mut self) -> Frame {
@@ -45,6 +47,7 @@ impl<H: Host> Controller<H> {
             Ok(pids) => pids,
             Err(_) => {
                 self.reader = None;
+                self.transition_streak = 0;
                 return unavailable("native_model_unavailable");
             }
         };
@@ -53,6 +56,7 @@ impl<H: Host> Controller<H> {
             self.blocked = None;
             self.retry = None;
             self.pid = None;
+            self.transition_streak = 0;
             return unavailable("no_unique_client");
         }
         let pid = pids[0];
@@ -61,6 +65,7 @@ impl<H: Host> Controller<H> {
             self.retry = None;
             self.blocked = None;
             self.pid = Some(pid);
+            self.transition_streak = 0;
         }
         if self.blocked == Some(pid) {
             return unavailable("unsupported_version");
@@ -76,20 +81,36 @@ impl<H: Host> Controller<H> {
             self.reader.as_mut().unwrap().1.snapshot()
         })();
         match result {
-            Ok(snapshot) => Frame::Snapshot { snapshot },
+            Ok(snapshot) => {
+                self.transition_streak = 0;
+                Frame::Snapshot { snapshot }
+            }
             Err(Error::Discovering) => Frame::Transition,
             Err(Error::Transition) => {
+                self.transition_streak = self.transition_streak.saturating_add(1);
+                if self.transition_streak >= 4 {
+                    self.transition_streak = 0;
+                    if let Some((_, reader)) = &mut self.reader {
+                        reader.reset();
+                    }
+                }
+                Frame::Transition
+            }
+            Err(Error::FactoryLost) => {
+                self.transition_streak = 0;
                 if let Some((_, reader)) = &mut self.reader {
                     reader.reset();
                 }
                 Frame::Transition
             }
             Err(Error::Unsupported) => {
+                self.transition_streak = 0;
                 self.reader = None;
                 self.blocked = Some(pid);
                 unavailable("unsupported_version")
             }
             Err(Error::Unavailable) => {
+                self.transition_streak = 0;
                 self.reader = None;
                 self.retry = Some(Instant::now() + Duration::from_secs(2));
                 unavailable("native_model_unavailable")
@@ -309,5 +330,90 @@ mod tests {
             .is_err()
         );
         assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn brief_transitions_preserve_discovered_factory_until_streak_exceeds_limit() {
+        struct SharedTransient {
+            fail_reads: Arc<AtomicUsize>,
+            allow_discovery: Arc<std::sync::atomic::AtomicBool>,
+        }
+        impl Memory for SharedTransient {
+            fn read(&mut self, address: u64, size: usize) -> Result<Vec<u8>, Error> {
+                if address == 0x20000
+                    && self
+                        .fail_reads
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                        .is_ok()
+                {
+                    return Err(Error::Transition);
+                }
+                let mut bytes = Vec::new();
+                for offset in (0..size).step_by(8) {
+                    let value: u64 = match address + offset as u64 {
+                        0x10000 => 0x30000,
+                        0x10008 => 0x20000,
+                        0x20000 => 0x30001,
+                        0x20028 | 0x200f8 => 0,
+                        _ => return Err(Error::Transition),
+                    };
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                bytes.truncate(size);
+                Ok(bytes)
+            }
+            fn region(&mut self, address: u64) -> Result<Option<process::Region>, Error> {
+                Ok(
+                    (self.allow_discovery.load(Ordering::SeqCst) && address <= 0x10000).then_some(
+                        process::Region {
+                            base: 0x10000,
+                            size: 16,
+                            readable_private: true,
+                        },
+                    ),
+                )
+            }
+        }
+        struct SharedHost {
+            fail_reads: Arc<AtomicUsize>,
+            allow_discovery: Arc<std::sync::atomic::AtomicBool>,
+        }
+        impl Host for SharedHost {
+            type Memory = SharedTransient;
+            fn processes(&mut self) -> Result<Vec<u32>, Error> {
+                Ok(vec![1])
+            }
+            fn open(&mut self, _: u32) -> Result<(SharedTransient, u64, Layout), Error> {
+                Ok((
+                    SharedTransient {
+                        fail_reads: self.fail_reads.clone(),
+                        allow_discovery: self.allow_discovery.clone(),
+                    },
+                    0,
+                    test_layout(),
+                ))
+            }
+        }
+
+        let fail_reads = Arc::new(AtomicUsize::new(0));
+        let allow_discovery = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let mut c = Controller::new(SharedHost {
+            fail_reads: fail_reads.clone(),
+            allow_discovery: allow_discovery.clone(),
+        });
+        assert!(matches!(c.sample(), Frame::Snapshot { .. }));
+        allow_discovery.store(false, Ordering::SeqCst);
+
+        fail_reads.store(2, Ordering::SeqCst);
+        assert!(matches!(c.sample(), Frame::Transition));
+        assert!(matches!(c.sample(), Frame::Transition));
+        assert!(matches!(c.sample(), Frame::Snapshot { .. }));
+
+        // 4 consecutive transitions reset the reader (and with discovery disabled, fails).
+        fail_reads.store(4, Ordering::SeqCst);
+        for _ in 0..4 {
+            assert!(matches!(c.sample(), Frame::Transition));
+        }
+        assert!(matches!(c.sample(), Frame::Unavailable { .. }));
     }
 }

@@ -3,6 +3,7 @@
 mod image;
 mod layout;
 mod metadata;
+mod pe;
 mod process;
 mod profile;
 mod reader;
@@ -17,11 +18,11 @@ pub fn describe_layout() -> Result<String, String> {
     if pids.len() != 1 {
         return Err(format!("期望一个 Apple Music 进程，实际 {}", pids.len()));
     }
-    let (base, layout) = process::layout_for(pids[0]).map_err(|_| "布局派生失败".to_string())?;
-    Ok(format!(
-        "module base {base:#x}
-{layout}"
-    ))
+    let (base, layout) = process::layout_for(pids[0]).map_err(|err| match err {
+        process::LayoutError::Unavailable => "未能定位进程内的 AMP.Services.dll".to_string(),
+        process::LayoutError::Unsupported(reason) => reason,
+    })?;
+    Ok(format!("module base {base:#x}\n{layout}"))
 }
 
 pub use worker::run as run_worker;
@@ -29,6 +30,7 @@ pub use worker::run as run_worker;
 enum Error {
     Discovering,
     Transition,
+    FactoryLost,
     Unsupported,
     Unavailable,
 }

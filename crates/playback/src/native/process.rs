@@ -28,6 +28,7 @@ impl Drop for Handle {
         }
     }
 }
+
 fn wide(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..value.iter().position(|c| *c == 0).unwrap_or(value.len())])
 }
@@ -56,7 +57,6 @@ pub(super) fn processes() -> Result<Vec<u32>, Error> {
     Ok(pids)
 }
 
-/// Modules of `pid` as `(base, size, path)`.
 fn modules(pid: u32) -> Result<Vec<(u64, u64, PathBuf)>, Error> {
     let h = Handle(
         unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) }
@@ -109,20 +109,28 @@ pub(super) struct Process {
     handle: Handle,
 }
 
+pub(super) enum LayoutError {
+    Unavailable,
+    Unsupported(String),
+}
+
 /// Derives the layout from the client's own files, before any handle is opened.
-pub(super) fn layout_for(pid: u32) -> Result<(u64, Layout), Error> {
-    let (base, _, path) = module(pid, "AMP.Services.dll")?;
-    let directory = path.parent().ok_or(Error::Unavailable)?;
-    let layout = profile::derive(directory).map_err(|reason| {
-        eprintln!("[amlyric] 布局派生失败 ({reason})");
-        Error::Unsupported
-    })?;
+pub(super) fn layout_for(pid: u32) -> Result<(u64, Layout), LayoutError> {
+    let (base, _, path) = module(pid, "AMP.Services.dll").map_err(|_| LayoutError::Unavailable)?;
+    let directory = path.parent().ok_or(LayoutError::Unavailable)?;
+    let layout = profile::derive(directory).map_err(LayoutError::Unsupported)?;
     Ok((base, layout))
 }
 
 impl Process {
     pub fn open(pid: u32) -> Result<(Self, u64, Layout), Error> {
-        let (base, layout) = layout_for(pid)?;
+        let (base, layout) = layout_for(pid).map_err(|err| match err {
+            LayoutError::Unavailable => Error::Unavailable,
+            LayoutError::Unsupported(reason) => {
+                eprintln!("[amlyric] 布局派生失败 ({reason})");
+                Error::Unsupported
+            }
+        })?;
         let handle = Handle(
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }
                 .map_err(|_| Error::Unavailable)?,
@@ -158,6 +166,7 @@ impl Memory for Process {
         }
         Ok(bytes)
     }
+
     fn region(&mut self, address: u64) -> Result<Option<Region>, Error> {
         let mut info = MEMORY_BASIC_INFORMATION::default();
         let len = unsafe {

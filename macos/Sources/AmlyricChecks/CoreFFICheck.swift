@@ -48,8 +48,6 @@ enum CoreFFICheck {
         guard let cover = CoreFFI.Cover(rgba: rgba) else {
             throw Failure(message: "cover")
         }
-        try equal(cover.palette.count, 4, "palette count")
-        try expect(cover.palette.allSatisfy { $0.allSatisfy { $0 > 0 } }, "palette range")
 
         guard let plan = CoreFFI.Plan(lyrics: lyrics, width: 400, right: false, cover: cover) else {
             throw Failure(message: "plan")
@@ -73,15 +71,18 @@ enum CoreFFICheck {
         guard let background = CoreFFI.Background() else {
             throw Failure(message: "background")
         }
-        background.advance(now: 1000, palette: cover.palette, level: 0.5,
-                           audio: nil, playing: true)
-        guard let mesh = background.mesh(width: 8, height: 4) else {
-            throw Failure(message: "mesh")
+        let rgba128 = [UInt8](repeating: 255, count: 128 * 128 * 4)
+        background.setCover(rgba: Data(rgba128), width: 128, height: 128)
+        let animating = background.advance(now: 1000, level: 0.5,
+                                           audio: [0.4, 0.2, 0.1, 0.3, 0.8], playing: true)
+        try expect(animating, "background animates during cover fade / beat")
+        guard let field = background.render(columns: 8, rows: 4) else {
+            throw Failure(message: "field render")
         }
-        try equal(mesh.count, 8 * 4 * 4, "mesh size")
-        try expect(mesh.enumerated().allSatisfy { offset, byte in
-            offset % 4 == 3 ? byte == 255 : byte <= 77
-        }, "mesh is dark and opaque")
+        try equal(field.count, 8 * 4 * 4, "field size")
+        try expect(field.enumerated().allSatisfy { offset, byte in
+            offset % 4 != 3 || byte == 255
+        }, "field alpha opaque")
 
         guard let clock = CoreFFI.Clock() else {
             throw Failure(message: "clock")

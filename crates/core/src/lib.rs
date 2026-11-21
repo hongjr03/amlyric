@@ -1,8 +1,9 @@
 //! Platform-neutral core: lyric model, TTML, playback clock, bubble geometry,
-//! cover palette, voice tones and the background flow.
-pub mod background;
+//! cover pixels, voice tones, spectrum analysis and fluid artwork background.
+pub mod aurora;
 pub mod clock;
 pub mod cover;
+pub mod geom;
 pub mod layout;
 pub mod spectrum;
 pub mod tones;
@@ -78,6 +79,7 @@ impl Lyrics {
                 .windows(2)
                 .all(|p| p[0].begin_ms <= p[1].begin_ms)
     }
+
     pub fn quality(&self) -> Quality {
         fn word(line: &Line) -> bool {
             !line.syllables.is_empty() || line.background.iter().any(word)
@@ -88,52 +90,10 @@ impl Lyrics {
             Quality::Line
         }
     }
-
-    /// Every currently singing lead/background, with independent lifetimes.
-    /// Instrumental gaps intentionally return no historical lyric.
-    pub fn active_lines(&self, ms: i64) -> Vec<(&Line, bool)> {
-        let mut out: Vec<_> = self
-            .lines
-            .iter()
-            .filter(|line| {
-                !line.is_background
-                    && !line.text.is_empty()
-                    && line.begin_ms <= ms
-                    && ms < line.end_ms
-            })
-            .map(|line| (line, false))
-            .collect();
-        fn background<'a>(line: &'a Line, ms: i64, out: &mut Vec<(&'a Line, bool)>) {
-            for bg in &line.background {
-                if bg.begin_ms <= ms && ms < bg.end_ms {
-                    out.push((bg, true));
-                }
-                background(bg, ms, out);
-            }
-        }
-        for line in &self.lines {
-            if line.is_background && line.begin_ms <= ms && ms < line.end_ms {
-                out.push((line, true));
-            }
-            background(line, ms, &mut out);
-        }
-        out
-    }
-
-    pub fn agent_lane(&self, line: &Line) -> usize {
-        if line.agents.len() != 1 {
-            return 0;
-        }
-        self.agents
-            .iter()
-            .position(|id| id == &line.agents[0])
-            .unwrap_or(0)
-    }
 }
 
 impl Line {
-    /// Byte range currently filling and its progress. Untimed lines are lit as
-    /// a whole; estimating word timing from line duration would mislabel quality.
+    /// Byte range currently filling and its progress. Untimed lines are lit as a whole.
     pub fn highlight_at(&self, ms: i64) -> (usize, usize, f32) {
         if self.syllables.is_empty() {
             return (

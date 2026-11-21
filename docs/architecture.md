@@ -1,67 +1,65 @@
-# Architecture
+# 架构设计
 
-`main.rs` imports three workspace libraries and starts `cli::run`. `amlyric-ffi` is not linked by the Windows binary; it exposes the same core to the macOS app. The production executable contains the overlay and its read-only worker. Python is not part of runtime or automated Rust checks. Ordinary modules use `name.rs` with a `name/` directory for children; crate roots use `lib.rs`. There are no `mod.rs` files.
+`amlyric` 将平台无关的核心引擎收敛在 Rust workspace 的 `crates/` 中，分别驱动 Windows 的纯 `wgpu` GPU 渲染前端和 macOS 的 Swift / AppKit 原生渲染前端。
 
-| Crate | Dependencies within workspace | Owns |
-| --- | --- | --- |
-| `amlyric` (root) | core, playback, audio | CLI, overlay, local artwork, configuration |
-| `amlyric-core` | none | TTML parsing, lyric model, playback clock, bubble geometry, cover palette, voice tones and flow mesh; no Windows/UI dependency |
-| `amlyric-ffi` | core | C ABI (static library) for the macOS app; no platform or UI dependency |
-| `amlyric-playback` | core | Read-only native reader, worker protocol/lifetime, client asset fallback, resource state |
-| `amlyric-audio` | core | Windows process capture and session meter; the FFT itself lives in `core::spectrum` so both platforms share it |
+## Workspace 分层
 
-Each library compiles independently with `cargo check -p <crate> --lib`. The application imports them under the short names `lyrics` (the core crate), `playback` and `audio`. Native process/memory adapters and the resolver remain private; splitting crates does not introduce a plugin layer or new executable.
-
-| Module            | Owns                                                                                                                 | Main interface                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `playback`        | Observation loop, current native resources, published state                                                          | `shared()`, `spawn()`, `ViewState`, `Snapshot`, `Phase`             |
-| `playback/native` | Child lifetime/protocol, verified profile, bounded discovery and snapshot consistency                                | `Client::start()`, `sample()`, `Observation`; internal worker entry |
-| `core` (as `lyrics`) | Timed lyric model, validation, active voices/highlighting, TTML parsing, playback clock                           | `parse()`, `Lyrics`, `Line`, `Syllable`, `Quality`, `clock::PlaybackClock` |
-| `core/layout`     | Cover-anchored bubble geometry, entrance/hold/fade state, scene output via a `TextEngine` seam                        | `Plan`, `Scene`, `Surface`, `TextEngine`, `Tones`                   |
-| `core/cover`      | Canonical 64x64 cover pixels and the four spatial swatches                                                            | `Cover`, `palette()`, `SIDE`, `NEUTRAL`                             |
-| `core/tones`      | Fixed per-agent cover tones with CIEDE2000 max-min assignment                                                         | `VoiceTones`, `layout::Tones`                                       |
-| `core/background` | Palette easing, band/activity-driven flow and the shared mesh texture bytes                                           | `Background`, `Flow`, `mesh()`                                      |
-| `ffi`             | Opaque handles, C layout, timebase mapping and the text-measure callback                                              | `include/amlyric.h`                                                 |
-| `overlay`         | Window startup, egui shaping/painting, artwork acquisition, fonts/config/native window handling                        | `run()`, `layout::EguiText`                                         |
-| `overlay::render` | GPU renderer for the shared background field (512×427, one pass per frame); egui then samples it per bubble             | `Field`, `Wash`, `wash.wgsl`                                        |
-| `audio`           | Worker-owned COM, session peaks, verified process-loopback roots (Windows); the FFT is `core::spectrum`                  | `Meter`, `Levels`, `Bands`                                          |
-| `cli`             | Public command parsing, structure-only status diagnostics                                                            | `run()`                                                             |
-| `paths`           | Application data directory                                                                                           | `data_dir()`                                                        |
-
-`playback/cache.rs` reads the client's own fetched `syllable-lyrics` responses only when the current item has no installed TTML. It matches `playParams.catalogId` against the native AdamId exactly, bounds directories/files/size, prefers the newest copy of the same resource, and retries a bounded number of times per track, watching only newly written files after the first attempt. `Snapshot::lyric_source` records `native` or `client_cache` so diagnostics never confuse the two. The overlay no longer touches the client UI: a track whose lyrics the client never fetched shows only the cover, and the agent's own command channel cannot be used for this because it is reserved for the single media app (see `docs/research/agent-ipc.md`). The lyric model has no egui or Windows dependency. Playback publishes only the current native TTML, including replacement and removal; no quality floor retains an independently acquired old asset. The former account/session, catalog HTTP, lyric pipeline and versioned disk cache modules have been removed. `login`, `logout`, `probe` and storefront arguments are rejected. There is no production network client or credential storage.
-
-```mermaid
-flowchart LR
-    AM[Apple Music process] -->|ReadProcessMemory| W[Rust worker]
-    W -->|current TTML and exact artwork key| P[Playback runtime]
-    P -->|immutable view state| O[Overlay]
-    L[Client library header and artwork SQLite] -->|verified local image| O
-    AM -->|process loopback in RAM| F[FFT, flux, chroma]
-    F -->|nine packed scalars| O
+```text
+          +---------------------+        +---------------------+
+          | Windows src/app/    |        | macos/ Swift AppKit |
+          | winit+wgpu+cosmic   |        | CoreGraphics/Text   |
+          +----------+----------+        +----------+----------+
+                     |                              | C ABI (amlyric.h)
+                     v                              v
+             +-------+-------+              +-------+-------+
+             |  amlyric-core |<-------------+  amlyric-ffi  |
+             +---------------+   re-export  +---------------+
+                     ^
+         +-----------+-----------+
+         |                       |
++--------+--------+     +--------+--------+
+| amlyric-playback|     |  amlyric-audio  |
+| Win 只读进程探测 |     | Win WASAPI 环回 |
++-----------------+     +-----------------+
 ```
 
-## Native reader
+## 1. 共享核心 (`crates/core`)
 
-`crates/playback/src/native/` derives the layout from what the client ships instead of pinning it: `metadata.rs` reads the method order of each interface from `AMP.Services.winmd` (that order is the vtable slot order), `image.rs` locates the `produce` vtables through MSVC RTTI and decodes each property getter for its field displacement, and `layout.rs` assembles the result and rejects inconsistent derivations. `profile.rs` only keeps the package family name and a structural check for the client's artwork caches. `process.rs` owns Windows handles with RAII and provides bounded byte reads, memory-region queries and the on-disk image of the module that owns an address. `reader.rs` follows typed object edges and copies existing strings; no remote address is dereferenced in local Rust, and no target getter is called. Two fields have no getter and are identified from live objects: the item's own content descriptor (the pair with its container descriptor, using the displacement difference of the two `IContentDescriptorDriven` getters) and the artwork URI string (the only string on the URI object that parses as an artwork URI). Private memory and host interfaces have two adapters: Windows and sparse deterministic fixtures. Callers do not see them.
+不依赖任何窗口、图形或操作系统 API，核心模块均遵循平面模块化结构：
 
-The parent launches `current_exe --native-worker`, exchanges sample/stop messages over anonymous pipes, bounds receipt waits, and owns shutdown. The root CLI dispatches that flag to the playback library's worker entry. The explicit executable constructor also supports diagnostics hosted by Cargo's test harness; no test-only library API is exposed. Worker EOF, stop, output failure and process replacement release owned read-only handles. Discovery is limited to 64 MiB/about 350ms per response and 2 GiB overall. Unsupported profiles block for that PID; temporary errors back off. PID changes clear old backoff so a new process can be read immediately.
+- `geom`：轻量二维几何类型（`Point`、`Vec2`、`Rect`），供排版、渲染与 FFI 复用。
+- `ttml`：Apple Music XML/TTML 歌词解析（逐字与逐行时间轴、声部 `agents`、简繁中文与首选翻译提取、伴唱括号规范化）。
+- `clock`：单调防抖播放时钟，平滑处理系统轮询周期性重复快照、双向 Seek 与暂停状态，绝不依赖音频包络推算进度。
+- `cover` 与 `tones`：从 64×64 封面中提取聚类主色（**OKLab** 感知均匀空间分析），并用 precomputed `8×8` **CIELAB ΔE00** 距离矩阵为同时发声的多声部（合唱/对唱）分配高对比度柔化色调与网格采样倍率。
+- `spectrum`：单声道 4096 点 Hann 窗 FFT（1024 帧步长），提取低/中/高频（`35–250`、`250–2000`、`2000–16000 Hz`）平滑能量与高通全频谱 `flux`、低频鼓点瞬态 `kick`，打包为 5 浮点结构 `Audio([low, mid, high, flux, kick])`。
+- `aurora`：**Apple Music iOS 风格鼓点流体**：
+  - 将 128×128 封面经 O(N) 可分离三遍 Box Blur（`radius = 16`）形成模糊贴图；切歌时保留上一张模糊贴图并在 `0.85s` 内做 `smoothstep` 交叉融合。
+  - 利用基于移动均值基线的低频权重检测与双级阻尼包络（约 70ms 顺滑起音 / 420ms 缓慢回落）驱动柔和的流光呼吸，并推动全局 `flow` 严格单调向前涌动。
+  - 提供两套等价消费路径：`aurora.uniforms()` 供 GPU 着色器直接计算，以及 `aurora.render_field(columns, rows)` 在 CPU 侧与 GPU 逐像素同构生成低分辨率背景纹理（供 macOS CoreGraphics 绘制）。
+- `layout`：使用显式 `VoiceId` 索引的多声部卡片入场、退场、双行避让、动画状态查询（`Plan::is_animating()`）与高亮字节区间计算，彻底脱离全局可变 UI 状态。
 
-The internal worker protocol contains TTML in memory and pipes, never in command arguments or diagnostic logs. `status` prints only identity/state/counts and native artwork availability. Artwork reads reuse the existing discovered reader: the verified Artwork vtable points to an existing URI; the system URI module hash and both known getter addresses gate cached HSTRING reads. No getter is invoked. URI/layout failure is an artwork miss and does not block lyrics. Snapshot and artwork links are rechecked, but remain observations rather than atomic target transactions or complete ABA prevention.
+## 2. 锁定 C ABI (`crates/ffi`)
 
-`core/tones.rs` gives every agent a fixed tone derived from the current cover: CIELAB hue families of the artwork, a lightness band that keeps lyric text above 7:1 contrast, and a CIEDE2000 max-min assignment restricted to the agent pairs that actually sing together. Near-monochrome covers fall back to a lightness ladder plus a mesh sampling scale, which is texture rather than a symbol. Single-voice documents keep the shared cover mesh unchanged. Both platforms hand the core the same 64x64 RGBA cover, so the palette, the tones and the mesh read identical bytes; `core/spectrum.rs` turns the platform's capture (Windows loopback, macOS CoreAudio process tap) into one analysis frame — bands, stereo width, spectral flux, centroid and chroma movement — and `core/background.rs` composes the motion parameters (`Look`) from it: one fast layer (the onset envelope) and a handful of slow ones. The field itself is rendered from those parameters either by the GPU pass in `overlay/render.rs` (512x427, Windows) or by `core::background::mesh` (128x107 bytes, macOS and headless tests); both read the same `placement` and `shaded_palette`, so they cannot drift apart. See `docs/design/visualisation.md` for the parameter table and the algorithms behind each one. `overlay/artwork/cache.rs` routes the verified client's reserved database IDs 1/2 directly to package Store_1/Radio_2 caches; the installed service and agent binary hashes gate that mapping, and the Windows LocalAppData known folder locates the exact package family. Other IDs resolve through uniquely matching library headers under the Windows Music known folder's `Apple Music/*.musiclibrary` directories. Discovery has entry/library limits, accepts only the observed `hfma` header/version, and rejects duplicate library IDs. SQLite uses read-only open, query-only/trusted-schema settings, a busy timeout, query progress deadline and bounded rows/values. Images remain within canonical library roots, have size/decode bounds, and must match the index SHA-256; library headers are rechecked. At most two background jobs run; changing native identity detaches obsolete results, misses retry after three seconds. Unsupported locations, URI forms, uncached strings, evicted files and unknown formats retain neutral artwork. No old amlyric image/lyric cache or default storefront is used.
+- `cbindgen.toml`（配合 `usize_is_size_t = true`）将 `crates/ffi/src/lib.rs` 的导出函数和结构体生成 `crates/ffi/include/amlyric.h`。
+- 关键背景与音频接口：
+  - `amlyric_background_{new,free,set_cover,advance,render,params}` 与 `AmlyricAuroraParams`
+  - `amlyric_spectrum_{new_rate,free,clear,push,rms,visual,frame}`（5 浮点：`[low, mid, high, flux, kick]`）
+- 单元测试 `header_matches_cbindgen` 在每次 `cargo test` 中校验提交的头文件与源码 ABI 零漂移。
 
-## Presentation invariants
+## 3. Windows 前端 (`src/`)
 
-Only active voices enter; finished voices remain briefly for presentation. Missing native lyrics leave only the cover; no missing-lyrics text or empty status bubble is created. Waiting-for-player and source-unavailable diagnostics remain. Each original and translation has its own bubble; backing parts keep independent lifetimes and can outlive parents. Main voice font stays at 29, secondary vocals remain smaller/dimmer, and genuine word ranges preserve original UTF-8 indices. Text wraps at a stable width. Boxes follow one shared contract rather than ink bounds: width is the widest line advance and height is `lines × 1.4em`, so the platform reports only an advance and a line count. The cover stays 64×64 logical pixels regardless of wrapping or vocal count. Single-line main originals are equally high. Top placement anchors the original's top to the cover's top, puts translation above it and grows downwards; bottom placement anchors the original's bottom to the cover's bottom, puts translation below it and grows upwards. A single side determines horizontal alignment for every voice, with agent identity retained for color rather than anchoring. Exiting bubbles remain fully opaque for 240ms, then fade over 180ms while retaining their slot; only after removal do remaining bubbles approach their new positions. A late end frame consumes the elapsed part of the hold. Reduced motion retains the hold and removes immediately afterward. New voices still enter on their real TTML start. Seeks clear expired presentation state; no instrumental-gap history is selected by the lyric model.
+- **事件驱动主机 (`src/app.rs` & `src/app/state.rs`)**：
+  - `playback::spawn_notifying` 在快照实际变更时经由 `EventLoopProxy` 唤醒窗口重绘；歌词高亮、动画或纹理淡入退出均收敛至 `AppState::is_animating()` / `playing` 判断。
+  - 空闲静止或暂停稳定后主循环切换至 `winit::event_loop::ControlFlow::Wait` 零唤醒休眠。
+- **窗口与点击穿透 (`src/app/window.rs`)**：
+  - 全工作区透明工具窗（`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`），无系统阴影视差。
+  - GDI `CreateRoundRectRgn` 将点击热区精准匹配并向外扩展 `+2px` 物理像素，防止 GDI 锯齿裁剪 GPU SDF 抗锯齿边缘。
+- **双 Pass DX12 (`DxgiFromVisual`) `wgpu` 管线 (`src/app/render/`)**：
+  - **Pass 1 (`bubble.rs` / `bubble.wgsl`)**：单次实例绘制所有歌词卡片与封面方块，片段着色器计算圆角盒 `fwidth` 抗锯齿遮罩、`AuroraUniforms` 双涡旋旋转与三层镜像纹理混合、线性自然饱和度与高光柔和压缩、鼓点瞬态脉冲泛光、声部 tint 叠加、顶部强底部弱的 1px 玻璃高光内描边以及抗色带三角抖动，输出预乘 Alpha（`PreMultiplied`）。
+  - **Pass 2 (`text.rs` / `text.wgsl`)**：基于缓存的 `cosmic-text` `Buffer` 完成 IBM Plex Sans / SC / TC 及系统后备字体的自动脚本分流排版，将栅格化字形装入 `1024×1024` 货架图集（图集满页重置时自动重新收集当前帧保证坐标有效），由着色器沿逐行计算的高亮边界执行 `10pt` 羽化 `smoothstep` 卡拉 OK 擦拭。
+- **异步封面加载 (`src/artwork.rs` & `src/artwork/cache.rs`)**：工作线程只读取本地 Apple Music 缓存或原生句柄并解码 `64×64` `Cover` 与 `128×128` 模糊前/后源图，防止磁盘/图片解码阻塞渲染线程。
 
-Rendering uses WGPU DX12 with `DxgiFromVisual`: wgpu owns the DirectComposition device/visual and commits the premultiplied-alpha swapchain. The default HWND swapchain discards desktop alpha, which previously made fades darken to black. The native window does not force `WS_EX_LAYERED` or constant-alpha attributes; rounded HWND regions continue to define input islands independently of pixel alpha. Both the app and desktop fixtures share the same renderer options.
+## 4. 只读原生探测 (`crates/playback` & `crates/audio`)
 
-The native canvas covers one monitor's working area, while its HWND region is the union of visible rounded bubbles and cover. Unused space passes input to other processes. `app` owns physical cover-anchor persistence and drag state; `core::layout` owns text preparation, active/retiring entries and geometry; `overlay/layout` implements the egui `TextEngine` (shaping and word-timed highlighting) and paints the returned scene; `window` owns monitor coordinates, pointer capture and GDI region lifetimes. Because measurement is a trait, the same geometry runs against a deterministic engine in tests and, later, against CoreText. Dragging shifts every entry as a group, and release selects the horizontal alignment and growth direction. The old fixed dimensions and edge resizing have been superseded by this design.
-
-The native cached position remains the timing source. FFT drives decoration only. No audio-derived timing correction, identity substitution or manual offset exists.
-
-## Project evidence
-
-`tests/native_worker.rs` tests the real executable with an empty PATH, including normal stop, EOF and disabled-source behavior. Model/lifecycle fixtures live next to their private implementations in the owning crate. Large UI/parser test fixtures have their own `tests.rs` so production files remain navigable. Optional interactive checks live under `tests/desktop/`: `bubbles.py`, `bubble_alpha.py`, their independent-process backdrop and `win32.py` helpers. Former fixed-window corner/resize/drag checks and the synthetic region-only experiment were removed; the current checks exercise real Rust windows and actual desktop pixels.
-
-`docs/validation/README.md` indexes current checks and labels historical ones. Raw research evidence remains under its original paths to preserve cross-references. Historical injection tools are recoverable from Git; they do not enter the build.
+- Windows 进程探测隔离在独立子进程 `amlyric --native-worker` 中只读解析原生状态；`reader.rs` 与 `worker.rs` 显式区分瞬时切换（`Transition`）与失活/重启（`FactoryLost`），经短暂宽限窗保证切歌时画面平滑不闪烁。
+- `crates/audio` 对目标 Apple Music 进程树做只读 WASAPI Process Loopback 音频分析，从不写入或缓存任何音频帧。

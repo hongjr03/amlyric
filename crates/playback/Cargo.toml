@@ -10,11 +10,8 @@ amlyric-core.workspace = true
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
-    "Win32_Storage_Packaging_Appx",
-    "Win32_UI_WindowsAndMessaging",
     "Win32_System_Com",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_ToolHelp",

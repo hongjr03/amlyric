@@ -359,3 +359,21 @@ fn current_artwork_is_optional_gated_and_rechecked_without_losing_lyrics() {
     r.memory.change = Some(|m| m.number(ITEM + 0xd0, 0));
     assert!(r.snapshot().unwrap().artwork.is_none());
 }
+
+#[test]
+fn item_queue_at_end_of_layout_does_not_overread_and_lost_factory_reports_distinct_error() {
+    let mut r = reader();
+    r.layout.item_queue = 0x200;
+    r.memory.number(ITEM + 0x200, 42);
+    // Erase bytes immediately after item_queue + 8 so any 16-byte overread fails.
+    for b in 0x208..0x210 {
+        r.memory.bytes.remove(&(ITEM + b));
+    }
+    assert_eq!(
+        r.snapshot().unwrap().play_queue_item_id.as_deref(),
+        Some("42")
+    );
+
+    r.memory.number(FACTORY, 0);
+    assert_eq!(r.snapshot(), Err(Error::FactoryLost));
+}

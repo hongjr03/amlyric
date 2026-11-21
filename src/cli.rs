@@ -1,8 +1,9 @@
 //! Overlay startup and metadata-only diagnostics. No account or network commands.
 use crate::{
-    overlay,
+    app,
     playback::{self, Phase},
 };
+
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -26,10 +27,10 @@ pub fn run() {
             status(seconds);
         }
         Some("help" | "-h" | "--help") if args.len() == 1 => println!(
-            "用法:\n  amlyric                       悬浮歌词窗\n  amlyric status [--seconds 8]  原生身份、状态与歌词结构"
+            "用法:\n  amlyric                       悬浮歌词窗\n  amlyric status [--seconds 8]  原生身份、状态与歌词结构\n  amlyric doctor                从客户端文件派生布局并打印"
         ),
         None => {
-            if let Err(e) = overlay::run() {
+            if let Err(e) = app::run() {
                 eprintln!("启动失败: {e}");
                 std::process::exit(1);
             }
@@ -37,10 +38,12 @@ pub fn run() {
         _ => invalid(),
     }
 }
+
 fn invalid() -> ! {
     eprintln!("未知命令或参数。运行 amlyric help 查看用法。");
     std::process::exit(2);
 }
+
 fn status(seconds: u64) {
     let shared = playback::shared();
     let _worker = playback::spawn(shared.clone());
@@ -74,7 +77,19 @@ fn status(seconds: u64) {
         let snap = state.snap.as_ref();
         println!(
             "{}",
-            serde_json::json!({"phase":phase,"source":snap.map(|_|"native"),"song_id":snap.and_then(|s|s.song_id.as_deref()),"queue_id":snap.and_then(|s|s.queue_id.as_deref()),"playing":snap.map(|s|s.playing),"position_ms":snap.map(|s|s.raw_ms),"quality":quality,"lines":lines,"timed_units":units,"native_artwork":snap.is_some_and(|s|s.native_artwork.is_some()),"lyric_source":snap.and_then(|s|s.lyric_source)})
+            serde_json::json!({
+                "phase": phase,
+                "source": snap.map(|_| "native"),
+                "song_id": snap.and_then(|s| s.song_id.as_deref()),
+                "queue_id": snap.and_then(|s| s.queue_id.as_deref()),
+                "playing": snap.map(|s| s.playing),
+                "position_ms": snap.map(|s| s.raw_ms),
+                "quality": quality,
+                "lines": lines,
+                "timed_units": units,
+                "native_artwork": snap.is_some_and(|s| s.native_artwork.is_some()),
+                "lyric_source": snap.and_then(|s| s.lyric_source),
+            })
         );
     }
 }

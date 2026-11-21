@@ -126,27 +126,13 @@ pub(crate) fn ttml(adam_id: &str, since: Option<SystemTime>) -> Option<String> {
 }
 
 fn cache_root() -> Option<PathBuf> {
-    // SAFETY: Shell supplies an owned, null-terminated path that is copied before free.
-    let base = unsafe { known_folder(&windows::Win32::UI::Shell::FOLDERID_LocalAppData) }?;
+    let base = crate::win::known_folder(&windows::Win32::UI::Shell::FOLDERID_LocalAppData)?;
     let root = base
         .join("Packages")
         .join(PACKAGE_FAMILY)
         .join("AC")
         .join("INetCache");
     root.is_dir().then_some(root)
-}
-
-unsafe fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath},
-    };
-    unsafe {
-        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
-        let value = PathBuf::from(path.to_string().ok()?);
-        CoTaskMemFree(Some(path.as_ptr().cast()));
-        Some(value)
-    }
 }
 
 fn find(root: &Path, adam_id: &str, since: Option<SystemTime>) -> Option<String> {

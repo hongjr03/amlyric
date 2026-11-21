@@ -9,7 +9,6 @@ edition = "2024"
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-emath = "0.37"
 sha2 = "0.10"
 windows = "0.62.2"
 windows-core = "0.62.2"
@@ -27,12 +26,14 @@ edition.workspace = true
 amlyric-core.workspace = true
 amlyric-playback.workspace = true
 amlyric-audio.workspace = true
-# WGPU presents premultiplied alpha to the Windows desktop compositor.
-eframe = { version = "0.37.0", default-features = false, features = ["wgpu_no_default_features", "default_fonts"] }
-# Only the DX12 backend is used (see overlay/window.rs), so the Vulkan, GLES and
-# WebGPU backends are not compiled in.
+# Only the DX12 backend is used (DirectComposition via DxgiFromVisual).
 wgpu = { version = "30", default-features = false, features = ["dx12", "std", "wgsl"] }
-egui = "0.37"
+winit = "0.30.13"
+cosmic-text = "0.19"
+pollster = "1"
+raw-window-handle = "0.6"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -40,35 +41,13 @@ windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_UI_Shell",
-    "Win32_System_Com",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
-raw-window-handle = "0.6"
-winit = "0.30.13"
-rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
 
-# Only the independent diagnostic examples need these extra features.
-[dev-dependencies]
-# The GPU field readback test drives its own headless device.
-pollster = "1"
-windows = { workspace = true, features = [
-    "Media_Control",
-    "Win32_System_Diagnostics_ToolHelp",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Threading",
-] }
-windows-future = "0.3"
-
-# The background mesh is rebuilt from the shared flow every frame; unoptimised
-# it costs more than the rest of the overlay's frame budget, so the small core
-# crate keeps optimisation in dev builds.
 [profile.dev.package.amlyric-core]
 opt-level = 2
 
-# Smaller, faster release: one codegen unit, whole-program LTO, no unwinder and
-# no symbol table in the shipped executable.
 [profile.release]
 opt-level = "s"
 lto = "fat"

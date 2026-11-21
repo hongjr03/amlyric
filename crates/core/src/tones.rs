@@ -138,7 +138,7 @@ fn co_active(lyrics: &Lyrics, agents: &[String]) -> Vec<(usize, usize)> {
     pairs
 }
 
-/// Hue families of the cover, and whether it is effectively monochrome.
+/// Hue families of the cover in OKLab, and whether it is effectively monochrome.
 fn analyse(cover: &Cover) -> (Vec<f32>, bool) {
     let mut buckets = [0.0_f64; 24];
     let mut chroma_total = 0.0;
@@ -153,7 +153,7 @@ fn analyse(cover: &Cover) -> (Vec<f32>, bool) {
             pixel[1] as f64 / 255.0,
             pixel[2] as f64 / 255.0,
         ];
-        let [_, a, b] = to_lab(rgb);
+        let [_, a, b] = srgb_to_oklab(rgb);
         let chroma = (a * a + b * b).sqrt();
         chroma_total += chroma * alpha;
         weight_total += alpha;
@@ -190,20 +190,20 @@ fn candidates(families: &[f32], monochrome: bool) -> Vec<[f32; 3]> {
     if monochrome || families.is_empty() {
         for i in 0..MAX_VOICES {
             let l = 0.20 + 0.24 * i as f64 / (MAX_VOICES - 1) as f64;
-            tones.push(lab_to_rgb(l, 0.0, 0.0));
+            tones.push(oklab_to_srgb(l, 0.0, 0.0));
         }
         return tones;
     }
     if families.len() >= 2 {
         for hue in families.iter().take(4) {
             for (l, c, tilt) in [(0.32, 0.075, -0.10), (0.41, 0.055, 0.10)] {
-                tones.push(lab_to_rgb(l, c, *hue as f64 + tilt));
+                tones.push(oklab_to_srgb(l, c, *hue as f64 + tilt));
             }
         }
         while tones.len() < MAX_VOICES {
             let i = tones.len();
             let l = 0.24 + 0.20 * (i % 4) as f64 / 3.0;
-            tones.push(lab_to_rgb(l, 0.070, families[i % families.len()] as f64));
+            tones.push(oklab_to_srgb(l, 0.070, families[i % families.len()] as f64));
         }
         tones.truncate(MAX_VOICES);
         return tones;
@@ -213,7 +213,7 @@ fn candidates(families: &[f32], monochrome: bool) -> Vec<[f32; 3]> {
         let t = i as f64 / (MAX_VOICES - 1) as f64;
         let l = 0.26 + 0.18 * t;
         let c = 0.085 - 0.030 * t;
-        tones.push(lab_to_rgb(l, c, families[0] as f64));
+        tones.push(oklab_to_srgb(l, c, families[0] as f64));
     }
     tones
 }
@@ -221,11 +221,22 @@ fn candidates(families: &[f32], monochrome: bool) -> Vec<[f32; 3]> {
 /// Exact max-min assignment: maximise the smallest ΔE00 between co-active voices,
 /// then the total separation. Exhaustive for up to eight voices.
 fn assign(candidates: &[[f32; 3]], count: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
-    let count = count.min(candidates.len());
+    let count = count.min(candidates.len()).min(MAX_VOICES);
     if count == 0 {
         return Vec::new();
     }
-    let labs: Vec<[f64; 3]> = candidates.iter().map(|&c| to_lab(rgb_f64(c))).collect();
+    let labs: Vec<[f64; 3]> = candidates
+        .iter()
+        .map(|&c| srgb_to_cielab(rgb_f64(c)))
+        .collect();
+    let mut dist = [[0.0_f64; MAX_VOICES]; MAX_VOICES];
+    for (i, row) in dist.iter_mut().enumerate().take(labs.len()) {
+        for (j, cell) in row.iter_mut().enumerate().take(labs.len()) {
+            if i != j {
+                *cell = delta_e00(labs[i], labs[j]);
+            }
+        }
+    }
     let score = |slots: &[usize]| -> (f64, f64) {
         if pairs.is_empty() {
             return (f64::INFINITY, 0.0);
@@ -236,43 +247,21 @@ fn assign(candidates: &[[f32; 3]], count: usize, pairs: &[(usize, usize)]) -> Ve
             if a >= slots.len() || b >= slots.len() {
                 continue;
             }
-            let d = delta_e00(labs[slots[a]], labs[slots[b]]);
+            let d = dist[slots[a]][slots[b]];
             min = min.min(d);
             sum += d;
         }
         (min, sum)
     };
-    if count > 9 {
-        // Far-point greedy keeps the cost bounded for unusually large documents.
-        let mut slots = vec![0];
-        while slots.len() < count {
-            let next = (0..candidates.len())
-                .filter(|i| !slots.contains(i))
-                .max_by(|&a, &b| {
-                    let da = slots
-                        .iter()
-                        .map(|&s| delta_e00(labs[a], labs[s]))
-                        .fold(f64::INFINITY, f64::min);
-                    let db = slots
-                        .iter()
-                        .map(|&s| delta_e00(labs[b], labs[s]))
-                        .fold(f64::INFINITY, f64::min);
-                    da.total_cmp(&db)
-                })
-                .unwrap_or(0);
-            slots.push(next);
-        }
-        return slots;
-    }
     let mut best = (f64::NEG_INFINITY, f64::NEG_INFINITY, (0..count).collect());
     let mut slots = vec![0usize; count];
-    let mut used = [false; 8];
+    let mut used = [false; MAX_VOICES];
     fn walk(
         depth: usize,
         count: usize,
         candidates: usize,
         slots: &mut Vec<usize>,
-        used: &mut [bool; 8],
+        used: &mut [bool; MAX_VOICES],
         score: &impl Fn(&[usize]) -> (f64, f64),
         best: &mut (f64, f64, Vec<usize>),
     ) {
@@ -325,7 +314,19 @@ fn gamma(v: f64) -> f64 {
     }
 }
 
-fn to_lab(rgb: [f64; 3]) -> [f64; 3] {
+fn srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = rgb.map(linear);
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    [
+        0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s,
+        1.977_998_495_1 * l - 2.428_592_205_0 * m + 0.450_593_709_9 * s,
+        0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766_0 * s,
+    ]
+}
+
+fn srgb_to_cielab(rgb: [f64; 3]) -> [f64; 3] {
     let [r, g, b] = rgb.map(linear);
     let x = 0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b;
     let y = 0.212_672_9 * r + 0.715_152_2 * g + 0.072_175_0 * b;
@@ -341,7 +342,7 @@ fn to_lab(rgb: [f64; 3]) -> [f64; 3] {
     [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
 }
 
-fn lab_to_rgb(l: f64, chroma: f64, hue: f64) -> [f32; 3] {
+fn oklab_to_srgb(l: f64, chroma: f64, hue: f64) -> [f32; 3] {
     // OKLab lightness/chroma/hue, kept in the dark band that preserves 7:1 text.
     let a = chroma * hue.cos();
     let b = chroma * hue.sin();
@@ -414,4 +415,49 @@ pub fn delta_e00(one: [f64; 3], two: [f64; 3]) -> f64 {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn near_gray_cover_triggers_monochrome_ladder() {
+        let cover = Cover::filled(16, 16, [0x80, 0x80, 0x81]);
+        let lyrics = crate::parse(
+            r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+                <p begin="0" end="2" ttm:agent="v1">a</p>
+                <p begin="0" end="2" ttm:agent="v2">b</p>
+            </body></tt>"#,
+        )
+        .unwrap();
+        let tones = VoiceTones::build(Some(&cover), &lyrics);
+        assert!(tones.monochrome);
+        let (_, m1) = tones.tone(&["v1".into()]).unwrap();
+        let (_, m2) = tones.tone(&["v2".into()]).unwrap();
+        assert_ne!(m1, m2);
+    }
+
+    #[test]
+    fn colourful_coactive_voices_get_high_perceptual_separation() {
+        let mut rgba = vec![0u8; 16 * 16 * 4];
+        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            px.copy_from_slice(if i < 128 {
+                &[220, 40, 40, 255]
+            } else {
+                &[40, 120, 230, 255]
+            });
+        }
+        let cover = Cover::new(16, 16, rgba);
+        let lyrics = crate::parse(
+            r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+                <p begin="0" end="4" ttm:agent="v1">a</p>
+                <p begin="1" end="5" ttm:agent="v2">b</p>
+            </body></tt>"#,
+        )
+        .unwrap();
+        let tones = VoiceTones::build(Some(&cover), &lyrics);
+        assert!(!tones.monochrome);
+        let (c1, _) = tones.tone(&["v1".into()]).unwrap();
+        let (c2, _) = tones.tone(&["v2".into()]).unwrap();
+        let de = delta_e00(srgb_to_cielab(rgb_f64(c1)), srgb_to_cielab(rgb_f64(c2)));
+        assert!(de > 10.0, "expected clear separation, got ΔE00={de}");
+    }
+}

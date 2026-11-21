@@ -19,8 +19,8 @@ final class WindowPool {
         self.display = display
     }
 
-    func apply(scene: CoreFFI.Scene, surfaces: [Surface], wash: CGImage?,
-               artwork: CGImage?, view: CoreFFI.FieldView, coverImage: NSImage?) {
+    func apply(scene: CoreFFI.Scene, surfaces: [Surface], fieldImage: CGImage?,
+               coverImage: NSImage?) {
         let field = MeshRenderer.fieldRect(cover: scene.cover)
         var specs: [(String, Surface, Bool)] = [
             ("cover", Surface(id: "cover", rect: scene.cover, opacity: 1, role: .status,
@@ -42,8 +42,8 @@ final class WindowPool {
             }()
             window.apply(surface: surface,
                          frame: PlacementSnap.rect(display.frame(for: surface.rect)),
-                         wash: isCover ? nil : wash, artwork: isCover ? nil : artwork,
-                         field: field, view: view,
+                         fieldImage: isCover ? nil : fieldImage,
+                         field: field,
                          coverImage: coverImage, isCover: isCover)
             if isHidden { window.orderOut(nil) }
         }

@@ -21,10 +21,6 @@ public struct RGB: Equatable, Sendable {
 
     public static let white = RGB(1, 1, 1)
     public static let neutral = RGB(0.18, 0.20, 0.21)
-    public static let neutralPalette: [RGB] = [
-        RGB(0.14, 0.18, 0.21), RGB(0.19, 0.20, 0.22),
-        RGB(0.13, 0.17, 0.19), RGB(0.20, 0.17, 0.18),
-    ]
 
     public var cgColor: CGColor { CGColor(red: r, green: g, blue: b, alpha: 1) }
     public var nsColor: NSColor { NSColor(calibratedRed: r, green: g, blue: b, alpha: 1) }
@@ -131,43 +127,28 @@ public final class FixedTextMeasurer: CoreFFI.TextMeasuring {
 }
 
 /// Decode the client's artwork once: a display image, the 64x64 pixels the
-/// shared core uses for palette and tones, and the blurred field texture the
-/// Windows overlay also uploads (128x128 source, 160x128 field).
+/// shared core uses for tone assignment, and the 128x128 RGBA image fed into
+/// the beat-reactive aurora fluid field.
 public enum CoverImage {
     public static let fieldSourceSide = 128
-    public static let fieldColumns = 160
-    public static let fieldRows = 128
 
     public static func decode(_ data: Data)
-        -> (image: NSImage?, palette: [RGB], cover: Cover?, field: CGImage?) {
+        -> (image: NSImage?, cover: Cover?, rgba128: Data?) {
         let image = NSImage(data: data)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let thumbnail = thumbnail(source, side: 64) else {
-            return (image, RGB.neutralPalette, nil, nil)
+              let pixels64 = rgba(source, side: 64),
+              let cover = Cover(rgba: pixels64) else {
+            return (image, nil, nil)
         }
-        let side = 64
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let context = pixels.withUnsafeMutableBytes({ raw -> CGContext? in
-            CGContext(data: raw.baseAddress, width: side, height: side,
-                      bitsPerComponent: 8, bytesPerRow: side * 4,
-                      space: CGColorSpaceCreateDeviceRGB(),
-                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        }) else {
-            return (image, RGB.neutralPalette, nil, nil)
-        }
-        // A CGBitmapContext's first row is the image's top row; no flip here.
-        context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
-        guard let cover = Cover(rgba: pixels) else {
-            return (image, RGB.neutralPalette, nil, nil)
-        }
-        return (image, cover.palette.map { RGB($0) }, cover, field(source))
+        let rgba128 = rgba(source, side: fieldSourceSide).map { Data($0) }
+        return (image, cover, rgba128)
     }
 
-    /// The cover's own texture, blurred into the shared dark band. `nil` keeps
-    /// the palette-only background, exactly like the Windows build.
-    private static func field(_ source: CGImageSource) -> CGImage? {
-        let side = fieldSourceSide
-        guard let thumbnail = thumbnail(source, side: side) else { return nil }
+    private static func rgba(_ source: CGImageSource, side: Int) -> [UInt8]? {
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceThumbnailMaxPixelSize: side,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+        ] as CFDictionary) else { return nil }
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         guard let context = pixels.withUnsafeMutableBytes({ raw -> CGContext? in
             CGContext(data: raw.baseAddress, width: side, height: side,
@@ -175,35 +156,19 @@ public enum CoverImage {
                       space: CGColorSpaceCreateDeviceRGB(),
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }) else { return nil }
+        // A CGBitmapContext's first row is the image's top row; no flip here.
         context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
-        guard let blurred = CoreFFI.artworkField(source: Data(pixels), width: side, height: side)
-        else { return nil }
-        return MeshRenderer.image(blurred, width: fieldColumns, height: fieldRows)
-    }
-
-    private static func thumbnail(_ source: CGImageSource, side: Int) -> CGImage? {
-        CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceThumbnailMaxPixelSize: side,
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-        ] as CFDictionary)
+        return pixels
     }
 }
 
-/// The shared 1200x1000 field: every bubble clips its own window onto it.
-///
-/// Two layers, the same two the Windows overlay paints: the cover's blurred
-/// texture, then the palette flow over it at 45%, so a static cover still
-/// moves. Both sample through the same zoom-and-drift window.
+/// The shared 1200x1000 field: every bubble samples its own window of the
+/// single-pass beat-reactive aurora texture rendered by `amlyric-core`.
 public enum MeshRenderer {
     public static let fieldWidth: CGFloat = 1200
     public static let fieldHeight: CGFloat = 1000
-    /// Shared field resolution (`amlyric_core::background::MESH`). A 200x64
-    /// bubble covers about 21x7 of these texels, which is the minimum where the
-    /// motion still reads inside one bubble; 64x24 left 11x1.5 and flattened it.
     public static let meshColumns = 128
     public static let meshRows = 107
-    /// Share of the palette wash over the cover texture (Windows: `0.45`).
-    static let washOverArtwork: CGFloat = 0.45
 
     public static func fieldRect(cover: CGRect) -> CGRect {
         CGRect(x: cover.minX - fieldWidth / 2, y: cover.minY - fieldHeight / 2,
@@ -220,34 +185,19 @@ public enum MeshRenderer {
         }
     }
 
-    /// Where the whole field texture has to go so that the bubble shows the
-    /// window the flow asks for. Mirrors the Windows `paint_surface` sampler.
-    public static func textureRect(rect: CGRect, mesh: CGFloat, field: CGRect,
-                                   view: CoreFFI.FieldView) -> CGRect {
-        // A mesh scale other than 1 samples the same field at a different
-        // frequency, so near-monochrome voices differ by texture, not hue.
+    /// Where the whole field texture has to go so that the bubble shows its
+    /// window onto the shared aurora field. Mirrors the Windows `bubble.wgsl`
+    /// UV mapping.
+    public static func textureRect(rect: CGRect, mesh: CGFloat, field: CGRect) -> CGRect {
         let scale = max(mesh, 0.5)
         let centre = CGPoint(x: rect.midX, y: rect.midY)
         let sampled = CGRect(x: centre.x + (rect.minX - centre.x) * scale,
                              y: centre.y + (rect.minY - centre.y) * scale,
                              width: rect.width * scale, height: rect.height * scale)
-        var uv = CGRect(x: (sampled.minX - field.minX) / field.width,
+        let uv = CGRect(x: (sampled.minX - field.minX) / field.width,
                         y: (sampled.minY - field.minY) / field.height,
                         width: sampled.width / field.width,
                         height: sampled.height / field.height)
-        // Slow zoom and drift of the sampled window: the field itself is static
-        // per track, so this is what the eye reads as motion.
-        var half = CGSize(width: uv.width / (2 * max(view.zoom.width, 0.01)),
-                          height: uv.height / (2 * max(view.zoom.height, 0.01)))
-        func inside(_ value: CGFloat, _ half: CGFloat) -> CGFloat {
-            half >= 0.5 ? 0.5 : min(max(value, half), 1 - half)
-        }
-        let centreUV = CGPoint(x: inside(uv.midX + view.drift.width, half.width),
-                               y: inside(uv.midY + view.drift.height, half.height))
-        half.width = min(half.width, 0.5)
-        half.height = min(half.height, 0.5)
-        uv = CGRect(x: centreUV.x - half.width, y: centreUV.y - half.height,
-                    width: half.width * 2, height: half.height * 2)
         guard uv.width > 0, uv.height > 0 else { return rect }
         return CGRect(x: rect.minX - uv.minX * rect.width / uv.width,
                       y: rect.minY - uv.minY * rect.height / uv.height,
@@ -255,21 +205,18 @@ public enum MeshRenderer {
                       height: rect.height / uv.height)
     }
 
-    /// `rect` and `field` are in the layout's screen-local space; the drawing
-    /// happens in the bubble view's own space, so both are rebased on the
-    /// bubble's origin first. Skipping that put the texture outside the view.
-    public static func paint(wash: CGImage?, artwork: CGImage?, rect: CGRect, mesh: CGFloat,
-                             field: CGRect, view: CoreFFI.FieldView, role: Role,
-                             tint: RGB, bounds: CGRect, context: CGContext) {
+    public static func paint(fieldImage: CGImage?, rect: CGRect, mesh: CGFloat,
+                             field: CGRect, role: Role, tint: RGB,
+                             bounds: CGRect, context: CGContext) {
         let bubble = CGRect(origin: .zero, size: rect.size)
         let localField = CGRect(x: field.minX - rect.minX, y: field.minY - rect.minY,
                                 width: field.width, height: field.height)
-        let target = textureRect(rect: bubble, mesh: mesh, field: localField, view: view)
-        if let artwork {
-            draw(artwork, in: target, alpha: 1, context: context)
-        }
-        if let wash {
-            draw(wash, in: target, alpha: artwork == nil ? 1 : washOverArtwork, context: context)
+        let target = textureRect(rect: bubble, mesh: mesh, field: localField)
+        if let fieldImage {
+            draw(fieldImage, in: target, context: context)
+        } else {
+            context.setFillColor(NSColor(calibratedWhite: 0.08, alpha: 1).cgColor)
+            context.fill(bounds)
         }
         if role == .backing || role == .translation {
             context.setFillColor(NSColor(calibratedWhite: 0, alpha: 22 / 255).cgColor)
@@ -277,17 +224,15 @@ public enum MeshRenderer {
         }
         if tint != .white {
             context.setFillColor(NSColor(calibratedRed: tint.r, green: tint.g,
-                                         blue: tint.b, alpha: 92 / 255).cgColor)
+                                         blue: tint.b, alpha: 72 / 255).cgColor)
             context.fill(bounds)
         }
     }
 
-    private static func draw(_ image: CGImage, in target: CGRect, alpha: CGFloat,
-                             context: CGContext) {
+    private static func draw(_ image: CGImage, in target: CGRect, context: CGContext) {
         // CGImage is top-row-first while the flipped view's context grows
         // downwards; flip around the field rect so the texture is upright.
         context.saveGState()
-        context.setAlpha(alpha)
         context.translateBy(x: target.minX, y: target.maxY)
         context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))

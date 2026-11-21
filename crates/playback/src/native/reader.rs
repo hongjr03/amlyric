@@ -299,7 +299,9 @@ impl<M: Memory> Reader<M> {
             self.discover()?;
         }
         let factory = self.factory.unwrap();
-        self.typed(factory, layout.factory)?;
+        if self.typed(factory, layout.factory).is_err() {
+            return Err(Error::FactoryLost);
+        }
         let player = self.number(factory + layout.factory_current as u64)?;
         self.typed(player, layout.player)?;
         let item = self.number(player + layout.player_item as u64)?;
@@ -329,7 +331,8 @@ impl<M: Memory> Reader<M> {
             + 8;
         let fields = self.memory.read(item, span)?;
         let queue = i64_at(&fields, layout.item_queue);
-        let descriptor = u64_at(&fields, self.descriptor_offset(&fields)?);
+        let desc_offset = self.descriptor_offset(&fields)?;
+        let descriptor = u64_at(&fields, desc_offset);
         self.typed(descriptor, layout.descriptor)?;
         let flags = self.memory.read(state + layout.state_flags as u64, 3)?;
         if flags.iter().any(|b| *b > 1) {
@@ -385,8 +388,10 @@ impl<M: Memory> Reader<M> {
                 return Err(Error::Transition);
             }
         }
+        if self.typed(factory, layout.factory).is_err() {
+            return Err(Error::FactoryLost);
+        }
         for (address, kind) in [
-            (factory, layout.factory),
             (player, layout.player),
             (item, layout.item),
             (state, layout.state),
@@ -397,8 +402,8 @@ impl<M: Memory> Reader<M> {
         if self.number(factory + layout.factory_current as u64)? != player
             || self.number(player + layout.player_item as u64)? != item
             || self.number(player + layout.player_state as u64)? != state
-            || self.memory.read(item + layout.item_queue as u64, 16)?
-                != fields[layout.item_queue..layout.item_queue + 16]
+            || i64_at(&self.memory.read(item + layout.item_queue as u64, 8)?, 0) != queue
+            || self.number(item + desc_offset as u64)? != descriptor
             || self.number(item + layout.item_lyrics as u64)? != lyrics
             || self.memory.read(state + layout.state_flags as u64, 3)? != flags
             || self.number(item + layout.item_title as u64)? != u64_at(&fields, layout.item_title)

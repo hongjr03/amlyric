@@ -5,6 +5,5 @@ edition.workspace = true
 
 [dependencies]
 rustfft = "6.4"
-emath.workspace = true
 quick-xml = "0.42.0"
 serde.workspace = true

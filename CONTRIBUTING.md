@@ -1,58 +1,45 @@
-# Development
+# 协作与开发指南
 
-Build on Windows x64 with stable Rust and a DX12-capable adapter. Runtime has no extra login, HTTP client, curl, WebView2 or Python dependency. SQLite is bundled for read-only client artwork indices. See [architecture](docs/architecture.md) for ownership and [README](README.md) for product behavior.
+欢迎对 `amlyric` 提交改进！为保证项目精简、跨端一致且安全可控，请遵循以下规范。
 
-Run the normal checks before committing:
+## Workspace 目录约定
+
+- 核心逻辑放在 `crates/`（Windows 独立前端在 `src/`，macOS Swift 工程在 `macos/`）。
+- Rust 模块请使用 **文件名 + 同名子目录**（例如 `src/app.rs` 与 `src/app/`），禁止引入 `mod.rs`。
+- `crates/core` 与 `crates/ffi` 必须保持零窗口系统、零平台 GUI 库和零进程/文件系统副作用依赖。
+
+## 跨端 FFI 约束
+
+修改 `crates/ffi/src/lib.rs` 中导出的任何结构体或函数签名后，必须同步重新生成 C 头文件并保持 `usize_is_size_t = true`（确保 macOS Swift 映射为 `Int`）：
+
+```powershell
+$env:AMLYRIC_UPDATE_HEADER="1"
+cargo test -p amlyric-ffi
+Remove-Item Env:AMLYRIC_UPDATE_HEADER
+```
+
+并同步检查 `crates/ffi/smoke.swift` 与 `macos/Sources/` 中的 Swift 调用方与 `AmlyricChecks`。
+
+## 测试原则
+
+- 只编写高信号、低冗余的精准单测/回归测试（核心算法、状态机转换、真实边界缺陷回归），避免堆砌冗长低价值夹具或跨端重复覆盖的样式验证。
+- 所有只读集成探索（如 Apple Music 本机状态观测）保持 `#[ignore]`。
+
+## 提交前验证
+
+在 Windows 上确认以下检查全部零警告通过：
 
 ```powershell
 cargo fmt --all --check
-cargo test --workspace --locked --all-targets
-cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo test --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build --release
 ```
 
-A pinned toolchain is also available on any host through the flake. Only `amlyric-core` and `amlyric-ffi` are platform-neutral; the root crate, `amlyric-playback` and `amlyric-audio` reach into Win32 and are deliberately not built here.
+在 macOS 上同时执行 `./macos/Scripts/build-ffi.sh` 与 `swift test --package-path macos`（或 `amlyric selftest`）。
 
-```bash
-nix develop                       # cargo, rustc, rustfmt, clippy
-cargo test -p amlyric-core        # model, clock, geometry, tones and flow on any host
-cargo test -p amlyric-ffi         # the C ABI the macOS app links
-nix flake check                   # cargo fmt --check + the same model tests, hermetic
-```
+## 只读安全红线
 
-The macOS port is built with the Swift toolchain from Xcode Command Line Tools (`cd macos && swift build`); Nix does not provide Swift for Darwin. `macos/.build` is ignored, so the flake source stays small.
-
-Native model tests use deterministic sparse memory, not a live Apple process. Process integration tests invoke Cargo's built exe with an empty PATH; Apple Music need not be open. They verify worker startup/protocol, EOF/stop, bounded commands and disabled-source behavior. Do not replace missing native identity with SMTC or search to make a test pass.
-
-Tests requiring a desktop, current client resources or audio are explicitly ignored. Build the real exe first; its worker is also used by the ignored artwork diagnostic:
-
-```powershell
-cargo build --locked
-cargo test --locked visual_fixture -- --ignored --nocapture
-cargo test --locked current_native_assets -- --ignored --nocapture
-# Optional: AMLYRIC_TEST_ARTWORK_URI=<exact previously observed native URI>
-cargo test --locked cached_native_artwork_probe -- --ignored --nocapture
-cargo test --locked -p amlyric-audio live_meter -- --ignored --nocapture
-cargo test --locked -p amlyric-audio live_spectrum -- --ignored --nocapture
-```
-
-Optional client-asset probe (counts only, no lyric text) reads the response the client already cached for one catalog id:
-
-```powershell
-$env:AMLYRIC_TEST_ADAM_ID = "1598246571"
-cargo test --locked -p amlyric-playback cache::tests::cached_asset_probe -- --ignored --nocapture
-```
-
-`AMLYRIC_UI_SCENE=duet`, `translation`, `short` or `no-lyrics` selects another synthetic visual fixture. Generated screenshots go to the temporary directory. Generation and geometry assertions are not human visual acceptance.
-
-Optional desktop checks require Python's standard library. The bubble check launches six synthetic Rust fixtures and briefly sends real mouse input, preserves foreground focus and restores cursor/config; it sends no playback controls. Former fixed-window corner/drag/resize scripts and the region-only experiment were removed. `win32.py` supplies shared input helpers; `bubble_region.py --host x y` supplies the independent-process backdrop. Current checks are:
-
-```powershell
-python tests/desktop/bubbles.py
-python tests/desktop/bubble_alpha.py
-```
-
-The alpha check samples actual desktop pixels over an independent-process backdrop at six opacities. It verifies the production WGPU DX12 DirectComposition path; rendered screenshot alpha and hit-test regions alone cannot establish correct desktop fades. Run desktop checks sequentially, close an overlapping live overlay normally, and avoid moving the mouse during the drag check. The alpha probe overrides only test-fixture surfaces and never writes user config.
-
-Store validation summaries under `docs/validation/`; log identities, timings, counts and outcomes only. Do not commit credentials, raw TTML or PCM. Keep historical research evidence distinct from current behavior. Profile updates must establish the new package/hash/layout before adding support; copying offsets into a permissive fallback is not validation.
-
-Keep changes within the owning crate/module. Use `name.rs` plus `name/` for ordinary modules, never `name/mod.rs`; crate roots use `lib.rs`. Each library must compile independently. Core has no UI/Windows dependencies; audio never selects a song or drives the lyric clock. Preserve 29px main vocals, independent concurrent parts, real word timing, common side alignment, cover baseline and nonactivating whole-group dragging. Fixed viewport dimensions, singer-based side assignment and edge resizing are historical behavior superseded by the approved bubble design. Native input regions must follow the animated visible surfaces; empty space must pass input through to other applications.
+- 不对 Apple Music 注入代码、写入内存或发送模拟键鼠/UI 自动化指令。
+- 不携带 Apple 账号、Cookie、Developer Token 或任何在线歌词搜索接口。
+- 歌词时间进度严格以播放器只读时间轴为真源，不依据音频频谱伪造或推动歌词时间戳。

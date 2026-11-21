@@ -114,8 +114,6 @@ public enum CoreFFI {
 
     public final class Cover {
         let raw: OpaquePointer
-        /// Four spatial swatches, each RGB in 0...1.
-        public let palette: [[Float]]
 
         public init?(rgba: [UInt8], width: Int = 64, height: Int = 64) {
             guard width > 0, height > 0, rgba.count == width * height * 4 else { return nil }
@@ -123,11 +121,6 @@ public enum CoreFFI {
                 amlyric_cover_new(UInt32(width), UInt32(height), $0.baseAddress)
             }) else { return nil }
             self.raw = raw
-            var flat = [Float](repeating: 0, count: 12)
-            flat.withUnsafeMutableBufferPointer { amlyric_cover_palette(raw, $0.baseAddress) }
-            palette = stride(from: 0, to: 12, by: 3).map {
-                [flat[$0], flat[$0 + 1], flat[$0 + 2]]
-            }
         }
 
         deinit { amlyric_cover_free(raw) }
@@ -225,47 +218,8 @@ public enum CoreFFI {
     }
 
     /// Sampling transform of the shared field.
-    /// Floats in the packed audio contract (`amlyric_core::background::Audio`).
-    public static let audioFloats = 9
-
-    public struct FieldView: Equatable, Sendable {
-        public let zoom: CGSize
-        public let drift: CGSize
-
-        public init(zoom: CGSize, drift: CGSize) {
-            self.zoom = zoom
-            self.drift = drift
-        }
-
-        public static let still = FieldView(zoom: CGSize(width: 1, height: 1), drift: .zero)
-    }
-
-    /// Blurred, cover-fitted artwork as the shared field texture: the same
-    /// `artwork_field` the Windows overlay uploads, so the two backgrounds are
-    /// made from the same bytes.
-    public static func artworkField(source: Data, width: Int, height: Int,
-                                    columns: Int = CoverImage.fieldColumns,
-                                    rows: Int = CoverImage.fieldRows) -> Data? {
-        guard width > 1, height > 1, columns > 1, rows > 1,
-              source.count >= width * height * 4 else { return nil }
-        let needed = source.withUnsafeBytes { raw -> Int in
-            amlyric_artwork_field(raw.bindMemory(to: UInt8.self).baseAddress,
-                                  UInt32(width), UInt32(height),
-                                  UInt32(columns), UInt32(rows), nil, 0)
-        }
-        guard needed > 0 else { return nil }
-        var bytes = [UInt8](repeating: 0, count: needed)
-        let written = source.withUnsafeBytes { raw -> Int in
-            bytes.withUnsafeMutableBufferPointer { out in
-                amlyric_artwork_field(raw.bindMemory(to: UInt8.self).baseAddress,
-                                      UInt32(width), UInt32(height),
-                                      UInt32(columns), UInt32(rows),
-                                      out.baseAddress, out.count)
-            }
-        }
-        guard written == needed else { return nil }
-        return Data(bytes)
-    }
+    /// Floats in the packed audio contract (`[low, mid, high, flux, kick]`).
+    public static let audioFloats = 5
 
     public final class Background {
         private let raw: OpaquePointer
@@ -277,51 +231,50 @@ public enum CoreFFI {
 
         deinit { amlyric_background_free(raw) }
 
-        /// `audio` is the nine packed floats of `background::Audio`, or nil when
-        /// the platform captures nothing.
-        public func advance(now: TimeInterval, palette: [[Float]], level: CGFloat,
-                            audio: [Float]?, playing: Bool) {
-            var flat = palette.flatMap { $0 }
-            if flat.count < 12 { flat += [Float](repeating: 0, count: 12 - flat.count) }
-            flat.withUnsafeMutableBufferPointer { paletteBuffer in
-                if let audio, audio.count >= CoreFFI.audioFloats {
-                    audio.withUnsafeBufferPointer { audioBuffer in
-                        amlyric_background_advance(
-                            raw, now, paletteBuffer.baseAddress, Float(level),
-                            audioBuffer.baseAddress, playing ? 1 : 0
-                        )
-                    }
-                } else {
+        /// Supply a decoded 128x128 RGBA artwork image to blur and crossfade into,
+        /// or nil to fade cleanly back to the neutral backdrop.
+        public func setCover(rgba: Data?, width: Int = CoverImage.fieldSourceSide,
+                             height: Int = CoverImage.fieldSourceSide) {
+            guard let rgba, width > 0, height > 0, rgba.count >= width * height * 4 else {
+                amlyric_background_set_cover(raw, nil, 0, 0)
+                return
+            }
+            rgba.withUnsafeBytes { rawBytes in
+                amlyric_background_set_cover(
+                    raw,
+                    rawBytes.bindMemory(to: UInt8.self).baseAddress,
+                    UInt32(width),
+                    UInt32(height)
+                )
+            }
+        }
+
+        /// Advance the beat-reactive fluid state. Returns true while motion or crossfade is active.
+        @discardableResult
+        public func advance(now: TimeInterval, level: CGFloat, audio: [Float]?, playing: Bool) -> Bool {
+            let animating: Int32 = if let audio, audio.count >= CoreFFI.audioFloats {
+                audio.withUnsafeBufferPointer { audioBuffer in
                     amlyric_background_advance(
-                        raw, now, paletteBuffer.baseAddress, Float(level), nil, playing ? 1 : 0
+                        raw, now, Float(level), audioBuffer.baseAddress, playing ? 1 : 0
                     )
                 }
+            } else {
+                amlyric_background_advance(raw, now, Float(level), nil, playing ? 1 : 0)
             }
+            return animating != 0
         }
 
-        /// Zoom and drift every bubble applies to its sampled window of the
-        /// field. Windows samples with the same transform, so both platforms
-        /// move identically.
-        public func view() -> FieldView {
-            var values = [Float](repeating: 0, count: 4)
-            let written = values.withUnsafeMutableBufferPointer {
-                amlyric_background_view(raw, $0.baseAddress)
-            }
-            guard written == 4 else { return .still }
-            return FieldView(zoom: CGSize(width: CGFloat(values[0]), height: CGFloat(values[1])),
-                             drift: CGSize(width: CGFloat(values[2]), height: CGFloat(values[3])))
-        }
-
-        /// RGBA bytes for the shared mesh field.
-        public func mesh(width: Int, height: Int) -> Data? {
-            let needed = amlyric_background_mesh(
-                raw, UInt32(width), UInt32(height), nil, 0
+        /// RGBA bytes for the shared fluid field.
+        public func render(columns: Int = MeshRenderer.meshColumns,
+                           rows: Int = MeshRenderer.meshRows) -> Data? {
+            let needed = amlyric_background_render(
+                raw, UInt32(columns), UInt32(rows), nil, 0
             )
             guard needed > 0 else { return nil }
             var bytes = [UInt8](repeating: 0, count: needed)
             let written = bytes.withUnsafeMutableBufferPointer {
-                amlyric_background_mesh(raw, UInt32(width), UInt32(height),
-                                        $0.baseAddress, $0.count)
+                amlyric_background_render(raw, UInt32(columns), UInt32(rows),
+                                          $0.baseAddress, $0.count)
             }
             guard written == needed else { return nil }
             return Data(bytes)

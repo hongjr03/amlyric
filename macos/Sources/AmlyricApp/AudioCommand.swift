@@ -22,10 +22,8 @@ enum AudioCommand {
                                               "callbacks": levels.callbacks]
                 payload["peak"] = levels.peak.map { Double($0) } as Any? ?? NSNull()
                 payload["bands"] = levels.bands.map { $0.map { Double($0) } } as Any? ?? NSNull()
-                payload["width"] = levels.frame.map {
-                    $0.dropFirst(3).prefix(3).map { Double($0) }
-                } as Any? ?? NSNull()
-                payload["flux"] = levels.frame.map { Double($0[6]) } as Any? ?? NSNull()
+                payload["flux"] = levels.frame.map { Double($0[3]) } as Any? ?? NSNull()
+                payload["kick"] = levels.frame.map { Double($0[4]) } as Any? ?? NSNull()
 
                 if let data = try? JSONSerialization.data(withJSONObject: payload,
                                                           options: [.sortedKeys]),

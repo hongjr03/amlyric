@@ -1,8 +1,4 @@
 //! Client identity and package paths.
-//!
-//! The client version is not pinned: the player layout is derived from the
-//! binaries the client ships (see [`super::layout`]). What remains here is the
-//! package family name, which Windows keeps stable across upgrades.
 use super::layout::Layout;
 use std::path::Path;
 
@@ -18,14 +14,12 @@ pub(super) fn derive(directory: &Path) -> Result<Layout, String> {
 }
 
 /// True when the client's own Store/Radio artwork namespaces are present.
-///
-/// The reserved `1`/`2` library ids only mean `Store_1`/`Radio_2` inside the
-/// package's agent cache, so the mapping is accepted only when that cache
-/// exists. This is a data check, not a build check: it survives upgrades.
 pub fn package_caches_verified() -> bool {
     static VERIFIED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *VERIFIED.get_or_init(|| {
-        let Some(local) = local_app_data() else {
+        let Some(local) =
+            crate::win::known_folder(&windows::Win32::UI::Shell::FOLDERID_LocalAppData)
+        else {
             return false;
         };
         let agent = local
@@ -39,17 +33,4 @@ pub fn package_caches_verified() -> bool {
             .iter()
             .all(|name| agent.join(name).join("artwork.sqlite").is_file())
     })
-}
-
-fn local_app_data() -> Option<std::path::PathBuf> {
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
-    };
-    unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None).ok()?;
-        let value = std::path::PathBuf::from(path.to_string().ok()?);
-        CoTaskMemFree(Some(path.as_ptr().cast()));
-        Some(value)
-    }
 }

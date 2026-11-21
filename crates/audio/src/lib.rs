@@ -125,7 +125,7 @@ impl Meter {
                             spectrum.get_or_insert(Analysis::default()).combine(bands);
                         }
                     }
-                    *output.lock().unwrap() = Levels {
+                    *output.lock().unwrap_or_else(|e| e.into_inner()) = Levels {
                         peak: value.is_finite().then(|| value.clamp(0.0, 1.0)),
                         spectrum,
                     };
@@ -144,7 +144,7 @@ impl Meter {
         }
     }
     pub fn levels(&self) -> Levels {
-        *self.levels.lock().unwrap()
+        *self.levels.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 impl Drop for Meter {
@@ -243,7 +243,7 @@ mod tests {
             let mut valid = 0;
             let mut nonzero = [0; 3];
             let mut max = [0.0_f32; 3];
-            let mut max_width = [0.0_f32; 3];
+            let mut max_kick = 0.0_f32;
             let mut max_flux = 0.0_f32;
             let mut events = 0;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
@@ -256,8 +256,8 @@ mod tests {
                                 nonzero[i] += 1;
                             }
                             max[i] = max[i].max(bands.rms[i]);
-                            max_width[i] = max_width[i].max(bands.width()[i]);
                         }
+                        max_kick = max_kick.max(bands.kick);
                         max_flux = max_flux.max(bands.flux);
                         events += usize::from(bands.flux > 0.03);
                     }
@@ -268,7 +268,7 @@ mod tests {
                 "{}",
                 serde_json::json!({"capture_roots":captures.len(),"valid_samples":valid,
                     "nonzero_samples_by_band":nonzero,"max_rms":max,
-                    "max_width":max_width,"max_flux":max_flux,"onsets":events,
+                    "max_kick":max_kick,"max_flux":max_flux,"onsets":events,
                     "audio_saved":false})
             );
             assert!(valid > 0, "loopback activated but returned no packets");

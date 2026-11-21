@@ -262,7 +262,6 @@ fn build_line(
                     }
                 }
                 Content::Element(child) if child.attr("ttm:role") == Some("x-roman") => {}
-                Content::Element(child) if is_reading(child) => {}
                 Content::Element(child) if child.attr("ttm:role") == Some("x-bg") => {
                     if let Some(bg) = build_line(
                         child,
@@ -375,6 +374,9 @@ fn strip_outer_brackets(line: &mut Line) {
     }
     let head = first.len_utf8();
     let text = line.text[head..last_start].to_string();
+    if text.trim().is_empty() {
+        return;
+    }
     if let Some(translation) = line.translation.as_mut() {
         let mut chars = translation.char_indices();
         if let (Some((_, open)), Some((close_at, close))) =
@@ -385,9 +387,6 @@ fn strip_outer_brackets(line: &mut Line) {
         {
             *translation = translation[open.len_utf8()..close_at].to_string();
         }
-    }
-    if text.trim().is_empty() {
-        return;
     }
     let length = text.len();
     for syllable in &mut line.syllables {
@@ -467,7 +466,14 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
     let chosen = translations
         .into_iter()
         .filter(|(_, m)| !m.is_empty())
-        .max_by_key(|(l, m)| (l.starts_with("zh-Hans"), m.len()));
+        .max_by_key(|(l, m)| {
+            (
+                l.starts_with("zh-Hans"),
+                l.starts_with("zh-Hant"),
+                l.starts_with("zh"),
+                m.len(),
+            )
+        });
     let (tr_lang, tr_map) = chosen.unwrap_or_default();
     let mut lines = vec![];
     fn validate_times(node: &Node, inherited: Option<(i64, i64)>) -> Option<()> {
@@ -595,4 +601,39 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_word_timing_chinese_priority_ruby_and_backing_brackets() {
+        let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="ja">
+            <head><metadata>
+                <ttm:agent xml:id="v1"/><ttm:agent xml:id="v2"/>
+                <iTunesMetadata><translations>
+                    <translation xml:lang="en"><text for="L1">English</text></translation>
+                    <translation xml:lang="zh-Hant"><text for="L1">繁中<span ttm:role="x-bg">（伴唱）</span></text></translation>
+                    <translation xml:lang="zh-Hans"><text for="L1">简中<span ttm:role="x-bg">(和声)</span></text></translation>
+                </translations></iTunesMetadata>
+            </metadata></head>
+            <body><p begin="1.0s" end="5.0s" itunes:key="L1" ttm:agent="v1">
+                <span begin="1s" end="3s">漢字<rt>かんじ</rt></span><span begin="3s" end="5s"> world</span>
+                <span ttm:role="x-bg" ttm:agent="v2" begin="2s" end="4s">(oh)</span>
+            </p></body></tt>"#;
+        let lyrics = parse(xml).expect("valid ttml");
+        assert_eq!(lyrics.agents, vec!["v1", "v2"]);
+        let line = &lyrics.lines[0];
+        assert_eq!(line.text, "漢字 world");
+        assert_eq!(line.translation.as_deref(), Some("简中"));
+        assert_eq!(line.syllables.len(), 2);
+        assert_eq!(line.background[0].text, "oh");
+        assert_eq!(line.background[0].translation.as_deref(), Some("和声"));
+    }
+
+    #[test]
+    fn rejects_invalid_or_backwards_timing() {
+        let bad = r#"<tt><body><p begin="4s" end="2s">oops</p></body></tt>"#;
+        assert!(parse(bad).is_none());
+        let zero_span = r#"<tt><body><p begin="1s" end="3s"><span begin="2s" end="2s">hi</span></p></body></tt>"#;
+        assert!(parse(zero_span).is_some());
+    }
+}

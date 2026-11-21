@@ -26,8 +26,7 @@ final class OverlayController {
     private var background = Background()!
     private var cover: Cover?
     private var coverImage: NSImage?
-    private var artworkField: CGImage?
-    private var palette: [RGB] = RGB.neutralPalette
+    private var lastFieldImage: CGImage?
     private var timer: Timer?
     private var lastSampledAt: TimeInterval?
     private var lastTrackKey = ""
@@ -277,15 +276,13 @@ final class OverlayController {
                 let decoded = CoverImage.decode(data)
                 coverImage = decoded.image
                 cover = decoded.cover
-                artworkField = decoded.field
-                palette = decoded.palette
+                background.setCover(rgba: decoded.rgba128)
             } else {
                 coverImage = nil
                 cover = nil
-                artworkField = nil
-                palette = RGB.neutralPalette
+                background.setCover(rgba: nil)
             }
-            background = Background()!
+            lastFieldImage = nil
             lastScene = nil
             lastSurfaces = nil
             lastMesh = nil
@@ -365,25 +362,33 @@ final class OverlayController {
         let level = playing ? levels.peak.map { CGFloat(sqrt($0) * 0.9) } ?? 0 : 0
         lastLevels = levels
         writeAudioState(playing: playing, level: level)
-        background.advance(now: now, palette: palette.map(\.floats),
-                           level: level, audio: levels.frame, playing: playing)
-        let meshData = background.mesh(width: MeshRenderer.meshColumns,
-                                       height: MeshRenderer.meshRows)
-        let wash = meshData.flatMap {
-            MeshRenderer.image($0, width: MeshRenderer.meshColumns,
-                               height: MeshRenderer.meshRows)
+        let animating = background.advance(now: now, level: level,
+                                           audio: levels.frame, playing: playing)
+        let meshChanged: Bool
+        let fieldImage: CGImage?
+        if animating || lastFieldImage == nil {
+            let meshData = background.render(columns: MeshRenderer.meshColumns,
+                                             rows: MeshRenderer.meshRows)
+            meshChanged = meshData != lastMesh
+            lastMesh = meshData
+            fieldImage = meshData.flatMap {
+                MeshRenderer.image($0, width: MeshRenderer.meshColumns,
+                                   height: MeshRenderer.meshRows)
+            }
+            lastFieldImage = fieldImage
+        } else {
+            meshChanged = false
+            fieldImage = lastFieldImage
         }
-        let view = background.view()
 
         // Keep the scene live while dragging: the windows are translated per
         // event, and this pass recomputes the same frames from the same anchor,
         // so text, fades and the mesh never freeze under the user's hand.
-        if scene != lastScene || surfaces != lastSurfaces || meshData != lastMesh {
+        if scene != lastScene || surfaces != lastSurfaces || meshChanged {
             lastScene = scene
             lastSurfaces = surfaces
-            lastMesh = meshData
-            pool.apply(scene: scene, surfaces: surfaces, wash: wash,
-                       artwork: artworkField, view: view, coverImage: coverImage)
+            pool.apply(scene: scene, surfaces: surfaces, fieldImage: fieldImage,
+                       coverImage: coverImage)
         }
         trace(scene)
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
@@ -406,10 +411,8 @@ final class OverlayController {
         case .unavailable(let reason): payload["tap"] = reason
         }
         payload["bands"] = lastLevels?.bands.map { $0.map { Double($0) } } as Any? ?? NSNull()
-        payload["width"] = lastLevels?.frame.map {
-            $0.dropFirst(3).prefix(3).map { Double($0) }
-        } as Any? ?? NSNull()
-        payload["flux"] = lastLevels?.frame.map { Double($0[6]) } as Any? ?? NSNull()
+        payload["flux"] = lastLevels?.frame.map { Double($0[3]) } as Any? ?? NSNull()
+        payload["kick"] = lastLevels?.frame.map { Double($0[4]) } as Any? ?? NSNull()
 
         payload["peak"] = lastLevels?.peak.map { Double($0) } as Any? ?? NSNull()
         payload["frames"] = lastLevels?.frames ?? 0

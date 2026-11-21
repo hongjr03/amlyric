@@ -30,13 +30,13 @@ final class BubbleWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func apply(surface: Surface, frame: NSRect, wash: CGImage?, artwork: CGImage?,
-               field: CGRect, view: CoreFFI.FieldView, coverImage: NSImage?, isCover: Bool) {
+    func apply(surface: Surface, frame: NSRect, fieldImage: CGImage?,
+               field: CGRect, coverImage: NSImage?, isCover: Bool) {
         if frame != self.frame { setFrame(frame, display: false) }
         alphaValue = min(max(surface.opacity, 0), 1)
         ignoresMouseEvents = surface.opacity <= 0.01
-        bubbleView.render(surface: surface, wash: wash, artwork: artwork, field: field,
-                          view: view, coverImage: coverImage, isCover: isCover)
+        bubbleView.render(surface: surface, fieldImage: fieldImage, field: field,
+                          coverImage: coverImage, isCover: isCover)
         if !isVisible { orderFrontRegardless() }
     }
 }
@@ -47,10 +47,8 @@ final class BubbleView: NSView {
     override var isFlipped: Bool { true }
 
     private var surface: Surface?
-    private var wash: CGImage?
-    private var artwork: CGImage?
+    private var fieldImage: CGImage?
     private var field: CGRect = .zero
-    private var view: CoreFFI.FieldView = .still
     private var coverImage: NSImage?
     private var isCover = false
 
@@ -62,13 +60,11 @@ final class BubbleView: NSView {
     /// Where the renderer put the text block, for the trace diagnostic.
     private(set) var textOrigin: CGPoint = .zero
 
-    func render(surface: Surface, wash: CGImage?, artwork: CGImage?, field: CGRect,
-                view: CoreFFI.FieldView, coverImage: NSImage?, isCover: Bool) {
+    func render(surface: Surface, fieldImage: CGImage?, field: CGRect,
+                coverImage: NSImage?, isCover: Bool) {
         self.surface = surface
-        self.wash = wash
-        self.artwork = artwork
+        self.fieldImage = fieldImage
         self.field = field
-        self.view = view
         self.coverImage = coverImage
         self.isCover = isCover
         needsDisplay = true
@@ -102,9 +98,9 @@ final class BubbleView: NSView {
             if let image = coverImage {
                 CoverRenderer.draw(image, in: bounds)
             } else {
-                NSColor(calibratedRed: 45 / 255, green: 60 / 255, blue: 55 / 255, alpha: 1).setFill()
+                NSColor(calibratedRed: 0.11, green: 0.14, blue: 0.18, alpha: 1).setFill()
                 bounds.fill()
-                NSColor(calibratedRed: 110 / 255, green: 125 / 255, blue: 117 / 255, alpha: 1).setStroke()
+                NSColor(calibratedRed: 0.34, green: 0.39, blue: 0.45, alpha: 1).setStroke()
                 let circle = NSBezierPath(ovalIn: NSRect(
                     x: bounds.midX - bounds.width * 0.25,
                     y: bounds.midY - bounds.width * 0.25,
@@ -112,22 +108,48 @@ final class BubbleView: NSView {
                 circle.lineWidth = 1
                 circle.stroke()
             }
+            paintRim(into: context, bounds: bounds, topAlpha: 0.14, bottomAlpha: 0.04)
             return
         }
-        if wash != nil || artwork != nil {
-            MeshRenderer.paint(wash: wash, artwork: artwork, rect: surface.rect,
-                               mesh: surface.mesh, field: field, view: view,
-                               role: surface.role, tint: surface.tint,
-                               bounds: bounds, context: context)
-        } else {
-            // Fallback if the texture could not be built: flat dark tone.
-            context.setFillColor(RGB.neutral.cgColor)
-            context.fill(bounds)
-        }
+        MeshRenderer.paint(fieldImage: fieldImage, rect: surface.rect, mesh: surface.mesh,
+                           field: field, role: surface.role, tint: surface.tint,
+                           bounds: bounds, context: context)
         if let content = surface.content {
             TextRenderer.draw(content, tint: surface.tint, in: bounds)
             textOrigin = TextRenderer.textOrigin(content, in: bounds)
         }
+        paintRim(into: context, bounds: bounds, topAlpha: 0.13, bottomAlpha: 0.03)
+    }
+
+    private func paintRim(into context: CGContext, bounds: CGRect,
+                          topAlpha: CGFloat, bottomAlpha: CGFloat) {
+        let rimBounds = bounds.insetBy(dx: 0.5, dy: 0.5)
+        guard rimBounds.width > 2, rimBounds.height > 2 else { return }
+        let rimPath = CGPath(roundedRect: rimBounds,
+                             cornerWidth: max(Layout.RADIUS - 0.5, 1),
+                             cornerHeight: max(Layout.RADIUS - 0.5, 1),
+                             transform: nil)
+        let colours = [
+            NSColor(calibratedWhite: 1, alpha: topAlpha).cgColor,
+            NSColor(calibratedWhite: 1, alpha: bottomAlpha).cgColor,
+        ] as CFArray
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colours,
+            locations: [0, 1]
+        ) else { return }
+        context.saveGState()
+        context.addPath(rimPath)
+        context.setLineWidth(1)
+        context.replacePathWithStrokedPath()
+        context.clip()
+        context.drawLinearGradient(
+            gradient,
+            start: CGPoint(x: bounds.midX, y: bounds.minY),
+            end: CGPoint(x: bounds.midX, y: bounds.maxY),
+            options: []
+        )
+        context.restoreGState()
     }
 
     /// Diagnostic: rasterise this bubble with the same code into a PNG, so a
