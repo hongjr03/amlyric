@@ -380,7 +380,7 @@ impl AppState {
             None
         };
 
-        let mut regions = vec![scene.cover];
+        let mut regions = vec![scene.cover.expand(26.0)];
         regions.extend(
             scene
                 .surfaces

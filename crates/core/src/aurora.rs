@@ -1,35 +1,33 @@
 //! Apple Music iOS-style beat-reactive fluid artwork background.
 //!
-//! Instead of extracting four quadrant averages and drawing synthetic blobs + noise,
-//! the real album artwork is softly blurred once on track change (`128×128`), swirled
-//! through dual counter-rotating vortices and three layered passes, pushed forward
-//! monotonically on drum hits, and perceptually vibrance-boosted while keeping white
-//! lyric text effortlessly legible.
+//! Blurs the real album artwork once on track change (`128×128`), smoothly rotates
+//! it in one serene direction with monotonic beat-driven surge, and couples cleanly
+//! with a cover-side glow wave + glowing breathing cover tile in `bubble.wgsl`.
 use crate::spectrum::Audio;
 use std::{sync::Arc, time::Instant};
 
 pub const BLUR_SIDE: usize = 128;
-const BLUR_RADIUS: isize = 16;
+const BLUR_RADIUS: isize = 11;
 const CROSSFADE_SECONDS: f32 = 0.85;
-const ONSET_FLOOR: f32 = 0.03;
-const ONSET_REST: f32 = 0.28;
-const DRIVE_RELEASE: f32 = 5.5;
+const ONSET_FLOOR: f32 = 0.015;
+const ONSET_REST: f32 = 0.24;
+const DRIVE_RELEASE: f32 = 5.0;
 const BEAT_ATTACK: f32 = 14.0;
 const BEAT_RELEASE: f32 = 2.4;
-const ENERGY_ATTACK: f32 = 1.8;
-const ENERGY_RELEASE: f32 = 0.9;
+const ENERGY_ATTACK: f32 = 2.2;
+const ENERGY_RELEASE: f32 = 1.0;
 
 /// Shared 64-byte uniform contract consumed identically by `bubble.wgsl` and [`Aurora::render_field`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AuroraUniforms {
-    /// `[flow, pulse, energy, crossfade]`
+    /// `[flow, beat, energy, crossfade]`
     pub state: [f32; 4],
-    /// `[ax, ay, radius_a, angle_a]`
+    /// `[cos, sin, zoom, unused]`
     pub vortex_a: [f32; 4],
-    /// `[bx, by, radius_b, angle_b]`
+    /// Reserved for ABI parity (`[0.0; 4]`)
     pub vortex_b: [f32; 4],
-    /// `[dx, dy, breathe_inv_scale, bloom]`
+    /// `[dx, dy, cover_grow_pt, bloom]`
     pub drift: [f32; 4],
 }
 
@@ -152,12 +150,12 @@ impl Aurora {
         self.onset_peak = (self.onset_peak * (-dt / 5.0).exp())
             .max(raw_onset)
             .max(ONSET_FLOOR);
-        let excess = (raw_onset - self.onset_avg * 1.32 - ONSET_FLOOR).max(0.0);
-        let strength = (excess / (self.onset_peak * 0.55).max(ONSET_FLOOR)).clamp(0.0, 1.0);
+        let excess = (raw_onset - self.onset_avg * 1.12 - ONSET_FLOOR).max(0.0);
+        let strength = (excess / (self.onset_peak * 0.40).max(0.03)).clamp(0.0, 1.0);
 
         self.rest = (self.rest - dt).max(0.0);
-        if self.rest == 0.0 && strength > 0.08 {
-            self.beat_drive = self.beat_drive.max(strength.powf(1.15));
+        if self.rest == 0.0 && strength > 0.06 {
+            self.beat_drive = self.beat_drive.max(strength.powf(1.1));
             self.rest = ONSET_REST;
         } else {
             follow(&mut self.beat_drive, 0.0, dt, DRIVE_RELEASE);
@@ -170,7 +168,7 @@ impl Aurora {
         follow(&mut self.beat, self.beat_drive, dt, beat_rate);
 
         // Strictly monotonic forward surge on beats — never snaps back or strobes.
-        self.flow += dt * (0.11 + self.energy * 0.16 + self.beat * 0.85);
+        self.flow += dt * (0.30 + self.energy * 0.35 + self.beat * 2.40);
     }
 
     pub fn is_animating(&self) -> bool {
@@ -181,25 +179,17 @@ impl Aurora {
         let f = self.flow;
         let b = self.beat;
         let e = self.energy;
+        let (s, c) = (f * 0.45).sin_cos();
+        let zoom = 1.85 / (1.0 + 0.045 * b + 0.025 * e);
         AuroraUniforms {
             state: [f, b, e, self.crossfade],
-            vortex_a: [
-                0.5 + 0.20 * (f * 0.38).cos(),
-                0.5 + 0.20 * (f * 0.34).sin(),
-                0.76,
-                1.05 + 0.20 * e,
-            ],
-            vortex_b: [
-                0.5 - 0.20 * (f * 0.27 + 1.2).cos(),
-                0.5 - 0.20 * (f * 0.43 + 0.7).sin(),
-                0.70,
-                -(0.88 + 0.18 * e),
-            ],
+            vortex_a: [c, s, zoom, 0.0],
+            vortex_b: [0.0; 4],
             drift: [
-                0.04 * (f * 0.48).sin(),
-                0.04 * (f * 0.39 + 0.8).cos(),
-                1.0 / (1.0 + 0.018 * b + 0.015 * e),
-                0.045 * b + 0.025 * e,
+                0.06 * (f * 0.35).sin(),
+                0.05 * (f * 0.31 + 0.8).cos(),
+                0.0,
+                0.22 * b + 0.08 * e,
             ],
         }
     }
@@ -240,53 +230,17 @@ fn evaluate_uv(
     prev: Option<&[u8]>,
     fade: f32,
 ) -> [f32; 3] {
-    let uv_b = [
-        (uv[0] - 0.5) * u.drift[2] + 0.5 + u.drift[0],
-        (uv[1] - 0.5) * u.drift[2] + 0.5 + u.drift[1],
-    ];
-    let w = swirl(
-        swirl(
-            uv_b,
-            [u.vortex_a[0], u.vortex_a[1]],
-            u.vortex_a[2],
-            u.vortex_a[3],
-        ),
-        [u.vortex_b[0], u.vortex_b[1]],
-        u.vortex_b[2],
-        u.vortex_b[3],
+    let sample_uv = single_rotate(
+        uv,
+        [u.vortex_a[0], u.vortex_a[1]],
+        u.vortex_a[2],
+        [u.drift[0], u.drift[1]],
     );
-    let flow = u.state[0];
-    let uv1 = rotate_scale(w, flow * 0.19, 0.86, [u.drift[0] * 0.6, u.drift[1] * 0.6]);
-    let uv2 = rotate_scale(
-        w,
-        -flow * 0.13 + 1.05,
-        0.74,
-        [-u.drift[1] * 0.8, u.drift[0] * 0.8],
-    );
-    let uv3 = rotate_scale(
-        w,
-        flow * 0.08 - 2.1,
-        0.65,
-        [u.drift[1] * 0.5, -u.drift[0] * 0.5],
-    );
-
-    let sample_layers = |tex: &[u8]| {
-        let c1 = sample_srgb(tex, uv1);
-        let c2 = sample_srgb(tex, uv2);
-        let c3 = sample_srgb(tex, uv3);
-        let mixed = [
-            c1[0] * 0.45 + c2[0] * 0.35 + c3[0] * 0.20,
-            c1[1] * 0.45 + c2[1] * 0.35 + c3[1] * 0.20,
-            c1[2] * 0.45 + c2[2] * 0.35 + c3[2] * 0.20,
-        ];
-        mixed.map(srgb_to_linear)
-    };
-
-    let mut lin = sample_layers(curr);
+    let mut lin = sample_srgb(curr, sample_uv).map(srgb_to_linear);
     if let Some(prev) = prev
         && fade < 1.0
     {
-        let prev_lin = sample_layers(prev);
+        let prev_lin = sample_srgb(prev, sample_uv).map(srgb_to_linear);
         for c in 0..3 {
             lin[c] = prev_lin[c] + (lin[c] - prev_lin[c]) * fade;
         }
@@ -296,42 +250,29 @@ fn evaluate_uv(
     let max_c = lin[0].max(lin[1]).max(lin[2]);
     let min_c = lin[0].min(lin[1]).min(lin[2]);
     let sat = max_c - min_c;
-    let vibrance = 1.0 + 0.85 * (1.0 - sat);
+    let vibrance = 1.0 + 1.25 * (1.0 - sat);
     let vivid = [
         (luma + (lin[0] - luma) * vibrance).max(0.0),
         (luma + (lin[1] - luma) * vibrance).max(0.0),
         (luma + (lin[2] - luma) * vibrance).max(0.0),
     ];
     let v_luma = (0.2126 * vivid[0] + 0.7152 * vivid[1] + 0.0722 * vivid[2]).max(1e-4);
-    let target_luma = 0.016 + 0.052 * (1.0 - (-v_luma * 3.0).exp());
+    let target_luma = 0.032 + 0.088 * (1.0 - (-v_luma * 2.5).exp());
     let scale = target_luma / v_luma;
     let bloom = u.drift[3];
     vivid.map(|v| {
-        let colored = (v * scale).min(0.16);
-        let out = colored * (1.0 + bloom * 0.95);
+        let colored = (v * scale).min(0.28);
+        let out = colored * (1.0 + bloom * 1.15);
         linear_to_srgb(out.clamp(0.0, 1.0))
     })
 }
 
-fn swirl(p: [f32; 2], c: [f32; 2], radius: f32, angle: f32) -> [f32; 2] {
-    let dx = p[0] - c[0];
-    let dy = p[1] - c[1];
-    let dist = (dx * dx + dy * dy).sqrt();
-    if dist < radius {
-        let k = 1.0 - dist / radius;
-        let (s, co) = (angle * k * k).sin_cos();
-        [c[0] + dx * co - dy * s, c[1] + dx * s + dy * co]
-    } else {
-        p
-    }
-}
-
-fn rotate_scale(p: [f32; 2], angle: f32, scale: f32, offset: [f32; 2]) -> [f32; 2] {
-    let dx = p[0] - 0.5;
-    let dy = p[1] - 0.5;
-    let (s, c) = angle.sin_cos();
-    let rx = (dx * c - dy * s) * scale + 0.5 + offset[0];
-    let ry = (dx * s + dy * c) * scale + 0.5 + offset[1];
+fn single_rotate(uv: [f32; 2], cs: [f32; 2], zoom: f32, offset: [f32; 2]) -> [f32; 2] {
+    let dx = (uv[0] - 0.5) * zoom;
+    let dy = (uv[1] - 0.5) * zoom;
+    let (c, s) = (cs[0], cs[1]);
+    let rx = dx * c - dy * s + 0.5 + offset[0];
+    let ry = dx * s + dy * c + 0.5 + offset[1];
     [
         1.0 - (rx.rem_euclid(2.0) - 1.0).abs(),
         1.0 - (ry.rem_euclid(2.0) - 1.0).abs(),
@@ -420,6 +361,37 @@ pub fn blur_cover(source: &[u8], width: u32, height: u32) -> Vec<u8> {
                 let bottom = p01[c] + (p11[c] - p01[c]) * fx;
                 top + (bottom - top) * fy
             });
+        }
+    }
+
+    // Lift near-black cover regions into a deep theme floor so dark photos/borders
+    // become clean cover-tinted glass instead of dirty black blotches.
+    let mut sum = [0.0_f32; 3];
+    let mut total_w = 0.0_f32;
+    for px in &buf {
+        let luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+        let sat = px[0].max(px[1]).max(px[2]) - px[0].min(px[1]).min(px[2]);
+        let w = smoothstep(0.06, 0.25, luma) * (0.25 + sat * 2.5);
+        sum[0] += px[0] * w;
+        sum[1] += px[1] * w;
+        sum[2] += px[2] * w;
+        total_w += w;
+    }
+    let theme = if total_w > 1e-3 {
+        [sum[0] / total_w, sum[1] / total_w, sum[2] / total_w]
+    } else {
+        [0.24, 0.28, 0.36]
+    };
+    let floor = [
+        (theme[0] * 0.52).max(0.14),
+        (theme[1] * 0.52).max(0.14),
+        (theme[2] * 0.52).max(0.16),
+    ];
+    for px in &mut buf {
+        let luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+        let keep = smoothstep(0.04, 0.30, luma);
+        for c in 0..3 {
+            px[c] = floor[c] + (px[c] - floor[c]) * keep;
         }
     }
 
@@ -545,6 +517,112 @@ mod tests {
             aurora.uniforms().state[1] < 0.05,
             "steady music must not strobe: {}",
             aurora.uniforms().state[1]
+        );
+
+        // Verify visible spatial variation and temporal motion within one bubble crop.
+        let mut raw = vec![0u8; BLUR_SIDE * BLUR_SIDE * 4];
+        for y in 0..BLUR_SIDE {
+            for x in 0..BLUR_SIDE {
+                let off = (y * BLUR_SIDE + x) * 4;
+                let left = x < BLUR_SIDE / 2;
+                let top = y < BLUR_SIDE / 2;
+                let (r, g, b) = match (left, top) {
+                    (true, true) => (240, 40, 90),
+                    (false, true) => (35, 190, 245),
+                    (true, false) => (245, 175, 45),
+                    (false, false) => (85, 55, 220),
+                };
+                raw[off..off + 4].copy_from_slice(&[r, g, b, 255]);
+            }
+        }
+        aurora.set_cover(Some(Arc::from(blur_cover(
+            &raw,
+            BLUR_SIDE as u32,
+            BLUR_SIDE as u32,
+        ))));
+        for _ in 0..60 {
+            now += std::time::Duration::from_millis(16);
+            aurora.advance(now, 0.5, Some(steady), true);
+        }
+        let sample_slice = |state: &Aurora| -> Vec<[u8; 3]> {
+            let u = state.uniforms();
+            let fade = smoothstep(0.0, 1.0, u.state[3]);
+            let mut pts = Vec::new();
+            for iy in 0..3 {
+                let v = 0.50 + 0.03 * iy as f32;
+                for ix in 0..8 {
+                    let uc = 0.16 + 0.045 * ix as f32;
+                    let rgb = evaluate_uv(
+                        [uc, v],
+                        &u,
+                        state.current_blur(),
+                        state.previous_blur(),
+                        fade,
+                    );
+                    pts.push(rgb.map(|c| (c * 255.0 + 0.5) as u8));
+                }
+            }
+            pts
+        };
+        let slice_a = sample_slice(&aurora);
+        let spatial_span = (0..3)
+            .map(|c| {
+                let min_v = slice_a.iter().map(|p| p[c]).min().unwrap();
+                let max_v = slice_a.iter().map(|p| p[c]).max().unwrap();
+                max_v - min_v
+            })
+            .max()
+            .unwrap();
+        assert!(
+            spatial_span >= 18,
+            "bubble spatial contrast too flat: {spatial_span}"
+        );
+
+        for _ in 0..90 {
+            now += std::time::Duration::from_millis(16);
+            aurora.advance(now, 0.7, Some(beat), true);
+        }
+        let slice_b = sample_slice(&aurora);
+        let temporal_diff = slice_a
+            .iter()
+            .zip(slice_b.iter())
+            .flat_map(|(a, b)| (0..3).map(move |c| a[c].abs_diff(b[c])))
+            .max()
+            .unwrap();
+        assert!(
+            temporal_diff >= 10,
+            "bubble motion too faint over 1.5s: {temporal_diff}"
+        );
+
+        // A half-black / half-colored cover must never yield pitch-black dirty patches.
+        let mut half_dark = vec![0u8; BLUR_SIDE * BLUR_SIDE * 4];
+        for y in 0..BLUR_SIDE {
+            for x in 0..BLUR_SIDE {
+                let off = (y * BLUR_SIDE + x) * 4;
+                if x < BLUR_SIDE / 2 {
+                    half_dark[off..off + 4].copy_from_slice(&[0, 0, 0, 255]);
+                } else {
+                    half_dark[off..off + 4].copy_from_slice(&[70, 150, 240, 255]);
+                }
+            }
+        }
+        aurora.set_cover(Some(Arc::from(blur_cover(
+            &half_dark,
+            BLUR_SIDE as u32,
+            BLUR_SIDE as u32,
+        ))));
+        for _ in 0..60 {
+            now += std::time::Duration::from_millis(16);
+            aurora.advance(now, 0.3, Some(steady), true);
+        }
+        let min_peak = sample_slice(&aurora)
+            .into_iter()
+            .map(|p| p[0].max(p[1]).max(p[2]))
+            .min()
+            .unwrap();
+        assert!(
+            min_peak >= 38,
+            "dark cover regions should lift cleanly instead of turning pitch black: {min_peak}"
         );
     }
 }

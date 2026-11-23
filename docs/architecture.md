@@ -33,8 +33,8 @@
 - `cover` 与 `tones`：从 64×64 封面中提取聚类主色（**OKLab** 感知均匀空间分析），并用 precomputed `8×8` **CIELAB ΔE00** 距离矩阵为同时发声的多声部（合唱/对唱）分配高对比度柔化色调与网格采样倍率。
 - `spectrum`：单声道 4096 点 Hann 窗 FFT（1024 帧步长），提取低/中/高频（`35–250`、`250–2000`、`2000–16000 Hz`）平滑能量与高通全频谱 `flux`、低频鼓点瞬态 `kick`，打包为 5 浮点结构 `Audio([low, mid, high, flux, kick])`。
 - `aurora`：**Apple Music iOS 风格鼓点流体**：
-  - 将 128×128 封面经 O(N) 可分离三遍 Box Blur（`radius = 16`）形成模糊贴图；切歌时保留上一张模糊贴图并在 `0.85s` 内做 `smoothstep` 交叉融合。
-  - 利用基于移动均值基线的低频权重检测与双级阻尼包络（约 70ms 顺滑起音 / 420ms 缓慢回落）驱动柔和的流光呼吸，并推动全局 `flow` 严格单调向前涌动。
+  - 将 128×128 封面经暗部主题色提升与 O(N) 可分离三遍 Box Blur（`radius = 11`）形成无黑斑、保留丰富色云的柔和底图；切歌时保留上一张模糊贴图并在 `0.85s` 内做 `smoothstep` 交叉融合。
+  - 利用基于移动均值基线的低频权重检测与双级阻尼包络（约 70ms 顺滑起音 / 420ms 缓慢回落）驱动单一方向柔和旋转（消除互扯乱流），并推动全局 `flow` 严格单调向前涌动。
   - 提供两套等价消费路径：`aurora.uniforms()` 供 GPU 着色器直接计算，以及 `aurora.render_field(columns, rows)` 在 CPU 侧与 GPU 逐像素同构生成低分辨率背景纹理（供 macOS CoreGraphics 绘制）。
 - `layout`：使用显式 `VoiceId` 索引的多声部卡片入场、退场、双行避让、动画状态查询（`Plan::is_animating()`）与高亮字节区间计算，彻底脱离全局可变 UI 状态。
 
@@ -55,7 +55,7 @@
   - 全工作区透明工具窗（`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`），无系统阴影视差。
   - GDI `CreateRoundRectRgn` 将点击热区精准匹配并向外扩展 `+2px` 物理像素，防止 GDI 锯齿裁剪 GPU SDF 抗锯齿边缘。
 - **双 Pass DX12 (`DxgiFromVisual`) `wgpu` 管线 (`src/app/render/`)**：
-  - **Pass 1 (`bubble.rs` / `bubble.wgsl`)**：单次实例绘制所有歌词卡片与封面方块，片段着色器计算圆角盒 `fwidth` 抗锯齿遮罩、`AuroraUniforms` 双涡旋旋转与三层镜像纹理混合、线性自然饱和度与高光柔和压缩、鼓点瞬态脉冲泛光、声部 tint 叠加、顶部强底部弱的 1px 玻璃高光内描边以及抗色带三角抖动，输出预乘 Alpha（`PreMultiplied`）。
+  - **Pass 1 (`bubble.rs` / `bubble.wgsl`)**：单次实例绘制静止清晰的封面方块（居中底层 2D 高斯封面背光 + 极简 1px 静态描边）与圆角歌词卡片（单一方向柔和旋转底图 + 从封面侧向外扩散的节拍微光波浪 + 声部 tint 叠加 + 1px 顶部高光内描边 + 抗色带三角抖动），输出预乘 Alpha（`PreMultiplied`）。
   - **Pass 2 (`text.rs` / `text.wgsl`)**：基于缓存的 `cosmic-text` `Buffer` 完成 IBM Plex Sans / SC / TC 及系统后备字体的自动脚本分流排版，将栅格化字形装入 `1024×1024` 货架图集（图集满页重置时自动重新收集当前帧保证坐标有效），由着色器沿逐行计算的高亮边界执行 `10pt` 羽化 `smoothstep` 卡拉 OK 擦拭。
 - **异步封面加载 (`src/artwork.rs` & `src/artwork/cache.rs`)**：工作线程只读取本地 Apple Music 缓存或原生句柄并解码 `64×64` `Cover` 与 `128×128` 模糊前/后源图，防止磁盘/图片解码阻塞渲染线程。
 

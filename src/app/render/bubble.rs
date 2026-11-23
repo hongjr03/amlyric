@@ -332,6 +332,21 @@ impl BubblePass {
         self.staging.clear();
         let mut count = 0usize;
 
+        // Draw cover tile first so its soft ambient halo glows behind lyric bubbles.
+        let cover_inst = BubbleInstance {
+            rect_px: [
+                scene.cover.left() * scale,
+                scene.cover.top() * scale,
+                scene.cover.width() * scale,
+                scene.cover.height() * scale,
+            ],
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            tint_opacity: [1.0, 1.0, 1.0, 1.0],
+            flags: [radius_px, 1.0, 0.0, if self.has_cover { 1.0 } else { 0.0 }],
+        };
+        cover_inst.write_bytes(&mut self.staging);
+        count += 1;
+
         for surface in &scene.surfaces {
             if surface.opacity <= 0.002 {
                 continue;
@@ -346,6 +361,11 @@ impl BubblePass {
                 center.x + (surface.rect.right() - center.x) * mesh_scale,
                 center.y + (surface.rect.bottom() - center.y) * mesh_scale,
             );
+            let cover_side = if scene.cover.center().x > center.x {
+                1.0
+            } else {
+                0.0
+            };
             let inst = BubbleInstance {
                 rect_px: [
                     surface.rect.left() * scale,
@@ -369,27 +389,12 @@ impl BubblePass {
                     radius_px,
                     0.0,
                     if surface.role != Role::Lead { 1.0 } else { 0.0 },
-                    0.0,
+                    cover_side,
                 ],
             };
             inst.write_bytes(&mut self.staging);
             count += 1;
         }
-
-        // Cover tile
-        let cover_inst = BubbleInstance {
-            rect_px: [
-                scene.cover.left() * scale,
-                scene.cover.top() * scale,
-                scene.cover.width() * scale,
-                scene.cover.height() * scale,
-            ],
-            uv_rect: [0.0, 0.0, 1.0, 1.0],
-            tint_opacity: [1.0, 1.0, 1.0, 1.0],
-            flags: [radius_px, 1.0, 0.0, if self.has_cover { 1.0 } else { 0.0 }],
-        };
-        cover_inst.write_bytes(&mut self.staging);
-        count += 1;
 
         if count > self.instance_cap {
             self.instance_cap = count.next_power_of_two();

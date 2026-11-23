@@ -165,4 +165,11 @@ impl Rect {
             max: self.max + delta,
         }
     }
+
+    pub fn expand(self, delta: f32) -> Self {
+        Self {
+            min: Point::new(self.min.x - delta, self.min.y - delta),
+            max: Point::new(self.max.x + delta, self.max.y + delta),
+        }
+    }
 }
