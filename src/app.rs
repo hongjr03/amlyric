@@ -16,7 +16,7 @@ use window as win;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
-    event::{ElementState, MouseButton, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     platform::windows::WindowAttributesExtWindows,
     window::{CursorIcon, Window, WindowAttributes, WindowId, WindowLevel},
@@ -36,6 +36,7 @@ struct Host {
     hwnd: Option<isize>,
     renderer: Option<Renderer>,
     window_shape: win::WindowShape,
+    wheel_accum: f32,
     keep_running: bool,
     shown: bool,
 }
@@ -60,6 +61,7 @@ impl Host {
             hwnd: None,
             renderer: None,
             window_shape: win::WindowShape::default(),
+            wheel_accum: 0.0,
             keep_running: false,
             shown: false,
         }
@@ -72,8 +74,10 @@ impl Host {
         let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) else {
             return;
         };
-        let scale = window.scale_factor() as f32;
-        renderer.text.set_scale(scale);
+        let dpi_scale = window.scale_factor() as f32;
+        renderer
+            .text
+            .set_scale(self.state.effective_scale(dpi_scale));
         let view_state = self.shared.lock().unwrap().clone();
         let now = Instant::now();
         let audio = if view_state.snap.as_ref().is_some_and(|s| s.playing) {
@@ -83,7 +87,7 @@ impl Host {
         };
         let Some(out) = self
             .state
-            .step(now, scale, &view_state, audio, &renderer.text)
+            .step(now, dpi_scale, &view_state, audio, &renderer.text)
         else {
             return;
         };
@@ -97,10 +101,14 @@ impl Host {
             return;
         }
         if let Some(hwnd) = self.hwnd {
-            self.window_shape
-                .apply(hwnd, &out.regions, scale, amlyric_core::layout::RADIUS);
+            self.window_shape.apply(
+                hwnd,
+                &out.regions,
+                out.effective_scale,
+                amlyric_core::layout::RADIUS,
+            );
         }
-        renderer.render(scale, &out.aurora, &out.scene, out.ms);
+        renderer.render(out.effective_scale, &out.aurora, &out.scene, out.ms);
         if !self.shown {
             window.set_visible(true);
             if let Some(hwnd) = self.hwnd {
@@ -155,7 +163,7 @@ impl ApplicationHandler<AppEvent> for Host {
         desktop.place(&window);
         let renderer = Renderer::new(Arc::clone(&window), desktop.width, desktop.height)
             .expect("initialize DX12 renderer");
-        renderer.text.set_scale(scale);
+        renderer.text.set_scale(self.state.effective_scale(scale));
 
         self.window = Some(window);
         self.hwnd = hwnd;
@@ -194,8 +202,11 @@ impl ApplicationHandler<AppEvent> for Host {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(window) = &self.window {
-                    let scale = window.scale_factor() as f32;
-                    let logical = Point::new(position.x as f32 / scale, position.y as f32 / scale);
+                    let eff = self.state.effective_scale(window.scale_factor() as f32);
+                    let logical = Point::new(position.x as f32 / eff, position.y as f32 / eff);
+                    if self.state.update_hover(Some(logical), Instant::now()) {
+                        window.request_redraw();
+                    }
                     if self.state.is_dragging() {
                         window.set_cursor(CursorIcon::Grabbing);
                         window.request_redraw();
@@ -204,6 +215,34 @@ impl ApplicationHandler<AppEvent> for Host {
                     } else {
                         window.set_cursor(CursorIcon::Default);
                     }
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.state.update_hover(None, Instant::now())
+                    && let Some(window) = &self.window
+                {
+                    window.request_redraw();
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if win::ctrl_down() {
+                    let delta_lines = match delta {
+                        MouseScrollDelta::LineDelta(_, y) => y,
+                        MouseScrollDelta::PixelDelta(p) => (p.y as f32) / 24.0,
+                    };
+                    self.wheel_accum += delta_lines;
+                    let steps = self.wheel_accum.trunc() as i32;
+                    self.wheel_accum -= steps as f32;
+                    if steps != 0
+                        && let Some(window) = &self.window
+                        && self
+                            .state
+                            .adjust_ui_scale(steps, window.scale_factor() as f32)
+                    {
+                        window.request_redraw();
+                    }
+                } else {
+                    self.wheel_accum = 0.0;
                 }
             }
             WindowEvent::MouseInput {
@@ -221,6 +260,18 @@ impl ApplicationHandler<AppEvent> for Host {
                         window.set_cursor(CursorIcon::Grabbing);
                         window.request_redraw();
                     }
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Middle,
+                ..
+            } => {
+                if win::ctrl_down()
+                    && let Some(window) = &self.window
+                    && self.state.reset_ui_scale(window.scale_factor() as f32)
+                {
+                    window.request_redraw();
                 }
             }
             WindowEvent::MouseInput {

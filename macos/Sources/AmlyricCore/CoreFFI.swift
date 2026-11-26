@@ -153,6 +153,10 @@ public enum CoreFFI {
             )
         }
 
+        public func setVerticalBounds(minY: CGFloat, maxY: CGFloat) {
+            amlyric_plan_set_vertical_bounds(raw, Float(minY), Float(maxY))
+        }
+
 
         public func sungUnits(voice: UInt32, ms: Int) -> Double {
             amlyric_plan_sung_units(raw, voice, Double(ms))
@@ -275,6 +279,23 @@ public enum CoreFFI {
             let written = bytes.withUnsafeMutableBufferPointer {
                 amlyric_background_render(raw, UInt32(columns), UInt32(rows),
                                           $0.baseAddress, $0.count)
+            }
+            guard written == needed else { return nil }
+            return Data(bytes)
+        }
+
+        /// Centered 2D Gaussian album-cover backlight (`side × side` premultiplied RGBA bytes).
+        public func renderCoverGlow(side: Int = MeshRenderer.coverGlowSide,
+                                    hasCover: Bool) -> Data? {
+            let needed = amlyric_background_render_cover_glow(
+                raw, UInt32(side), hasCover ? 1 : 0, nil, 0
+            )
+            guard needed > 0 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: needed)
+            let written = bytes.withUnsafeMutableBufferPointer {
+                amlyric_background_render_cover_glow(
+                    raw, UInt32(side), hasCover ? 1 : 0, $0.baseAddress, $0.count
+                )
             }
             guard written == needed else { return nil }
             return Data(bytes)

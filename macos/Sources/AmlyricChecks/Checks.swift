@@ -80,14 +80,20 @@ public enum Checks {
         value.anchor = [123, 456]
         value.bubbleWidth = 333
         value.hideInFullScreen = false
+        value.uiScale = 1.25
+        value.docked = .left
         Config.save(value, url: url)
         var loaded = Config.load(url: url)
         try equal(loaded.anchor, [123, 456], "anchor persists")
         try equal(loaded.bubbleWidth, 333, "width persists")
         try equal(loaded.hidesInFullScreen, false, "full-screen flag persists")
+        try equal(loaded.effectiveUIScale, 1.25, "uiScale persists")
+        try equal(loaded.docked, .left, "docked persists")
         try Data(#"{"anchor":[10,20],"bubbleWidth":400}"#.utf8).write(to: url)
         loaded = Config.load(url: url)
         try equal(loaded.hidesInFullScreen, true, "legacy config defaults full-screen hide on")
+        try equal(loaded.effectiveUIScale, 1.0, "legacy config defaults uiScale to 1.0")
+        try equal(loaded.docked, nil, "legacy config defaults docked to nil")
     }
 
     private static func fullScreenDetection() throws {

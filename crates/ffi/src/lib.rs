@@ -348,6 +348,17 @@ pub unsafe extern "C" fn amlyric_plan_configure(
     plan.plan.configure(&engine, width, right != 0);
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_plan_set_vertical_bounds(
+    plan: *mut AmlyricPlan,
+    min_y: f32,
+    max_y: f32,
+) {
+    if let Some(plan) = unsafe { plan.as_mut() } {
+        plan.plan.set_vertical_bounds(min_y, max_y);
+    }
+}
+
 /// Fills `surfaces` up to `capacity` and writes the full count in `scene.count`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn amlyric_plan_update(
@@ -532,6 +543,31 @@ pub unsafe extern "C" fn amlyric_background_render(
     let bytes = background
         .state
         .render_field(columns as usize, rows as usize);
+    if !out.is_null() && capacity >= bytes.len() {
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+    }
+    bytes.len()
+}
+
+/// Renders the centered 2D Gaussian album-cover backlight (`side × side` premultiplied RGBA bytes).
+/// Returns the required byte count; copies only when `out` is non-null and `capacity` suffices.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_background_render_cover_glow(
+    background: *const AmlyricBackground,
+    side: u32,
+    has_cover: i32,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    let Some(background) = (unsafe { background.as_ref() }) else {
+        return 0;
+    };
+    if side < 2 {
+        return 0;
+    }
+    let bytes = background
+        .state
+        .render_cover_glow(side as usize, has_cover != 0);
     if !out.is_null() && capacity >= bytes.len() {
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
     }

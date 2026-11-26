@@ -30,21 +30,32 @@ enum RenderCommand {
             fputs("aurora 渲染失败\n", stderr)
             return
         }
+        let glowImage = background.renderCoverGlow(
+            side: MeshRenderer.coverGlowSide, hasCover: decoded.image != nil
+        ).flatMap {
+            MeshRenderer.image($0, width: MeshRenderer.coverGlowSide,
+                               height: MeshRenderer.coverGlowSide)
+        }
 
         let bubbleHeight = Double(environment["AMLYRIC_RENDER_HEIGHT"] ?? "64") ?? 64
-        let coverRect = CGRect(x: 0, y: 18, width: 64, height: 64)
-        let bubbleRect = CGRect(x: 78, y: 18, width: 400, height: bubbleHeight)
+        let coverRect = CGRect(x: Layout.COVER_GLOW_PAD, y: Layout.COVER_GLOW_PAD,
+                               width: 64, height: 64)
+        let bubbleRect = CGRect(x: coverRect.maxX + Layout.HORIZONTAL, y: Layout.COVER_GLOW_PAD,
+                                width: 400, height: bubbleHeight)
         let field = MeshRenderer.fieldRect(cover: coverRect)
 
-        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 490,
-                                               height: bubbleHeight + 36))
+        let parent = FlippedView(frame: NSRect(x: 0, y: 0,
+                                               width: bubbleRect.maxX + 16,
+                                               height: max(coverRect.maxY, bubbleRect.maxY) + Layout.COVER_GLOW_PAD))
         let coverView = BubbleView()
-        coverView.frame = NSRect(x: coverRect.minX, y: coverRect.minY,
-                                 width: coverRect.width, height: coverRect.height)
+        let paddedCover = coverRect.insetBy(dx: -Layout.COVER_GLOW_PAD, dy: -Layout.COVER_GLOW_PAD)
+        coverView.frame = NSRect(x: paddedCover.minX, y: paddedCover.minY,
+                                 width: paddedCover.width, height: paddedCover.height)
         coverView.render(
             surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status,
                              tint: .white, mesh: 1, content: nil),
-            fieldImage: nil, field: field, coverImage: decoded.image, isCover: true)
+            fieldImage: nil, field: field, coverImage: decoded.image, isCover: true,
+            coverGlowImage: glowImage)
         parent.addSubview(coverView)
 
         // Diagnostics: `AMLYRIC_RENDER_TEXT` / `AMLYRIC_RENDER_SUNG` reproduce a

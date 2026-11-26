@@ -52,6 +52,7 @@ enum CoreFFICheck {
         guard let plan = CoreFFI.Plan(lyrics: lyrics, width: 400, right: false, cover: cover) else {
             throw Failure(message: "plan")
         }
+        plan.setVerticalBounds(minY: 14, maxY: 900)
         let measurer = FixedMeasurer()
         let placement = CoreFFI.Placement(
             anchor: CGPoint(x: 40, y: 100),
@@ -83,6 +84,14 @@ enum CoreFFICheck {
         try expect(field.enumerated().allSatisfy { offset, byte in
             offset % 4 != 3 || byte == 255
         }, "field alpha opaque")
+        guard let glow = background.renderCoverGlow(side: 32, hasCover: true) else {
+            throw Failure(message: "cover glow render")
+        }
+        try equal(glow.count, 32 * 32 * 4, "cover glow size")
+        try expect(stride(from: 0, to: glow.count, by: 4).allSatisfy { offset in
+            let a = glow[offset + 3]
+            return glow[offset] <= a && glow[offset + 1] <= a && glow[offset + 2] <= a
+        }, "cover glow stays premultiplied")
 
         guard let clock = CoreFFI.Clock() else {
             throw Failure(message: "clock")

@@ -5,6 +5,13 @@ import AmlyricCore
 /// Drives the shared plan and reconciles the returned scene with the window
 /// pool. Owns no playback source and no window drawing details.
 final class OverlayController {
+    private static let dockSnap: CGFloat = 10
+    private static let peekMargin: CGFloat = 8
+    // Strictly narrower than the 13pt gap between screen edge and tucked lyric bubble.
+    private static let peekTriggerWidth: CGFloat = 12
+    private static let peekKeepWidth: CGFloat = peekMargin + Layout.COVER + 10
+    private static let peekLeaveGrace: TimeInterval = 0.22
+
     var state: PlaybackViewState = .idle {
         didSet { onStatus?(statusDescription) }
     }
@@ -27,6 +34,8 @@ final class OverlayController {
     private var cover: Cover?
     private var coverImage: NSImage?
     private var lastFieldImage: CGImage?
+    private var lastCoverGlowImage: CGImage?
+    private var lastCoverGlowData: Data?
     private var timer: Timer?
     private var lastSampledAt: TimeInterval?
     private var lastTrackKey = ""
@@ -39,6 +48,13 @@ final class OverlayController {
     /// anchor is derived absolutely from the live cursor, never by accumulating
     /// per-event deltas, so a dropped or coalesced event cannot drift.
     private var dragOrigin: (anchor: CGPoint, cursor: CGPoint)?
+    private var dock: DockEdge?
+    private var tuck: CGFloat
+    private var edgePeek = false
+    private var peekLeaveAt: TimeInterval?
+    private var lastTickAt: TimeInterval
+    private var lastVisualAnchorGlobal: CGPoint?
+    private var wheelAccum: CGFloat = 0
     private var lastAudioWrite = Date.distantPast
     private var traceHandle: FileHandle?
     /// Hidden because the user asked, or because a full-screen app is in front.
@@ -48,20 +64,30 @@ final class OverlayController {
     private var lastFullScreenCheck = Date.distantPast
     private var lastSaved = Date.distantPast
     private var lastSavedAnchor: CGPoint?
+    private var lastSavedUIScale: CGFloat
+    private var lastSavedDocked: DockEdge?
     private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     init(config: Config = .load()) {
         self.config = config
-        let resolver = DisplayResolver(savedAnchor: config.anchor)
-        resolver.clamp()
+        self.dock = config.docked
+        self.tuck = config.docked != nil ? 1 : 0
+        self.lastTickAt = nowSeconds()
+        self.lastSavedUIScale = config.effectiveUIScale
+        self.lastSavedDocked = config.docked
+        let resolver = DisplayResolver(savedAnchor: config.anchor, uiScale: config.effectiveUIScale)
+        resolver.clamp(dock: config.docked)
         display = resolver
         pool = WindowPool(display: resolver)
-        direction = resolver.direction(for: resolver.localAnchor)
+        direction = resolver.direction(for: resolver.localAnchor, dock: config.docked)
 
         pool.onDragStart = { [weak self] cursor in
             guard let self else { return }
             dragging = true
-            dragOrigin = (display.anchorGlobal, cursor)
+            peekLeaveAt = nil
+            let startAnchor = lastVisualAnchorGlobal ?? display.anchorGlobal
+            display.setAnchor(startAnchor)
+            dragOrigin = (startAnchor, cursor)
         }
         pool.onDrag = { [weak self] cursor in
             guard let self, let origin = dragOrigin else { return }
@@ -73,17 +99,69 @@ final class OverlayController {
             pool.translate(dx: dx, dy: dy)
         }
         pool.onDragEnd = { [weak self] in self?.endDrag() }
+        pool.onZoomScroll = { [weak self] delta in
+            guard let self else { return }
+            wheelAccum += delta
+            let steps = Int(wheelAccum.rounded(.towardZero))
+            wheelAccum -= CGFloat(steps)
+            if steps != 0 {
+                adjustUIScale(by: steps)
+            }
+        }
+        pool.onZoomReset = { [weak self] in
+            self?.resetUIScale()
+        }
     }
 
-    /// Ends the drag, re-aims the direction and persists. Also reachable from
-    /// the tick, so a mouse-up that never arrives cannot leave the overlay
-    /// pinned to `dragging` forever.
+    private func adjustUIScale(by steps: Int) {
+        let next = Config.sanitizeUIScale(display.uiScale + CGFloat(steps) * Config.uiScaleStep)
+        applyUIScale(next)
+    }
+
+    private func resetUIScale() {
+        applyUIScale(1.0)
+    }
+
+    private func applyUIScale(_ next: CGFloat) {
+        guard abs(next - display.uiScale) > 1e-4 else { return }
+        display.applyUIScale(next, dock: dock)
+        lastScene = nil
+        lastSurfaces = nil
+        lastMesh = nil
+        lastCoverGlowData = nil
+        saveConfig()
+    }
+
+    /// Ends the drag, snaps to left/right edge when close, re-aims and persists.
+    /// Also reachable from the tick, so a swallowed mouse-up cannot leave the
+    /// overlay pinned to `dragging` forever.
     private func endDrag() {
         guard dragging else { return }
         dragging = false
         dragOrigin = nil
-        display.clamp()
-        direction = display.direction(for: display.localAnchor)
+        edgePeek = false
+        peekLeaveAt = nil
+        var local = display.localAnchor
+        let bounds = display.area
+        let span = Self.peekMargin + Layout.COVER + 1
+        if local.x <= Self.dockSnap {
+            dock = .left
+            tuck = min(max((Self.peekMargin - local.x) / span, 0), 1)
+        } else if local.x + Layout.COVER >= bounds.width - Self.dockSnap {
+            dock = .right
+            let peekX = bounds.width - Layout.COVER - Self.peekMargin
+            tuck = min(max((local.x - peekX) / span, 0), 1)
+        } else {
+            dock = nil
+            tuck = 0
+        }
+        local.y = min(
+            max(local.y, DisplayResolver.edgeMargin),
+            max(DisplayResolver.edgeMargin, bounds.height - Layout.COVER - DisplayResolver.edgeMargin)
+        )
+        display.setLocalAnchor(local)
+        display.clamp(dock: dock)
+        direction = display.direction(for: display.localAnchor, dock: dock)
         // Force one full content redraw at the new anchor (the mesh is a
         // shared global field, so it must be re-sampled after a move).
         lastScene = nil
@@ -236,8 +314,62 @@ final class OverlayController {
         return min(config.bubbleWidth, room)
     }
 
+    private func updateEdgePeek(now: TimeInterval, dt: TimeInterval) {
+        guard let dock else {
+            edgePeek = false
+            peekLeaveAt = nil
+            tuck = 0
+            return
+        }
+        let mouseLocal = display.localPoint(NSEvent.mouseLocation)
+        let bounds = display.area
+        let coverY = display.localAnchor.y
+        let zoneW = edgePeek ? Self.peekKeepWidth : Self.peekTriggerWidth
+        let inY = mouseLocal.y >= coverY - 12 && mouseLocal.y <= coverY + Layout.COVER + 12
+        let inX = switch dock {
+        case .left: mouseLocal.x >= -4 && mouseLocal.x <= zoneW
+        case .right: mouseLocal.x <= bounds.width + 4 && mouseLocal.x >= bounds.width - zoneW
+        }
+        if inX && inY {
+            edgePeek = true
+            peekLeaveAt = nil
+        } else if edgePeek && peekLeaveAt == nil {
+            peekLeaveAt = now
+        }
+        if let leftAt = peekLeaveAt, now - leftAt >= Self.peekLeaveGrace {
+            edgePeek = false
+            peekLeaveAt = nil
+        }
+        let targetTuck: CGFloat = edgePeek ? 0 : 1
+        if reduced {
+            tuck = targetTuck
+        } else {
+            let rate: CGFloat = targetTuck < tuck ? 15 : 9
+            tuck += (targetTuck - tuck) * (1 - exp(-CGFloat(dt) * rate))
+            if abs(tuck - targetTuck) < 0.002 { tuck = targetTuck }
+        }
+    }
+
+    private func visualAnchorLocal() -> CGPoint {
+        let canonical = display.localAnchor
+        guard !dragging, let dock else { return canonical }
+        let x: CGFloat = switch dock {
+        case .left:
+            Self.peekMargin + (-Layout.COVER - 1 - Self.peekMargin) * tuck
+        case .right:
+            {
+                let peekX = display.area.width - Layout.COVER - Self.peekMargin
+                let tuckX = display.area.width + 1
+                return peekX + (tuckX - peekX) * tuck
+            }()
+        }
+        return CGPoint(x: x, y: canonical.y)
+    }
+
     private func tick() {
         let now = nowSeconds()
+        let dt = min(max(now - lastTickAt, 0), 0.1)
+        lastTickAt = now
         refreshHidden(now)
 
         // Release watchdog: Windows ends the drag by polling the primary button,
@@ -283,15 +415,21 @@ final class OverlayController {
                 background.setCover(rgba: nil)
             }
             lastFieldImage = nil
+            lastCoverGlowImage = nil
+            lastCoverGlowData = nil
             lastScene = nil
             lastSurfaces = nil
             lastMesh = nil
         }
 
-        let placement = Placement(anchor: display.localAnchor, direction: direction)
-        // Windows freezes the bubble width for the duration of a drag: the anchor
-        // moves, so clamping it to the room left on screen would re-wrap every
-        // line while the group is being dragged.
+        if !dragging {
+            updateEdgePeek(now: now, dt: dt)
+        }
+        let visualLocal = visualAnchorLocal()
+        lastVisualAnchorGlobal = display.globalPoint(visualLocal)
+
+        let placement = Placement(anchor: visualLocal, direction: direction)
+        // Freeze the bubble width for the duration of a drag so text never reflows under the hand.
         let width = dragging && planWidth > 0 ? planWidth : bubbleWidth()
         var scene: CoreFFI.Scene
         if let lyrics = state.lyrics {
@@ -307,6 +445,10 @@ final class OverlayController {
                 planWidth = width
                 planRight = direction.right
             }
+            plan?.setVerticalBounds(
+                minY: DisplayResolver.edgeMargin,
+                maxY: max(DisplayResolver.edgeMargin, display.area.height - DisplayResolver.edgeMargin)
+            )
             scene = plan?.update(ms: ms, now: now, placement: placement,
                                  reduced: reduced, measurer: measurer)
                 ?? CoreFFI.Scene(cover: coverRect(placement), surfaces: [])
@@ -381,14 +523,33 @@ final class OverlayController {
             fieldImage = lastFieldImage
         }
 
-        // Keep the scene live while dragging: the windows are translated per
-        // event, and this pass recomputes the same frames from the same anchor,
-        // so text, fades and the mesh never freeze under the user's hand.
-        if scene != lastScene || surfaces != lastSurfaces || meshChanged {
+        let glowChanged: Bool
+        let coverGlowImage: CGImage?
+        if animating || lastCoverGlowImage == nil {
+            let glowData = background.renderCoverGlow(
+                side: MeshRenderer.coverGlowSide, hasCover: coverImage != nil
+            )
+            glowChanged = glowData != lastCoverGlowData
+            lastCoverGlowData = glowData
+            coverGlowImage = glowData.flatMap {
+                MeshRenderer.image($0, width: MeshRenderer.coverGlowSide,
+                                   height: MeshRenderer.coverGlowSide)
+            }
+            lastCoverGlowImage = coverGlowImage
+        } else {
+            glowChanged = false
+            coverGlowImage = lastCoverGlowImage
+        }
+
+        // Keep the scene live while dragging or peeking so cover glow and text
+        // stay responsive without freezing under the user's hand.
+        if scene != lastScene || surfaces != lastSurfaces || meshChanged || glowChanged {
             lastScene = scene
             lastSurfaces = surfaces
             pool.apply(scene: scene, surfaces: surfaces, fieldImage: fieldImage,
-                       coverImage: coverImage)
+                       coverImage: coverImage, coverGlowImage: coverGlowImage,
+                       uiScale: display.uiScale, dockEdge: dock,
+                       isTucked: !dragging && dock != nil && tuck > 0.5)
         }
         trace(scene)
         if !dragging, Date().timeIntervalSince(lastSaved) > 0.5 {
@@ -439,12 +600,19 @@ final class OverlayController {
     private func saveConfig() {
         let anchor = display.anchorGlobal
         if let previous = lastSavedAnchor,
-           abs(previous.x - anchor.x) < 0.5, abs(previous.y - anchor.y) < 0.5 {
+           abs(previous.x - anchor.x) < 0.5, abs(previous.y - anchor.y) < 0.5,
+           abs(lastSavedUIScale - display.uiScale) < 1e-4,
+           lastSavedDocked == dock {
             return
         }
         lastSavedAnchor = anchor
+        lastSavedUIScale = display.uiScale
+        lastSavedDocked = dock
         var updated = config
         updated.anchor = [anchor.x, anchor.y]
+        updated.uiScale = display.uiScale
+        updated.docked = dock
+        config = updated
         Config.save(updated)
     }
 }

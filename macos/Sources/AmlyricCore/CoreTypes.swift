@@ -31,6 +31,7 @@ public struct RGB: Equatable, Sendable {
 /// matters to the platform renderer.
 public enum Layout {
     public static let COVER: CGFloat = 64
+    public static let COVER_GLOW_PAD: CGFloat = 26
     public static let RADIUS: CGFloat = 14
     public static let HORIZONTAL: CGFloat = 14
     public static let VERTICAL: CGFloat = 8
@@ -169,6 +170,7 @@ public enum MeshRenderer {
     public static let fieldHeight: CGFloat = 1000
     public static let meshColumns = 128
     public static let meshRows = 107
+    public static let coverGlowSide = 88
 
     public static func fieldRect(cover: CGRect) -> CGRect {
         CGRect(x: cover.minX - fieldWidth / 2, y: cover.minY - fieldHeight / 2,
@@ -213,7 +215,7 @@ public enum MeshRenderer {
                                 width: field.width, height: field.height)
         let target = textureRect(rect: bubble, mesh: mesh, field: localField)
         if let fieldImage {
-            draw(fieldImage, in: target, context: context)
+            drawUpright(fieldImage, in: target, context: context)
         } else {
             context.setFillColor(NSColor(calibratedWhite: 0.08, alpha: 1).cgColor)
             context.fill(bounds)
@@ -229,9 +231,9 @@ public enum MeshRenderer {
         }
     }
 
-    private static func draw(_ image: CGImage, in target: CGRect, context: CGContext) {
+    public static func drawUpright(_ image: CGImage, in target: CGRect, context: CGContext) {
         // CGImage is top-row-first while the flipped view's context grows
-        // downwards; flip around the field rect so the texture is upright.
+        // downwards; flip around the target rect so the texture is upright.
         context.saveGState()
         context.translateBy(x: target.minX, y: target.maxY)
         context.scaleBy(x: 1, y: -1)

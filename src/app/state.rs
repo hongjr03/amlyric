@@ -3,7 +3,7 @@ use super::window::{self as win, Desktop};
 use crate::{
     artwork::Artwork,
     audio::Levels,
-    config::{self, Config},
+    config::{self, Config, DockEdge},
     playback::{Phase, ViewState, clock::PlaybackClock},
 };
 use amlyric_core::{
@@ -19,6 +19,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+const EDGE_MARGIN: f32 = 14.0;
+const DOCK_SNAP: f32 = 10.0;
+const PEEK_MARGIN: f32 = 8.0;
+// Strictly narrower than the 13pt gap between screen edge and tucked lyric bubble.
+const PEEK_TRIGGER_W: f32 = 12.0;
+const PEEK_KEEP_W: f32 = PEEK_MARGIN + layout::COVER + 10.0;
+const PEEK_LEAVE_GRACE: Duration = Duration::from_millis(220);
+
 struct Drag {
     cursor: [i32; 2],
     anchor: [i32; 2],
@@ -32,6 +40,7 @@ pub struct TextureUpload {
 
 pub struct StepOutput {
     pub desktop: Desktop,
+    pub effective_scale: f32,
     pub scene: Scene,
     pub aurora: AuroraUniforms,
     pub ms: i64,
@@ -62,6 +71,15 @@ pub struct AppState {
     anchor: Option<[i32; 2]>,
     direction: Direction,
     drag: Option<Drag>,
+    dock: Option<DockEdge>,
+    tuck: f32,
+    edge_peek: bool,
+    peek_leave_at: Option<Instant>,
+    just_ended_drag: bool,
+    last_step_at: Instant,
+    last_visual_anchor: Option<[i32; 2]>,
+    last_area: Option<Rect>,
+    last_cover_y: f32,
     reduced: bool,
     last_scene: Option<Scene>,
 }
@@ -78,8 +96,20 @@ fn cover_signature(cover: Option<&CoverData>) -> u64 {
     hash
 }
 
+fn dock_visual_x(dock: DockEdge, area: Rect, tuck: f32) -> f32 {
+    match dock {
+        DockEdge::Left => PEEK_MARGIN + (-layout::COVER - 1.0 - PEEK_MARGIN) * tuck,
+        DockEdge::Right => {
+            let peek_x = area.width() - layout::COVER - PEEK_MARGIN;
+            let tuck_x = area.width() + 1.0;
+            peek_x + (tuck_x - peek_x) * tuck
+        }
+    }
+}
+
 impl AppState {
     pub fn new(cfg: Config, wake: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        let dock = cfg.docked;
         Self {
             cfg,
             placed: false,
@@ -101,9 +131,107 @@ impl AppState {
             anchor: None,
             direction: Direction::default(),
             drag: None,
+            dock,
+            tuck: if dock.is_some() { 1.0 } else { 0.0 },
+            edge_peek: false,
+            peek_leave_at: None,
+            just_ended_drag: false,
+            last_step_at: Instant::now(),
+            last_visual_anchor: None,
+            last_area: None,
+            last_cover_y: 0.0,
             reduced: win::reduced_motion(),
             last_scene: None,
         }
+    }
+
+    pub fn effective_scale(&self, dpi_scale: f32) -> f32 {
+        (dpi_scale * self.cfg.ui_scale).max(0.5)
+    }
+
+    pub fn adjust_ui_scale(&mut self, steps: i32, dpi_scale: f32) -> bool {
+        if steps == 0 {
+            return false;
+        }
+        let old = self.cfg.ui_scale;
+        let next = (((old + steps as f32 * config::UI_SCALE_STEP) * 20.0).round() / 20.0)
+            .clamp(config::MIN_UI_SCALE, config::MAX_UI_SCALE);
+        if (next - old).abs() < 1e-4 {
+            return false;
+        }
+        self.apply_ui_scale(next, dpi_scale);
+        true
+    }
+
+    pub fn reset_ui_scale(&mut self, dpi_scale: f32) -> bool {
+        if (self.cfg.ui_scale - 1.0).abs() < 1e-4 {
+            return false;
+        }
+        self.apply_ui_scale(1.0, dpi_scale);
+        true
+    }
+
+    fn apply_ui_scale(&mut self, next: f32, dpi_scale: f32) {
+        let old_eff = self.effective_scale(dpi_scale);
+        let new_eff = (dpi_scale * next).max(0.5);
+        if let Some(anchor) = &mut self.anchor {
+            let center_y = anchor[1] as f32 + layout::COVER * 0.5 * old_eff;
+            anchor[1] = (center_y - layout::COVER * 0.5 * new_eff).round() as i32;
+            match self.dock {
+                Some(DockEdge::Left) => {
+                    if let Some(desktop) = self.desktop {
+                        anchor[0] = desktop.left;
+                    }
+                }
+                Some(DockEdge::Right) => {
+                    if let Some(desktop) = self.desktop {
+                        anchor[0] = desktop.left + desktop.width as i32
+                            - (layout::COVER * new_eff).round() as i32;
+                    }
+                }
+                None => {
+                    let center_x = anchor[0] as f32 + layout::COVER * 0.5 * old_eff;
+                    anchor[0] = (center_x - layout::COVER * 0.5 * new_eff).round() as i32;
+                }
+            }
+        }
+        self.cfg.ui_scale = next;
+        self.dirty_config = true;
+    }
+
+    fn in_dock_zone(&self, p: Point, width: f32) -> bool {
+        let (Some(dock), Some(area)) = (self.dock, self.last_area) else {
+            return false;
+        };
+        if p.y < self.last_cover_y - 12.0 || p.y > self.last_cover_y + layout::COVER + 12.0 {
+            return false;
+        }
+        match dock {
+            DockEdge::Left => p.x <= width,
+            DockEdge::Right => p.x >= area.width() - width,
+        }
+    }
+
+    pub fn update_hover(&mut self, cursor: Option<Point>, now: Instant) -> bool {
+        if self.dock.is_none() || self.drag.is_some() {
+            return false;
+        }
+        let zone_w = if self.edge_peek {
+            PEEK_KEEP_W
+        } else {
+            PEEK_TRIGGER_W
+        };
+        if cursor.is_some_and(|p| self.in_dock_zone(p, zone_w)) {
+            let changed = !self.edge_peek || self.peek_leave_at.is_some();
+            self.edge_peek = true;
+            self.peek_leave_at = None;
+            return changed;
+        }
+        if self.edge_peek && self.peek_leave_at.is_none() {
+            self.peek_leave_at = Some(now);
+            return true;
+        }
+        false
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -114,21 +242,26 @@ impl AppState {
         self.last_scene
             .as_ref()
             .is_some_and(|scene| scene.hit(logical))
+            || self.in_dock_zone(logical, PEEK_TRIGGER_W)
     }
 
     pub fn begin_drag(&mut self, cursor: [i32; 2]) -> bool {
         if self.drag.is_some() {
             return false;
         }
-        let Some(anchor) = self.anchor else {
+        let Some(anchor) = self.last_visual_anchor.or(self.anchor) else {
             return false;
         };
+        self.anchor = Some(anchor);
+        self.peek_leave_at = None;
+        self.just_ended_drag = false;
         self.drag = Some(Drag { cursor, anchor });
         true
     }
 
     pub fn end_drag(&mut self) {
         if self.drag.take().is_some() {
+            self.just_ended_drag = true;
             self.placed = false;
             self.dirty_config = true;
         }
@@ -139,6 +272,7 @@ impl AppState {
             && let Some(anchor) = self.anchor
         {
             self.cfg.anchor = Some((anchor[0], anchor[1]));
+            self.cfg.docked = self.dock;
             config::save(&self.cfg);
         }
     }
@@ -146,18 +280,25 @@ impl AppState {
     pub fn step<E: TextEngine + ?Sized>(
         &mut self,
         now: Instant,
-        scale: f32,
+        dpi_scale: f32,
         view_state: &ViewState,
         audio: Levels,
         text_engine: &E,
     ) -> Option<StepOutput> {
+        let scale = self.effective_scale(dpi_scale);
+        let dt = now
+            .saturating_duration_since(self.last_step_at)
+            .as_secs_f32()
+            .min(0.1);
+        self.last_step_at = now;
+
         if self.anchor.is_none() {
-            let preferred = self.cfg.reference_anchor(scale);
+            let preferred = self.cfg.reference_anchor(dpi_scale);
             let desktop = Desktop::at(preferred.or_else(win::pointer).unwrap_or([0, 0]))?;
             self.desktop = Some(desktop);
             self.anchor = Some(preferred.unwrap_or([
                 desktop.left + (48.0 * scale) as i32,
-                desktop.top + desktop.height as i32 - (164.0 * scale) as i32,
+                desktop.top + desktop.height as i32 - (120.0 * scale) as i32,
             ]));
         }
 
@@ -171,13 +312,21 @@ impl AppState {
             if !win::primary_down() {
                 self.drag = None;
                 win::release();
+                self.just_ended_drag = true;
                 self.placed = false;
                 self.dirty_config = true;
             }
         }
 
         let anchor = self.anchor?;
-        let desktop = Desktop::at(anchor).unwrap_or(self.desktop?);
+        let desktop = if self.drag.is_some() {
+            win::pointer()
+                .and_then(Desktop::at)
+                .or_else(|| Desktop::at(anchor))
+                .unwrap_or(self.desktop?)
+        } else {
+            Desktop::at(anchor).unwrap_or(self.desktop?)
+        };
         if self.desktop != Some(desktop) {
             self.desktop = Some(desktop);
             self.placed = false;
@@ -186,22 +335,97 @@ impl AppState {
         let area = desktop.logical(scale);
         let mut local = desktop.local(anchor, scale);
         if self.drag.is_none() {
-            local.x = local
-                .x
-                .clamp(14.0, (area.width() - layout::COVER - 14.0).max(14.0));
             local.y = local.y.clamp(
-                140.0_f32.min(area.height() * 0.3),
-                (area.height() - 150.0).max(140.0),
+                EDGE_MARGIN,
+                (area.height() - layout::COVER - EDGE_MARGIN).max(EDGE_MARGIN),
             );
+            if self.just_ended_drag {
+                self.just_ended_drag = false;
+                self.edge_peek = false;
+                self.peek_leave_at = None;
+                let span = PEEK_MARGIN + layout::COVER + 1.0;
+                if local.x <= DOCK_SNAP {
+                    self.dock = Some(DockEdge::Left);
+                    self.tuck = ((PEEK_MARGIN - local.x) / span).clamp(0.0, 1.0);
+                    local.x = 0.0;
+                } else if local.x + layout::COVER >= area.width() - DOCK_SNAP {
+                    self.dock = Some(DockEdge::Right);
+                    let peek_x = area.width() - layout::COVER - PEEK_MARGIN;
+                    self.tuck = ((local.x - peek_x) / span).clamp(0.0, 1.0);
+                    local.x = (area.width() - layout::COVER).max(0.0);
+                } else {
+                    self.dock = None;
+                    self.tuck = 0.0;
+                    local.x = local.x.clamp(
+                        EDGE_MARGIN,
+                        (area.width() - layout::COVER - EDGE_MARGIN).max(EDGE_MARGIN),
+                    );
+                }
+            } else {
+                match self.dock {
+                    Some(DockEdge::Left) => local.x = 0.0,
+                    Some(DockEdge::Right) => local.x = (area.width() - layout::COVER).max(0.0),
+                    None => {
+                        local.x = local.x.clamp(
+                            EDGE_MARGIN,
+                            (area.width() - layout::COVER - EDGE_MARGIN).max(EDGE_MARGIN),
+                        );
+                    }
+                }
+            }
             self.anchor = Some([
                 desktop.left + (local.x * scale).round() as i32,
                 desktop.top + (local.y * scale).round() as i32,
             ]);
+            if self.cfg.docked != self.dock {
+                self.cfg.docked = self.dock;
+                self.dirty_config = true;
+            }
             if !self.placed {
-                self.direction = Direction::at(local + Vec2::splat(layout::COVER * 0.5), area);
+                self.direction = Direction {
+                    right: match self.dock {
+                        Some(DockEdge::Left) => false,
+                        Some(DockEdge::Right) => true,
+                        None => local.x + layout::COVER * 0.5 > area.center().x,
+                    },
+                    bottom: local.y + layout::COVER * 0.5 > area.center().y,
+                };
                 self.placed = true;
             }
+            if self.dock.is_some() {
+                if self
+                    .peek_leave_at
+                    .is_some_and(|at| now.saturating_duration_since(at) >= PEEK_LEAVE_GRACE)
+                {
+                    self.edge_peek = false;
+                    self.peek_leave_at = None;
+                }
+                let target_tuck = if self.edge_peek { 0.0 } else { 1.0 };
+                if self.reduced {
+                    self.tuck = target_tuck;
+                } else {
+                    let rate = if target_tuck < self.tuck { 15.0 } else { 9.0 };
+                    self.tuck += (target_tuck - self.tuck) * (1.0 - (-dt * rate).exp());
+                    if (self.tuck - target_tuck).abs() < 0.002 {
+                        self.tuck = target_tuck;
+                    }
+                }
+            }
         }
+
+        let visual_local = if self.drag.is_some() {
+            local
+        } else if let Some(dock) = self.dock {
+            Point::new(dock_visual_x(dock, area, self.tuck), local.y)
+        } else {
+            local
+        };
+        self.last_visual_anchor = Some([
+            desktop.left + (visual_local.x * scale).round() as i32,
+            desktop.top + (visual_local.y * scale).round() as i32,
+        ]);
+        self.last_area = Some(area);
+        self.last_cover_y = local.y;
 
         if self.save_config
             && self.drag.is_none()
@@ -210,8 +434,9 @@ impl AppState {
             self.dirty_config = false;
             self.saved = now;
             let current = self.anchor.map(|p| (p[0], p[1]));
-            if self.cfg.anchor != current {
+            if self.cfg.anchor != current || self.cfg.docked != self.dock {
                 self.cfg.anchor = current;
+                self.cfg.docked = self.dock;
                 config::save(&self.cfg);
             }
         }
@@ -308,10 +533,11 @@ impl AppState {
         }
 
         let placement = Placement {
-            anchor: local,
+            anchor: visual_local,
             direction: self.direction,
         };
         let mut scene = if let Some(plan) = &mut self.plan {
+            plan.set_vertical_bounds(EDGE_MARGIN, (area.height() - EDGE_MARGIN).max(EDGE_MARGIN));
             plan.update(text_engine, ms, now, placement, self.reduced)
         } else {
             Scene {
@@ -388,7 +614,11 @@ impl AppState {
                 .filter(|s| s.opacity > 0.01)
                 .map(|s| s.rect),
         );
+        let peek_anim = self.peek_leave_at.is_some()
+            || (self.dock.is_some()
+                && (self.tuck - if self.edge_peek { 0.0 } else { 1.0 }).abs() > 0.002);
         let animating = self.drag.is_some()
+            || peek_anim
             || self.aurora.is_animating()
             || self
                 .plan
@@ -398,6 +628,7 @@ impl AppState {
 
         Some(StepOutput {
             desktop,
+            effective_scale: scale,
             scene,
             aurora: self.aurora.uniforms(),
             ms,

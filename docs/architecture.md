@@ -51,6 +51,7 @@
 - **事件驱动主机 (`src/app.rs` & `src/app/state.rs`)**：
   - `playback::spawn_notifying` 在快照实际变更时经由 `EventLoopProxy` 唤醒窗口重绘；歌词高亮、动画或纹理淡入退出均收敛至 `AppState::is_animating()` / `playing` 判断。
   - 空闲静止或暂停稳定后主循环切换至 `winit::event_loop::ControlFlow::Wait` 零唤醒休眠。
+  - 支持 `Ctrl + 滚轮` 悬停无极缩放（`0.75× ~ 1.60×`，`Ctrl + 中键`复位）；上下边缘取消硬性禁区，由 `Plan::set_vertical_bounds` 自动防裁切；拖至屏幕左右 `10pt` 内自动收纳专辑封面至屏外，仅沿屏幕边缘保留封面背光，悬停边缘光带自动探出封面。
 - **窗口与点击穿透 (`src/app/window.rs`)**：
   - 全工作区透明工具窗（`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`），无系统阴影视差。
   - GDI `CreateRoundRectRgn` 将点击热区精准匹配并向外扩展 `+2px` 物理像素，防止 GDI 锯齿裁剪 GPU SDF 抗锯齿边缘。

@@ -106,6 +106,10 @@ pub fn primary_down() -> bool {
     unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 }
 }
 
+pub fn ctrl_down() -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x11) < 0 }
+}
+
 pub fn capture(hwnd: isize) {
     unsafe {
         windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(handle(hwnd));

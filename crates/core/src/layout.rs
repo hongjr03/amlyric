@@ -241,6 +241,8 @@ pub struct Plan {
     entries: BTreeMap<usize, Entry>,
     width: f32,
     right: bool,
+    min_y: f32,
+    max_y: f32,
     last_ms: Option<i64>,
     frame_at: Instant,
     last_anchor: Option<Point>,
@@ -262,6 +264,11 @@ impl Plan {
 
     pub fn right(&self) -> bool {
         self.right
+    }
+
+    pub fn set_vertical_bounds(&mut self, min_y: f32, max_y: f32) {
+        self.min_y = min_y;
+        self.max_y = max_y;
     }
 
     pub fn voice(&self, index: usize) -> Option<&Line> {
@@ -346,6 +353,8 @@ impl Plan {
             entries: BTreeMap::new(),
             width,
             right,
+            min_y: f32::NEG_INFINITY,
+            max_y: f32::INFINITY,
             last_ms: None,
             frame_at: Instant::now(),
             last_anchor: None,
@@ -474,8 +483,22 @@ impl Plan {
                 .as_ref()
                 .map_or(0.0, |tr| tr.size.y + RELATED_GAP);
             let y = match cursor {
-                None if placement.direction.bottom => baseline - entry.prepared.original.size.y,
-                None => baseline - translation_height,
+                None if placement.direction.bottom => {
+                    let base = baseline - entry.prepared.original.size.y;
+                    if self.max_y.is_finite() {
+                        base.min(self.max_y - size.y)
+                    } else {
+                        base
+                    }
+                }
+                None => {
+                    let base = baseline - translation_height;
+                    if self.min_y.is_finite() {
+                        base.max(self.min_y)
+                    } else {
+                        base
+                    }
+                }
                 Some(cursor) if placement.direction.bottom => cursor - size.y,
                 Some(cursor) => cursor,
             };

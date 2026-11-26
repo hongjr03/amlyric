@@ -29,14 +29,19 @@ final class BubbleWindow: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     func apply(surface: Surface, frame: NSRect, fieldImage: CGImage?,
-               field: CGRect, coverImage: NSImage?, isCover: Bool) {
+               field: CGRect, coverImage: NSImage?, isCover: Bool,
+               coverGlowImage: CGImage? = nil, uiScale: CGFloat = 1,
+               dockEdge: DockEdge? = nil, isTucked: Bool = false) {
         if frame != self.frame { setFrame(frame, display: false) }
         alphaValue = min(max(surface.opacity, 0), 1)
         ignoresMouseEvents = surface.opacity <= 0.01
         bubbleView.render(surface: surface, fieldImage: fieldImage, field: field,
-                          coverImage: coverImage, isCover: isCover)
+                          coverImage: coverImage, isCover: isCover,
+                          coverGlowImage: coverGlowImage, uiScale: uiScale,
+                          dockEdge: dockEdge, isTucked: isTucked)
         if !isVisible { orderFrontRegardless() }
     }
 }
@@ -50,24 +55,46 @@ final class BubbleView: NSView {
     private var fieldImage: CGImage?
     private var field: CGRect = .zero
     private var coverImage: NSImage?
+    private var coverGlowImage: CGImage?
     private var isCover = false
+    private var uiScale: CGFloat = 1
+    private var dockEdge: DockEdge?
+    private var isTucked = false
 
     var onDragStart: ((CGPoint) -> Void)?
     var onDrag: ((CGPoint) -> Void)?
     var onDragEnd: (() -> Void)?
+    var onZoomScroll: ((CGFloat) -> Void)?
+    var onZoomReset: (() -> Void)?
 
     private var dragging = false
     /// Where the renderer put the text block, for the trace diagnostic.
     private(set) var textOrigin: CGPoint = .zero
 
     func render(surface: Surface, fieldImage: CGImage?, field: CGRect,
-                coverImage: NSImage?, isCover: Bool) {
+                coverImage: NSImage?, isCover: Bool,
+                coverGlowImage: CGImage? = nil, uiScale: CGFloat = 1,
+                dockEdge: DockEdge? = nil, isTucked: Bool = false) {
         self.surface = surface
         self.fieldImage = fieldImage
         self.field = field
         self.coverImage = coverImage
+        self.coverGlowImage = coverGlowImage
         self.isCover = isCover
+        self.uiScale = max(uiScale, 0.5)
+        self.dockEdge = dockEdge
+        self.isTucked = isTucked
         needsDisplay = true
+    }
+
+    private func logicalBounds(for viewBounds: CGRect) -> CGRect {
+        guard let surface else { return viewBounds }
+        if isCover && viewBounds.width > (surface.rect.width + 2) * uiScale * 0.9 {
+            return CGRect(x: 0, y: 0,
+                          width: surface.rect.width + Layout.COVER_GLOW_PAD * 2,
+                          height: surface.rect.height + Layout.COVER_GLOW_PAD * 2)
+        }
+        return CGRect(origin: .zero, size: surface.rect.size)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -78,39 +105,58 @@ final class BubbleView: NSView {
         if let path = ProcessInfo.processInfo.environment["AMLYRIC_DUMP_PNG"], !path.isEmpty {
             Self.dump(self, surface: surface, to: path)
         }
+        let logical = logicalBounds(for: bounds)
+        let sx = bounds.width / max(logical.width, 1)
+        let sy = bounds.height / max(logical.height, 1)
         context.saveGState()
         // AppKit clips a view's drawing to the dirty rect; a bubble repaints its
         // whole surface on every change, so a partial clip would keep strips of
         // the previous content — stale glyphs and stale fills showing through.
         context.resetClip()
-        paint(into: context, bounds: bounds)
+        if abs(sx - 1) > 1e-3 || abs(sy - 1) > 1e-3 {
+            context.scaleBy(x: sx, y: sy)
+        }
+        paint(into: context, bounds: logical)
         context.restoreGState()
     }
 
-    /// The whole surface, drawn into a flipped context of `bounds` size.
+    /// The whole surface, drawn into a flipped context of `logicalBounds` size.
     private func paint(into context: CGContext, bounds: CGRect) {
         guard let surface else { return }
+        if isCover {
+            let hasPad = bounds.width > Layout.COVER + 2
+            let coverRect = hasPad
+                ? bounds.insetBy(dx: Layout.COVER_GLOW_PAD, dy: Layout.COVER_GLOW_PAD)
+                : bounds
+            if let coverGlowImage {
+                MeshRenderer.drawUpright(coverGlowImage, in: bounds, context: context)
+            }
+            let path = CGPath(roundedRect: coverRect, cornerWidth: Layout.RADIUS,
+                              cornerHeight: Layout.RADIUS, transform: nil)
+            context.saveGState()
+            context.addPath(path)
+            context.clip()
+            if let image = coverImage {
+                CoverRenderer.draw(image, in: coverRect)
+            } else {
+                NSColor(calibratedRed: 0.11, green: 0.14, blue: 0.18, alpha: 1).setFill()
+                coverRect.fill()
+                NSColor(calibratedRed: 0.34, green: 0.39, blue: 0.45, alpha: 1).setStroke()
+                let circle = NSBezierPath(ovalIn: NSRect(
+                    x: coverRect.midX - coverRect.width * 0.25,
+                    y: coverRect.midY - coverRect.width * 0.25,
+                    width: coverRect.width * 0.5, height: coverRect.width * 0.5))
+                circle.lineWidth = 1
+                circle.stroke()
+            }
+            paintRim(into: context, bounds: coverRect, topAlpha: 0.10, bottomAlpha: 0.03)
+            context.restoreGState()
+            return
+        }
         let path = CGPath(roundedRect: bounds, cornerWidth: Layout.RADIUS,
                           cornerHeight: Layout.RADIUS, transform: nil)
         context.addPath(path)
         context.clip()
-        if isCover {
-            if let image = coverImage {
-                CoverRenderer.draw(image, in: bounds)
-            } else {
-                NSColor(calibratedRed: 0.11, green: 0.14, blue: 0.18, alpha: 1).setFill()
-                bounds.fill()
-                NSColor(calibratedRed: 0.34, green: 0.39, blue: 0.45, alpha: 1).setStroke()
-                let circle = NSBezierPath(ovalIn: NSRect(
-                    x: bounds.midX - bounds.width * 0.25,
-                    y: bounds.midY - bounds.width * 0.25,
-                    width: bounds.width * 0.5, height: bounds.width * 0.5))
-                circle.lineWidth = 1
-                circle.stroke()
-            }
-            paintRim(into: context, bounds: bounds, topAlpha: 0.14, bottomAlpha: 0.04)
-            return
-        }
         MeshRenderer.paint(fieldImage: fieldImage, rect: surface.rect, mesh: surface.mesh,
                            field: field, role: surface.role, tint: surface.tint,
                            bounds: bounds, context: context)
@@ -165,14 +211,20 @@ final class BubbleView: NSView {
         let target = URL(fileURLWithPath: path)
             .appendingPathComponent("surface-\(surface.id).png")
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        let logical = view.logicalBounds(for: view.bounds)
+        let sx = view.bounds.width / max(logical.width, 1)
+        let sy = view.bounds.height / max(logical.height, 1)
         // Draw through a flipped NSGraphicsContext, with the same flipped CTM a
         // flipped view gets, so AppKit, CoreText and CoreGraphics all land in
         // this bitmap exactly as they do on screen.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: 1, y: -1)
+        if abs(sx - 1) > 1e-3 || abs(sy - 1) > 1e-3 {
+            context.scaleBy(x: sx, y: sy)
+        }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        view.paint(into: context, bounds: view.bounds)
+        view.paint(into: context, bounds: logical)
         NSGraphicsContext.restoreGraphicsState()
         guard let image = context.makeImage(),
               let data = NSBitmapImageRep(cgImage: image)
@@ -181,14 +233,35 @@ final class BubbleView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Respect the rounded corners: the small squares outside the radius do
-        // not belong to this bubble. The window is exactly the bubble bounds,
-        // so returning nil here is enough for AppKit to ignore the click.
-        let radius = min(Layout.RADIUS, bounds.width / 2, bounds.height / 2)
+        // Respect rounded corners and pass clicks straight through transparent
+        // cover-glow margins; when tucked, expose the inner edge strip.
+        let logical = logicalBounds(for: bounds)
+        let sx = max(bounds.width / max(logical.width, 1), 1e-3)
+        let sy = max(bounds.height / max(logical.height, 1), 1e-3)
+        let local = CGPoint(x: point.x / sx, y: point.y / sy)
+        guard logical.contains(local) else { return nil }
+        let target: CGRect = if isCover && logical.width > Layout.COVER + 2 {
+            logical.insetBy(dx: Layout.COVER_GLOW_PAD, dy: Layout.COVER_GLOW_PAD)
+        } else {
+            logical
+        }
+        if isCover && isTucked, let dockEdge {
+            let strip: CGRect = switch dockEdge {
+            case .left:
+                CGRect(x: target.maxX, y: target.minY - 8,
+                       width: 14, height: target.height + 16)
+            case .right:
+                CGRect(x: target.minX - 14, y: target.minY - 8,
+                       width: 14, height: target.height + 16)
+            }
+            if strip.contains(local) { return super.hitTest(point) }
+        }
+        guard target.contains(local) else { return nil }
+        let radius = min(Layout.RADIUS, target.width / 2, target.height / 2)
         let centre = CGPoint(
-            x: min(max(point.x, radius), bounds.width - radius),
-            y: min(max(point.y, radius), bounds.height - radius))
-        let dx = point.x - centre.x, dy = point.y - centre.y
+            x: min(max(local.x, target.minX + radius), target.maxX - radius),
+            y: min(max(local.y, target.minY + radius), target.maxY - radius))
+        let dx = local.x - centre.x, dy = local.y - centre.y
         guard dx * dx + dy * dy <= radius * radius else { return nil }
         return super.hitTest(point)
     }
@@ -199,6 +272,30 @@ final class BubbleView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .openHand)
+    }
+
+    private static func hasZoomModifier(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return flags.contains(.command) || flags.contains(.control)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard Self.hasZoomModifier(event) else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let delta = event.hasPreciseScrollingDeltas
+            ? event.scrollingDeltaY / 24
+            : event.scrollingDeltaY
+        if delta != 0 { onZoomScroll?(delta) }
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        if event.buttonNumber == 2, Self.hasZoomModifier(event) {
+            onZoomReset?()
+            return
+        }
+        super.otherMouseDown(with: event)
     }
 
     // A blocking `nextEvent(... inMode: .eventTracking)` loop freezes the main

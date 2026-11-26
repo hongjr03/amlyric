@@ -14,13 +14,16 @@ final class WindowPool {
     var onDragStart: ((CGPoint) -> Void)?
     var onDrag: ((CGPoint) -> Void)?
     var onDragEnd: (() -> Void)?
+    var onZoomScroll: ((CGFloat) -> Void)?
+    var onZoomReset: (() -> Void)?
 
     init(display: DisplayResolver) {
         self.display = display
     }
 
     func apply(scene: CoreFFI.Scene, surfaces: [Surface], fieldImage: CGImage?,
-               coverImage: NSImage?) {
+               coverImage: NSImage?, coverGlowImage: CGImage? = nil,
+               uiScale: CGFloat = 1, dockEdge: DockEdge? = nil, isTucked: Bool = false) {
         let field = MeshRenderer.fieldRect(cover: scene.cover)
         var specs: [(String, Surface, Bool)] = [
             ("cover", Surface(id: "cover", rect: scene.cover, opacity: 1, role: .status,
@@ -37,15 +40,29 @@ final class WindowPool {
                 created.bubbleView.onDragStart = onDragStart
                 created.bubbleView.onDrag = onDrag
                 created.bubbleView.onDragEnd = onDragEnd
+                created.bubbleView.onZoomScroll = onZoomScroll
+                created.bubbleView.onZoomReset = onZoomReset
                 windows[id] = created
                 return created
             }()
+            let targetRect = isCover
+                ? surface.rect.insetBy(dx: -Layout.COVER_GLOW_PAD, dy: -Layout.COVER_GLOW_PAD)
+                : surface.rect
             window.apply(surface: surface,
-                         frame: PlacementSnap.rect(display.frame(for: surface.rect)),
+                         frame: PlacementSnap.rect(display.frame(for: targetRect)),
                          fieldImage: isCover ? nil : fieldImage,
                          field: field,
-                         coverImage: coverImage, isCover: isCover)
+                         coverImage: coverImage, isCover: isCover,
+                         coverGlowImage: isCover ? coverGlowImage : nil,
+                         uiScale: uiScale,
+                         dockEdge: isCover ? dockEdge : nil,
+                         isTucked: isCover && isTucked)
             if isHidden { window.orderOut(nil) }
+        }
+        if !isHidden,
+           let coverWindow = windows["cover"],
+           let firstBubble = surfaces.first.flatMap({ windows[$0.id] }) {
+            coverWindow.order(.below, relativeTo: firstBubble.windowNumber)
         }
         for (id, window) in windows where !wanted.contains(id) {
             window.close()

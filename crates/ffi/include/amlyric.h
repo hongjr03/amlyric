@@ -166,6 +166,8 @@ void amlyric_plan_configure(struct AmlyricPlan *plan,
                             AmlyricMeasure measure,
                             void *ctx);
 
+void amlyric_plan_set_vertical_bounds(struct AmlyricPlan *plan, float min_y, float max_y);
+
 /*
  Fills `surfaces` up to `capacity` and writes the full count in `scene.count`.
  */
@@ -214,6 +216,16 @@ size_t amlyric_background_render(const struct AmlyricBackground *background,
                                  uint32_t rows,
                                  uint8_t *out,
                                  size_t capacity);
+
+/*
+ Renders the centered 2D Gaussian album-cover backlight (`side × side` premultiplied RGBA bytes).
+ Returns the required byte count; copies only when `out` is non-null and `capacity` suffices.
+ */
+size_t amlyric_background_render_cover_glow(const struct AmlyricBackground *background,
+                                            uint32_t side,
+                                            int32_t has_cover,
+                                            uint8_t *out,
+                                            size_t capacity);
 
 /*
  Writes the current 64-byte aurora uniform block into `out`. Returns `1` on success.

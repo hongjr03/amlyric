@@ -32,6 +32,8 @@ swift run --package-path macos amlyric render /tmp/out.png   # 离屏渲染对�
 
 ## 背景与视觉机制
 
-1. **同一套鼓点流体核心**：每张封面截取 `128×128` RGBA 交给 `amlyric_background_set_cover` 完成三遍模糊，随后由 `MusicAudioTap` 实时提取的 `[low, mid, high, flux, kick]` 驱动双涡旋旋转、三层镜像叠加与鼓点泛光，与 Windows GPU 版本共用统一物理方程。
-2. **静止零额外开销**：当播放暂停且脉冲/淡入动画归零后，`background.advance` 返回 `false`，主控不再重新栅格化或重绘背景图像。
-3. **1px 顶部玻璃高光边**：每个独立 `BubbleWindow` 内侧绘制与圆角同心的顶部渐弱高光边，提升悬浮胶囊与浅色桌面壁纸间的层次分离度。
+1. **同一套鼓点流体核心**：每张封面截取 `128×128` RGBA 交给 `amlyric_background_set_cover` 完成暗部提亮与三遍模糊，随后由 `MusicAudioTap` 实时提取的 `[low, mid, high, flux, kick]` 驱动单向柔和旋转、跨帧交叉淡入与鼓点泛光，与 Windows GPU 版本共用统一物理方程。
+2. **居中 2D 高斯背光与贴边收纳**：封面本体保持清晰静止，背面由 `amlyric_background_render_cover_glow` 渲染向四周对称扩散的 2D 高斯背光；拖至屏幕左右 `10pt` 内自动收纳封面至屏外，仅沿屏幕边缘保留封面色光带（鼠标靠近自动探出）。
+3. **无极缩放与上下自由拖拽**：支持 `Cmd / Ctrl + 滚轮` 悬停无极缩放（`0.75× ~ 1.60×`，中键复位）；取消上下硬性禁区，靠近顶/底边缘时翻译与主歌词自动防裁切避让。
+4. **静止零额外开销**：当播放暂停、脉冲与探出动画归零后，`background.advance` 返回 `false`，主控不再重新栅格化或重绘背景图像。
+5. **1px 顶部玻璃高光边**：每个独立 `BubbleWindow` 内侧绘制与圆角同心的顶部渐弱高光边，提升悬浮胶囊与浅色桌面壁纸间的层次分离度。

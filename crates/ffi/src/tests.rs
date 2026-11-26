@@ -59,6 +59,7 @@ fn abi_round_trips_plan_aurora_spectrum_and_clock() {
         let cover = amlyric_cover_new(64, 64, rgba.as_ptr());
         let tones = amlyric_tones_new(cover, lyrics);
         let plan = amlyric_plan_new(lyrics, 400.0, 0, tones);
+        amlyric_plan_set_vertical_bounds(plan, 14.0, 900.0);
         let update = AmlyricUpdate {
             x: 40.0,
             y: 100.0,
@@ -105,6 +106,13 @@ fn abi_round_trips_plan_aurora_spectrum_and_clock() {
         assert_eq!(
             amlyric_background_render(bg, 16, 12, field.as_mut_ptr(), field.len()),
             needed
+        );
+        let glow_needed = amlyric_background_render_cover_glow(bg, 32, 1, std::ptr::null_mut(), 0);
+        assert_eq!(glow_needed, 32 * 32 * 4);
+        let mut glow = vec![0u8; glow_needed];
+        assert_eq!(
+            amlyric_background_render_cover_glow(bg, 32, 1, glow.as_mut_ptr(), glow.len()),
+            glow_needed
         );
 
         let clock = amlyric_clock_new();

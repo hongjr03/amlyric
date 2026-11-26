@@ -221,6 +221,140 @@ impl Aurora {
         }
         out
     }
+
+    /// CPU 2D Gaussian rounded-box cover backlight matching `bubble.wgsl`.
+    /// Outputs `side × side` top-row-first premultiplied RGBA bytes (`rgb <= a`).
+    pub fn render_cover_glow(&self, side: usize, has_cover: bool) -> Vec<u8> {
+        let side = side.max(2);
+        let fade = smoothstep(0.0, 1.0, self.crossfade);
+        let prev = self.previous_blur.as_deref();
+        let half = [32.0_f32, 32.0_f32];
+        let radius = 14.0_f32;
+        let span = 64.0_f32 + 26.0_f32 * 2.0;
+
+        let sigma_inner = 3.2 + 0.6 * self.energy + 1.2 * self.beat;
+        let sigma_outer = 6.8 + 1.1 * self.energy + 1.9 * self.beat;
+        let inner_w = 0.16 + 0.06 * self.energy + 0.18 * self.beat;
+        let outer_w = 0.16 + 0.08 * self.energy + 0.16 * self.beat;
+        let no_cover_scale = if has_cover { 1.0 } else { 0.45 };
+
+        let mut out = vec![0u8; side * side * 4];
+        for y in 0..side {
+            let py = ((y as f32 + 0.5) / side as f32 - 0.5) * span;
+            for x in 0..side {
+                let px = ((x as f32 + 0.5) / side as f32 - 0.5) * span;
+                let d_cover = sd_rounded_box([px, py], half, radius);
+                if d_cover < -4.0 {
+                    continue;
+                }
+                let inner = (rounded_box_blur([px, py], half, radius, sigma_inner) * 2.0).min(1.0);
+                let outer = (rounded_box_blur([px, py], half, radius, sigma_outer) * 2.0).min(1.0);
+                let quad_fade = 1.0 - smoothstep(18.0, 25.5, d_cover.max(0.0));
+                let halo_a = ((1.0 - (1.0 - inner * inner_w) * (1.0 - outer * outer_w))
+                    * quad_fade
+                    * no_cover_scale)
+                    .clamp(0.0, 0.65);
+                if halo_a <= 0.001 {
+                    continue;
+                }
+
+                let halo_uv = [
+                    (0.5 + (px / 64.0) * 0.55).clamp(0.06, 0.94),
+                    (0.5 + (py / 64.0) * 0.55).clamp(0.06, 0.94),
+                ];
+                let halo_lin = sample_crossfaded_linear(&self.current_blur, prev, halo_uv, fade);
+                let halo_vivid = boost_vibrance(halo_lin, 0.95);
+                let halo_peak = halo_vivid[0]
+                    .max(halo_vivid[1])
+                    .max(halo_vivid[2])
+                    .max(1e-4);
+                let hot = inner * (0.14 + 0.16 * self.beat);
+                let gain = (0.72 + 0.22 * self.beat) / halo_peak;
+
+                let a_u8 = (halo_a * 255.0 + 0.5) as u8;
+                let off = (y * side + x) * 4;
+                for c in 0..3 {
+                    let lit = (halo_vivid[c] * gain * (1.0 - hot) + hot).clamp(0.0, 1.0);
+                    let srgb = linear_to_srgb(lit).clamp(0.0, 1.0);
+                    out[off + c] = ((srgb * halo_a * 255.0 + 0.5) as u8).min(a_u8);
+                }
+                out[off + 3] = a_u8;
+            }
+        }
+        out
+    }
+}
+
+fn sample_crossfaded_linear(curr: &[u8], prev: Option<&[u8]>, uv: [f32; 2], fade: f32) -> [f32; 3] {
+    let mut lin = sample_srgb(curr, uv).map(srgb_to_linear);
+    if let Some(prev) = prev
+        && fade < 1.0
+    {
+        let prev_lin = sample_srgb(prev, uv).map(srgb_to_linear);
+        for c in 0..3 {
+            lin[c] = prev_lin[c] + (lin[c] - prev_lin[c]) * fade;
+        }
+    }
+    lin
+}
+
+fn boost_vibrance(lin: [f32; 3], amount: f32) -> [f32; 3] {
+    let luma = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    let max_c = lin[0].max(lin[1]).max(lin[2]);
+    let min_c = lin[0].min(lin[1]).min(lin[2]);
+    let vibrance = 1.0 + amount * (1.0 - (max_c - min_c));
+    [
+        (luma + (lin[0] - luma) * vibrance).max(0.0),
+        (luma + (lin[1] - luma) * vibrance).max(0.0),
+        (luma + (lin[2] - luma) * vibrance).max(0.0),
+    ]
+}
+
+fn sd_rounded_box(p: [f32; 2], b: [f32; 2], r: f32) -> f32 {
+    let rr = r.min(b[0]).min(b[1]);
+    let qx = p[0].abs() - b[0] + rr;
+    let qy = p[1].abs() - b[1] + rr;
+    let out_len = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
+    out_len + qx.max(qy).min(0.0) - rr
+}
+
+fn erf_approx(x: f32) -> f32 {
+    let s = if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+    let a = x.abs();
+    let t = 1.0 + (0.278393 + (0.230389 + (0.000972 + 0.078108 * a) * a) * a) * a;
+    let t2 = t * t;
+    s - s / (t2 * t2)
+}
+
+fn rounded_box_blur(p: [f32; 2], half: [f32; 2], radius: f32, sigma: f32) -> f32 {
+    let r = radius.min(half[0]).min(half[1]);
+    let inv_s2 = 1.0 / (sigma * std::f32::consts::SQRT_2).max(1e-4);
+    let y_low = (-half[1]).max(p[1] - 3.2 * sigma);
+    let y_high = half[1].min(p[1] + 3.2 * sigma);
+    if y_high <= y_low {
+        return 0.0;
+    }
+    let step = (y_high - y_low) * 0.125;
+    let inner_x = half[0] - r;
+    let inner_y = half[1] - r;
+    let mut sum = 0.0_f32;
+    for i in 0..8 {
+        let y0 = y_low + i as f32 * step;
+        let y1 = y0 + step;
+        let ym = 0.5 * (y0 + y1);
+        let dy = (ym.abs() - inner_y).max(0.0);
+        let w = inner_x + (r * r - dy * dy).max(0.0).sqrt();
+        let gx = 0.5 * (erf_approx((p[0] + w) * inv_s2) - erf_approx((p[0] - w) * inv_s2));
+        let gy = 0.5 * (erf_approx((y1 - p[1]) * inv_s2) - erf_approx((y0 - p[1]) * inv_s2));
+        sum += gx * gy;
+    }
+    sum.clamp(0.0, 1.0)
 }
 
 fn evaluate_uv(
@@ -236,26 +370,8 @@ fn evaluate_uv(
         u.vortex_a[2],
         [u.drift[0], u.drift[1]],
     );
-    let mut lin = sample_srgb(curr, sample_uv).map(srgb_to_linear);
-    if let Some(prev) = prev
-        && fade < 1.0
-    {
-        let prev_lin = sample_srgb(prev, sample_uv).map(srgb_to_linear);
-        for c in 0..3 {
-            lin[c] = prev_lin[c] + (lin[c] - prev_lin[c]) * fade;
-        }
-    }
-
-    let luma = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-    let max_c = lin[0].max(lin[1]).max(lin[2]);
-    let min_c = lin[0].min(lin[1]).min(lin[2]);
-    let sat = max_c - min_c;
-    let vibrance = 1.0 + 1.25 * (1.0 - sat);
-    let vivid = [
-        (luma + (lin[0] - luma) * vibrance).max(0.0),
-        (luma + (lin[1] - luma) * vibrance).max(0.0),
-        (luma + (lin[2] - luma) * vibrance).max(0.0),
-    ];
+    let lin = sample_crossfaded_linear(curr, prev, sample_uv, fade);
+    let vivid = boost_vibrance(lin, 1.25);
     let v_luma = (0.2126 * vivid[0] + 0.7152 * vivid[1] + 0.0722 * vivid[2]).max(1e-4);
     let target_luma = 0.032 + 0.088 * (1.0 - (-v_luma * 2.5).exp());
     let scale = target_luma / v_luma;

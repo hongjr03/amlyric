@@ -1,12 +1,26 @@
 use crate::paths;
 use serde::{Deserialize, Serialize};
 
+pub const MIN_UI_SCALE: f32 = 0.75;
+pub const MAX_UI_SCALE: f32 = 1.60;
+pub const UI_SCALE_STEP: f32 = 0.05;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DockEdge {
+    Left,
+    Right,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Config {
     /// Physical desktop coordinates of the reference 64px cover's top-left.
     pub anchor: Option<(i32, i32)>,
     pub bubble_width: f32,
+    pub ui_scale: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docked: Option<DockEdge>,
     /// One-time migration of the former fixed window's logical origin.
     #[serde(skip_serializing)]
     pub pos: Option<(f32, f32)>,
@@ -19,6 +33,8 @@ impl Default for Config {
         Self {
             anchor: None,
             bubble_width: 400.0,
+            ui_scale: 1.0,
+            docked: None,
             pos: None,
             legacy_height: None,
         }
@@ -52,6 +68,10 @@ pub fn load() -> Config {
         config.bubble_width = 400.0;
     }
     config.bubble_width = config.bubble_width.clamp(240.0, 600.0);
+    if !config.ui_scale.is_finite() {
+        config.ui_scale = 1.0;
+    }
+    config.ui_scale = ((config.ui_scale * 20.0).round() / 20.0).clamp(MIN_UI_SCALE, MAX_UI_SCALE);
     config.pos = config.pos.filter(|(x, y)| x.is_finite() && y.is_finite());
     config
 }
