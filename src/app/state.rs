@@ -44,7 +44,6 @@ pub struct StepOutput {
     pub scene: Scene,
     pub aurora: AuroraUniforms,
     pub ms: i64,
-    pub regions: Vec<Rect>,
     pub upload: Option<TextureUpload>,
     pub animating: bool,
     pub playing: bool,
@@ -238,11 +237,25 @@ impl AppState {
         self.drag.is_some()
     }
 
+    pub fn hide_in_fullscreen(&self) -> bool {
+        self.cfg.hide_in_fullscreen
+    }
+
+    pub fn cursor_logical(&self, cursor: [i32; 2], dpi_scale: f32) -> Option<Point> {
+        self.desktop
+            .map(|desktop| desktop.local(cursor, self.effective_scale(dpi_scale)))
+    }
+
     pub fn hit(&self, logical: Point) -> bool {
         self.last_scene
             .as_ref()
             .is_some_and(|scene| scene.hit(logical))
             || self.in_dock_zone(logical, PEEK_TRIGGER_W)
+    }
+
+    pub fn hit_screen(&self, cursor: [i32; 2], dpi_scale: f32) -> bool {
+        self.cursor_logical(cursor, dpi_scale)
+            .is_some_and(|logical| self.hit(logical))
     }
 
     pub fn begin_drag(&mut self, cursor: [i32; 2]) -> bool {
@@ -606,14 +619,6 @@ impl AppState {
             None
         };
 
-        let mut regions = vec![scene.cover.expand(26.0)];
-        regions.extend(
-            scene
-                .surfaces
-                .iter()
-                .filter(|s| s.opacity > 0.01)
-                .map(|s| s.rect),
-        );
         let peek_anim = self.peek_leave_at.is_some()
             || (self.dock.is_some()
                 && (self.tuck - if self.edge_peek { 0.0 } else { 1.0 }).abs() > 0.002);
@@ -632,7 +637,6 @@ impl AppState {
             scene,
             aurora: self.aurora.uniforms(),
             ms,
-            regions,
             upload,
             animating,
             playing,

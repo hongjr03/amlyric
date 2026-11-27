@@ -17,7 +17,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop, EventLoopProxy},
     platform::windows::WindowAttributesExtWindows,
     window::{CursorIcon, Window, WindowAttributes, WindowId, WindowLevel},
 };
@@ -35,10 +35,14 @@ struct Host {
     window: Option<Arc<Window>>,
     hwnd: Option<isize>,
     renderer: Option<Renderer>,
-    window_shape: win::WindowShape,
+    click_through: bool,
     wheel_accum: f32,
     keep_running: bool,
     shown: bool,
+    frontmost_fullscreen: bool,
+    hidden_fullscreen: bool,
+    last_fullscreen_check: Instant,
+    next_frame: Instant,
 }
 
 impl Host {
@@ -52,6 +56,7 @@ impl Host {
         let wake_fn: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = proxy.send_event(AppEvent::Wake);
         });
+        let now = Instant::now();
         Self {
             shared,
             _worker: worker,
@@ -60,17 +65,90 @@ impl Host {
             window: None,
             hwnd: None,
             renderer: None,
-            window_shape: win::WindowShape::default(),
+            click_through: true,
             wheel_accum: 0.0,
             keep_running: false,
             shown: false,
+            frontmost_fullscreen: false,
+            hidden_fullscreen: false,
+            last_fullscreen_check: now - Duration::from_secs(1),
+            next_frame: now,
+        }
+    }
+
+    fn refresh_fullscreen(&mut self, now: Instant) -> bool {
+        if now.saturating_duration_since(self.last_fullscreen_check) >= Duration::from_millis(250) {
+            self.last_fullscreen_check = now;
+            self.frontmost_fullscreen =
+                self.hwnd.is_some_and(win::frontmost_is_fullscreen) && !self.state.is_dragging();
+        }
+        let should_hide = self.frontmost_fullscreen && self.state.hide_in_fullscreen();
+        if should_hide != self.hidden_fullscreen {
+            self.hidden_fullscreen = should_hide;
+            if let Some(window) = &self.window {
+                if should_hide {
+                    window.set_visible(false);
+                } else if self.shown {
+                    window.set_visible(true);
+                    if let Some(hwnd) = self.hwnd {
+                        win::configure_window(hwnd, self.click_through);
+                    }
+                    window.request_redraw();
+                }
+            }
+        }
+        self.hidden_fullscreen
+    }
+
+    fn sync_interaction(&mut self, now: Instant) {
+        if self.hidden_fullscreen || self.frontmost_fullscreen {
+            self.click_through = true;
+            if let Some(hwnd) = self.hwnd {
+                win::configure_window(hwnd, true);
+            }
+            if self.state.update_hover(None, now)
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
+            return;
+        }
+        let dpi_scale = self
+            .window
+            .as_ref()
+            .map_or(1.0, |w| w.scale_factor() as f32);
+        let cursor_logical = win::pointer().and_then(|p| self.state.cursor_logical(p, dpi_scale));
+        if self.state.update_hover(cursor_logical, now)
+            && let Some(window) = &self.window
+        {
+            window.request_redraw();
+        }
+        let cursor_on_overlay = cursor_logical.is_some_and(|p| self.state.hit(p));
+        let interactive = if self.state.is_dragging() {
+            true
+        } else if cursor_on_overlay && win::ctrl_down() {
+            !self.click_through || !win::primary_down()
+        } else {
+            false
+        };
+        self.click_through = !interactive;
+        if let Some(hwnd) = self.hwnd {
+            win::configure_window(hwnd, self.click_through);
+        }
+        if interactive
+            && !self.state.is_dragging()
+            && let Some(window) = &self.window
+        {
+            window.set_cursor(CursorIcon::Grab);
         }
     }
 
     fn draw_frame(&mut self) {
-        if let Some(hwnd) = self.hwnd {
-            win::configure_window(hwnd);
+        let now = Instant::now();
+        if self.refresh_fullscreen(now) {
+            return;
         }
+        self.sync_interaction(now);
         let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) else {
             return;
         };
@@ -79,7 +157,6 @@ impl Host {
             .text
             .set_scale(self.state.effective_scale(dpi_scale));
         let view_state = self.shared.lock().unwrap().clone();
-        let now = Instant::now();
         let audio = if view_state.snap.as_ref().is_some_and(|s| s.playing) {
             self.meter.levels()
         } else {
@@ -100,24 +177,17 @@ impl Host {
         if out.desktop.width == 0 || out.desktop.height == 0 {
             return;
         }
-        if let Some(hwnd) = self.hwnd {
-            self.window_shape.apply(
-                hwnd,
-                &out.regions,
-                out.effective_scale,
-                amlyric_core::layout::RADIUS,
-            );
-        }
         renderer.render(out.effective_scale, &out.aurora, &out.scene, out.ms);
         if !self.shown {
             window.set_visible(true);
             if let Some(hwnd) = self.hwnd {
-                win::configure_window(hwnd);
+                win::configure_window(hwnd, self.click_through);
             }
             self.shown = true;
             window.request_redraw();
         }
         self.keep_running = out.playing || out.animating;
+        self.next_frame = Instant::now() + Duration::from_millis(16);
     }
 }
 
@@ -155,7 +225,7 @@ impl ApplicationHandler<AppEvent> for Host {
             _ => None,
         });
         if let Some(hwnd) = hwnd {
-            win::configure_window(hwnd);
+            win::configure_window(hwnd, self.click_through);
         }
         win::disable_window_shadow(&window);
 
@@ -172,6 +242,9 @@ impl ApplicationHandler<AppEvent> for Host {
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: AppEvent) {
+        if self.hidden_fullscreen {
+            return;
+        }
         if !self.shown {
             self.draw_frame();
         } else if let Some(window) = &self.window {
@@ -250,7 +323,12 @@ impl ApplicationHandler<AppEvent> for Host {
                 button: MouseButton::Left,
                 ..
             } => {
-                if let Some(cursor) = win::pointer()
+                if !self.click_through
+                    && let Some(cursor) = win::pointer()
+                    && self
+                        .window
+                        .as_ref()
+                        .is_some_and(|w| self.state.hit_screen(cursor, w.scale_factor() as f32))
                     && self.state.begin_drag(cursor)
                 {
                     if let Some(hwnd) = self.hwnd {
@@ -294,15 +372,22 @@ impl ApplicationHandler<AppEvent> for Host {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self.refresh_fullscreen(now) {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(250)));
+            return;
+        }
+        self.sync_interaction(now);
         if self.keep_running || self.state.is_dragging() {
-            if let Some(window) = &self.window {
-                window.request_redraw();
+            if now >= self.next_frame {
+                self.next_frame = now + Duration::from_millis(16);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
             }
-            event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + Duration::from_millis(16),
-            ));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
         } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(80)));
         }
     }
 
@@ -318,6 +403,7 @@ pub fn run() -> Result<(), String> {
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .build()
         .map_err(|e| format!("event loop: {e}"))?;
+    event_loop.listen_device_events(DeviceEvents::Never);
     let mut host = Host::new(event_loop.create_proxy());
     event_loop
         .run_app(&mut host)

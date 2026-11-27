@@ -53,8 +53,8 @@
   - 空闲静止或暂停稳定后主循环切换至 `winit::event_loop::ControlFlow::Wait` 零唤醒休眠。
   - 支持 `Ctrl + 滚轮` 悬停无极缩放（`0.75× ~ 1.60×`，`Ctrl + 中键`复位）；上下边缘取消硬性禁区，由 `Plan::set_vertical_bounds` 自动防裁切；拖至屏幕左右 `10pt` 内自动收纳专辑封面至屏外，仅沿屏幕边缘保留封面背光，悬停边缘光带自动探出封面。
 - **窗口与点击穿透 (`src/app/window.rs`)**：
-  - 全工作区透明工具窗（`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`），无系统阴影视差。
-  - GDI `CreateRoundRectRgn` 将点击热区精准匹配并向外扩展 `+2px` 物理像素，防止 GDI 锯齿裁剪 GPU SDF 抗锯齿边缘。
+  - 全工作区透明工具窗（`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED`），无系统阴影视差；禁用 `winit` Raw Input（`DeviceEvents::Never`）。检测到前台全屏/无边框游戏时默认保持置顶可见并锁定纯点击穿透（禁用 `Ctrl` 解锁与贴边悬停探出），也支持通过配置项 `hide_in_fullscreen: true` 自动隐藏。
+  - 默认启用系统级 `WS_EX_TRANSPARENT` 纯鼠标穿透（彻底移除 GDI `SetWindowRgn`）；仅在非全屏前台状态下，当光标位于歌词/封面或贴边光带热区且按住 `Ctrl` 时临时解除穿透，放行左键拖拽与滚轮缩放。
 - **双 Pass DX12 (`DxgiFromVisual`) `wgpu` 管线 (`src/app/render/`)**：
   - **Pass 1 (`bubble.rs` / `bubble.wgsl`)**：单次实例绘制静止清晰的封面方块（居中底层 2D 高斯封面背光 + 极简 1px 静态描边）与圆角歌词卡片（单一方向柔和旋转底图 + 从封面侧向外扩散的节拍微光波浪 + 声部 tint 叠加 + 1px 顶部高光内描边 + 抗色带三角抖动），输出预乘 Alpha（`PreMultiplied`）。
   - **Pass 2 (`text.rs` / `text.wgsl`)**：基于缓存的 `cosmic-text` `Buffer` 完成 IBM Plex Sans / SC / TC 及系统后备字体的自动脚本分流排版，将栅格化字形装入 `1024×1024` 货架图集（图集满页重置时自动重新收集当前帧保证坐标有效），由着色器沿逐行计算的高亮边界执行 `10pt` 羽化 `smoothstep` 卡拉 OK 擦拭。

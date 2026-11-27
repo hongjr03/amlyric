@@ -1,9 +1,19 @@
-//! Native desktop canvas, nonactivating pointer capture and rounded input islands.
+//! Native desktop canvas, nonactivating layered click-through and fullscreen detection.
 use amlyric_core::geom::{Point, Rect};
-use windows::Win32::{
-    Foundation::{HWND, POINT},
-    Graphics::Gdi::*,
-    UI::WindowsAndMessaging::*,
+use windows::{
+    Win32::{
+        Foundation::{COLORREF, CloseHandle, HWND, POINT, RECT},
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+            MonitorFromWindow,
+        },
+        System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        },
+        UI::WindowsAndMessaging::*,
+    },
+    core::PWSTR,
 };
 use winit::platform::windows::WindowExtWindows as _;
 
@@ -11,19 +21,27 @@ fn handle(hwnd: isize) -> HWND {
     HWND(hwnd as *mut _)
 }
 
-/// Applies nonactivating tool-window styles once on window creation.
-pub fn configure_window(hwnd: isize) {
+/// Applies nonactivating layered tool-window styles and OS-level click-through.
+pub fn configure_window(hwnd: isize, click_through: bool) {
     unsafe {
         let h = handle(hwnd);
-        let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let required = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
-        let removed = (WS_EX_APPWINDOW.0 | WS_EX_LAYERED.0) as isize;
-        if ex & required == required && ex & removed == 0 {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let had_layered = (ex & WS_EX_LAYERED.0 as isize) != 0;
+        let mut required = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYERED.0) as isize;
+        let mut removed = WS_EX_APPWINDOW.0 as isize;
+        if click_through {
+            required |= WS_EX_TRANSPARENT.0 as isize;
+        } else {
+            removed |= WS_EX_TRANSPARENT.0 as isize;
+        }
+        if (ex & required) == required && (ex & removed) == 0 {
             return;
         }
-        ex |= required;
-        ex &= !removed;
-        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        let next = (ex | required) & !removed;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, next);
+        if !had_layered {
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        }
     }
 }
 
@@ -135,57 +153,89 @@ pub fn reduced_motion() -> bool {
     }
 }
 
-#[derive(Default)]
-pub struct WindowShape {
-    last: Option<(isize, Vec<[i32; 4]>, i32)>,
-}
+/// Returns true when the current foreground window covers an entire monitor
+/// (exclusive or borderless fullscreen), excluding desktop shell and Apple Music.
+pub fn frontmost_is_fullscreen(own_hwnd: isize) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == handle(own_hwnd) || !IsWindowVisible(fg).as_bool() {
+            return false;
+        }
+        if IsIconic(fg).as_bool() {
+            return false;
+        }
 
-impl WindowShape {
-    /// Applies a rounded GDI hit-test/clip region padded +2 physical px outward so
-    /// GDI's aliased border never bites into GPU SDF anti-aliased corner pixels.
-    pub fn apply(&mut self, hwnd: isize, rects: &[Rect], scale: f32, radius: f32) {
-        let bounds: Vec<_> = rects
-            .iter()
-            .filter(|r| r.is_positive())
-            .map(|r| {
-                [
-                    (r.left() * scale).floor() as i32 - 2,
-                    (r.top() * scale).floor() as i32 - 2,
-                    (r.right() * scale).ceil() as i32 + 2,
-                    (r.bottom() * scale).ceil() as i32 + 2,
-                ]
-            })
-            .collect();
-        let radius = (radius * scale).round() as i32 + 2;
-        let key = (hwnd, bounds, radius);
-        if self.last.as_ref() == Some(&key) {
-            return;
-        }
-        unsafe {
-            let region = CreateRectRgn(0, 0, 0, 0);
-            if region.0.is_null() {
-                return;
-            }
-            let mut valid = true;
-            for b in &key.1 {
-                let part =
-                    CreateRoundRectRgn(b[0], b[1], b[2] + 1, b[3] + 1, radius * 2, radius * 2);
-                if part.0.is_null() {
-                    valid = false;
-                    break;
-                }
-                let result = CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
-                let _ = DeleteObject(HGDIOBJ(part.0));
-                if result == RGN_ERROR {
-                    valid = false;
-                    break;
-                }
-            }
-            if !valid || SetWindowRgn(handle(hwnd), Some(region), true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(region.0));
-            } else {
-                self.last = Some(key);
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(fg, &mut class_buf);
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "NotifyIconOverflowWindow"
+            ) {
+                return false;
             }
         }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid != 0
+            && let Ok(proc_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+        {
+            let mut path_buf = [0u16; 260];
+            let mut len = path_buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                proc_handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(path_buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(proc_handle);
+            if ok {
+                let exe = String::from_utf16_lossy(&path_buf[..len as usize]);
+                let name = exe.rsplit(['\\', '/']).next().unwrap_or("");
+                if name.eq_ignore_ascii_case("AppleMusic.exe")
+                    || name.eq_ignore_ascii_case("explorer.exe")
+                {
+                    return false;
+                }
+            }
+        }
+
+        let mut rect = RECT::default();
+        if GetWindowRect(fg, &mut rect).is_err() {
+            return false;
+        }
+        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+
+        let mon = info.rcMonitor;
+        let covers_monitor = rect.left <= mon.left + 1
+            && rect.top <= mon.top + 1
+            && rect.right >= mon.right - 1
+            && rect.bottom >= mon.bottom - 1;
+        if !covers_monitor {
+            return false;
+        }
+
+        if info.rcWork == mon {
+            let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+            if (style & WS_CAPTION.0) == WS_CAPTION.0 {
+                return false;
+            }
+        }
+
+        true
     }
 }

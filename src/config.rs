@@ -21,6 +21,7 @@ pub struct Config {
     pub ui_scale: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docked: Option<DockEdge>,
+    pub hide_in_fullscreen: bool,
     /// One-time migration of the former fixed window's logical origin.
     #[serde(skip_serializing)]
     pub pos: Option<(f32, f32)>,
@@ -35,6 +36,7 @@ impl Default for Config {
             bubble_width: 400.0,
             ui_scale: 1.0,
             docked: None,
+            hide_in_fullscreen: false,
             pos: None,
             legacy_height: None,
         }
