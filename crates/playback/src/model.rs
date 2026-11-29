@@ -11,6 +11,9 @@ pub struct Snapshot {
     pub playing: bool,
     pub song_id: Option<String>,
     pub queue_id: Option<String>,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
     pub native_lyrics: Option<Arc<crate::lyrics::Lyrics>>,
     /// Where the displayed lyric document came from, for honest diagnostics.
     pub lyric_source: Option<LyricSource>,

@@ -124,7 +124,7 @@ function drawFloatingBubble(
   }
   ctx.restore();
 
-  // Exact 1px top-highlighted glass rim matching `bubble.wgsl` lines 283-284 (`mix(0.14, 0.03, y) + 0.08 * glow`).
+  // Exact 1px top-highlighted edge rim matching `bubble.wgsl` lines 283-284 (`mix(0.14, 0.03, y) + 0.08 * glow`).
   const topAlpha = (0.14 + 0.08 * scene.style.glow).toFixed(3);
   const bubbleRim = ctx.createLinearGradient(block.x, block.y, block.x, block.y + block.h);
   bubbleRim.addColorStop(0, `rgba(255, 255, 255, ${topAlpha})`);

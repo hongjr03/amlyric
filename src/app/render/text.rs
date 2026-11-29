@@ -554,8 +554,12 @@ impl TextPass {
                 let block = shaper.shape(content, scale);
                 let top_y = surface.rect.center().y * scale
                     - (block.row_count as f32 * block.line_height_px) * 0.5;
-                let (dim_rgb, bright_rgb) =
-                    surface_colors(surface.role, surface.tint, surface.voice.is_none());
+                let (dim_rgb, bright_rgb) = surface_colors(
+                    surface.role,
+                    surface.tint,
+                    surface.voice.is_none(),
+                    content.bold,
+                );
                 let run_wipes = compute_row_wipes(&block.buffer, surface.line.as_deref(), ms);
 
                 for (row_idx, run) in block.buffer.layout_runs().enumerate() {
@@ -634,9 +638,13 @@ impl TextPass {
     }
 }
 
-fn surface_colors(role: Role, tint: [f32; 3], is_status: bool) -> ([f32; 3], [f32; 3]) {
+fn surface_colors(role: Role, tint: [f32; 3], is_status: bool, bold: bool) -> ([f32; 3], [f32; 3]) {
     if is_status {
-        let c = [0.76, 0.79, 0.82];
+        let c = if bold {
+            [0.88, 0.90, 0.93]
+        } else {
+            [0.76, 0.79, 0.82]
+        };
         return (c, c);
     }
     match role {

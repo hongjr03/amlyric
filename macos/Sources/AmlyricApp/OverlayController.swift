@@ -11,6 +11,9 @@ final class OverlayController {
     private static let peekTriggerWidth: CGFloat = 12
     private static let peekKeepWidth: CGFloat = peekMargin + Layout.COVER + 10
     private static let peekLeaveGrace: TimeInterval = 0.22
+    private static let coverMetaMaxWidth: CGFloat = 180
+    private static let coverHoverLeaveGrace: TimeInterval = 0.20
+    private static let relatedGap: CGFloat = 4
 
     var state: PlaybackViewState = .idle {
         didSet { onStatus?(statusDescription) }
@@ -52,6 +55,9 @@ final class OverlayController {
     private var tuck: CGFloat
     private var edgePeek = false
     private var peekLeaveAt: TimeInterval?
+    private var coverHover = false
+    private var coverHoverLeaveAt: TimeInterval?
+    private var coverHoverT: CGFloat = 0
     private var lastTickAt: TimeInterval
     private var lastVisualAnchorGlobal: CGPoint?
     private var wheelAccum: CGFloat = 0
@@ -350,6 +356,37 @@ final class OverlayController {
         }
     }
 
+    private func updateCoverHover(now: TimeInterval, dt: TimeInterval, cover: CGRect) -> Bool {
+        if dragging || hiddenNow {
+            coverHover = false
+            coverHoverLeaveAt = nil
+        } else if tuck <= 0.35 {
+            let mouseLocal = display.localPoint(NSEvent.mouseLocation)
+            if cover.insetBy(dx: -2, dy: -2).contains(mouseLocal) {
+                coverHover = true
+                coverHoverLeaveAt = nil
+            } else if coverHover && coverHoverLeaveAt == nil {
+                coverHoverLeaveAt = now
+            }
+        } else if coverHover && coverHoverLeaveAt == nil {
+            coverHoverLeaveAt = now
+        }
+
+        if let leftAt = coverHoverLeaveAt, now - leftAt >= Self.coverHoverLeaveGrace {
+            coverHover = false
+            coverHoverLeaveAt = nil
+        }
+        let target: CGFloat = (!dragging && !hiddenNow && tuck <= 0.35 && coverHover) ? 1 : 0
+        if reduced {
+            coverHoverT = target
+        } else {
+            let rate: CGFloat = target > coverHoverT ? 16 : 10
+            coverHoverT += (target - coverHoverT) * (1 - exp(-CGFloat(dt) * rate))
+            if abs(coverHoverT - target) < 0.002 { coverHoverT = target }
+        }
+        return coverHoverLeaveAt != nil || abs(coverHoverT - target) > 0.002
+    }
+
     private func visualAnchorLocal() -> CGPoint {
         let canonical = display.localAnchor
         guard !dragging, let dock else { return canonical }
@@ -429,6 +466,7 @@ final class OverlayController {
         lastVisualAnchorGlobal = display.globalPoint(visualLocal)
 
         let placement = Placement(anchor: visualLocal, direction: direction)
+        let coverAnimating = updateCoverHover(now: now, dt: dt, cover: coverRect(placement))
         // Freeze the bubble width for the duration of a drag so text never reflows under the hand.
         let width = dragging && planWidth > 0 ? planWidth : bubbleWidth()
         var scene: CoreFFI.Scene
@@ -493,6 +531,84 @@ final class OverlayController {
                                     tint: .white, mesh: 1, content: content))
         }
 
+        if coverHoverT > 0.005, let track = state.track {
+            let ease = coverHoverT * coverHoverT * (3 - 2 * coverHoverT)
+            let below = direction.bottom
+            let slideY = (1 - ease) * (below ? -6 : 6)
+            let maxTextW = max(40, Self.coverMetaMaxWidth - Layout.HORIZONTAL * 2)
+            let textRight: Bool = switch dock {
+            case .left: false
+            case .right: true
+            case nil: !direction.right
+            }
+            let items: [(String, String, CGFloat, Bool)] = [
+                ("meta-title", track.name, 14, false),
+                ("meta-artist", track.artist, 13, false),
+                ("meta-album", track.album, 12.5, false),
+            ]
+            let minY = DisplayResolver.edgeMargin
+            let maxY = max(DisplayResolver.edgeMargin, display.area.height - DisplayResolver.edgeMargin)
+            var metaCursor = below ? scene.cover.maxY + Self.relatedGap : scene.cover.minY - Self.relatedGap
+            var metaSurfaces: [Surface] = []
+            for (id, rawText, size, bold) in items {
+                let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty { continue }
+                let role: Role = id == "meta-title" ? .status : .translation
+                let measured = measurer.measure(trimmed, size: size, maxWidth: maxTextW, bold: bold, hant: false)
+                let bw = min(Self.coverMetaMaxWidth, ceil(measured.width + Layout.HORIZONTAL * 2))
+                let bh = ceil(CGFloat(max(1, measured.lines)) * size * 1.4 + Layout.VERTICAL * 2)
+                let bx = textRight ? scene.cover.maxX - bw : scene.cover.minX
+                let by: CGFloat
+                if below {
+                    by = metaCursor
+                    metaCursor = by + bh + Self.relatedGap
+                } else {
+                    by = metaCursor - bh
+                    metaCursor = by - Self.relatedGap
+                }
+                if by < minY || by + bh > maxY { break }
+                let content = TextContent(string: trimmed, size: size, bold: bold, role: role,
+                                          right: textRight, maxWidth: maxTextW)
+                metaSurfaces.append(Surface(id: id,
+                                            rect: CGRect(x: bx, y: by + slideY, width: bw, height: bh),
+                                            opacity: ease, role: role, tint: .white, mesh: 1, content: content))
+            }
+            if let dock, !metaSurfaces.isEmpty {
+                for idx in surfaces.indices {
+                    var existing = surfaces[idx]
+                    var overlapLeft = CGFloat.infinity
+                    var overlapRight = -CGFloat.infinity
+                    var overlaps = false
+                    for meta in metaSurfaces where meta.rect.minY < existing.rect.maxY && meta.rect.maxY > existing.rect.minY {
+                        overlaps = true
+                        overlapLeft = min(overlapLeft, meta.rect.minX)
+                        overlapRight = max(overlapRight, meta.rect.maxX)
+                    }
+                    guard overlaps else { continue }
+                    switch dock {
+                    case .right:
+                        let limitRight = overlapLeft - Layout.HORIZONTAL
+                        if existing.rect.maxX > limitRight {
+                            existing = Surface(id: existing.id,
+                                               rect: existing.rect.offsetBy(dx: (limitRight - existing.rect.maxX) * ease, dy: 0),
+                                               opacity: existing.opacity, role: existing.role,
+                                               tint: existing.tint, mesh: existing.mesh, content: existing.content)
+                        }
+                    case .left:
+                        let limitLeft = overlapRight + Layout.HORIZONTAL
+                        if existing.rect.minX < limitLeft {
+                            existing = Surface(id: existing.id,
+                                               rect: existing.rect.offsetBy(dx: (limitLeft - existing.rect.minX) * ease, dy: 0),
+                                               opacity: existing.opacity, role: existing.role,
+                                               tint: existing.tint, mesh: existing.mesh, content: existing.content)
+                        }
+                    }
+                    surfaces[idx] = existing
+                }
+            }
+            surfaces.append(contentsOf: metaSurfaces)
+        }
+
         // Only 「音乐」's own audio moves the background: the tap is the macOS
         // counterpart of the Windows loopback, and there is no lyric-activity
         // stand-in any more.
@@ -505,7 +621,7 @@ final class OverlayController {
         lastLevels = levels
         writeAudioState(playing: playing, level: level)
         let animating = background.advance(now: now, level: level,
-                                           audio: levels.frame, playing: playing)
+                                           audio: levels.frame, playing: playing) || coverAnimating
         let meshChanged: Bool
         let fieldImage: CGImage?
         if animating || lastFieldImage == nil {

@@ -83,7 +83,9 @@ impl<H: Host> Controller<H> {
         match result {
             Ok(snapshot) => {
                 self.transition_streak = 0;
-                Frame::Snapshot { snapshot }
+                Frame::Snapshot {
+                    snapshot: Box::new(snapshot),
+                }
             }
             Err(Error::Discovering) => Frame::Transition,
             Err(Error::Transition) => {
@@ -181,6 +183,9 @@ mod tests {
             player_state: 0xf8,
             item_artwork: 0,
             item_title: 0,
+            item_artist: None,
+            item_album: None,
+            item_subtitle: None,
             item_position: 0,
             item_duration: 0,
             item_queue: 0,

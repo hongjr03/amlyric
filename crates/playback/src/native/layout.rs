@@ -23,6 +23,9 @@ pub(super) struct Layout {
     pub player_state: usize,
     pub item_artwork: usize,
     pub item_title: usize,
+    pub item_artist: Option<usize>,
+    pub item_album: Option<usize>,
+    pub item_subtitle: Option<usize>,
     pub item_position: usize,
     pub item_duration: usize,
     pub item_queue: usize,
@@ -86,6 +89,9 @@ impl Layout {
         let player_state = field("IPlayer", "get_PlayerState")?;
         let item_artwork = field("INowPlayingItem", "get_Artwork")?;
         let item_title = field("INowPlayingItem", "get_Name")?;
+        let item_artist = field("INowPlayingItem", "get_Artist").ok();
+        let item_album = field("INowPlayingItem", "get_Album").ok();
+        let item_subtitle = field("INowPlayingItem", "get_Subtitle").ok();
         let item_position = field("INowPlayingItem", "get_CurrentPosition")?;
         let item_duration = field("INowPlayingItem", "get_Duration")?;
         let item_queue = field("INowPlayingItem", "get_PlayQueueItemID")?;
@@ -179,6 +185,9 @@ impl Layout {
             player_state,
             item_artwork,
             item_title,
+            item_artist,
+            item_album,
+            item_subtitle,
             item_position,
             item_duration,
             item_queue,
@@ -199,7 +208,7 @@ impl std::fmt::Display for Layout {
         write!(
             out,
             "vtables factory={:#x} player={:#x} item={:#x} state={:#x} descriptor={:#x} lyrics={:#x} artwork={:#x}\n\
-             fields current={:#x} item={:#x} state={:#x} title={:#x} position={:#x} duration={:#x} queue={:#x} lyrics={:#x} artwork={:#x} adam_id={:#x} descriptor_delta={:#x} flags={:#x} lyric_state={:#x} lyric_source={:#x} lyric_ttml={:#x} uri={:#x}",
+             fields current={:#x} item={:#x} state={:#x} title={:#x} artist={:?} album={:?} subtitle={:?} position={:#x} duration={:#x} queue={:#x} lyrics={:#x} artwork={:#x} adam_id={:#x} descriptor_delta={:#x} flags={:#x} lyric_state={:#x} lyric_source={:#x} lyric_ttml={:#x} uri={:#x}",
             self.factory,
             self.player,
             self.item,
@@ -211,6 +220,9 @@ impl std::fmt::Display for Layout {
             self.player_item,
             self.player_state,
             self.item_title,
+            self.item_artist,
+            self.item_album,
+            self.item_subtitle,
             self.item_position,
             self.item_duration,
             self.item_queue,

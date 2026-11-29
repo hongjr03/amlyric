@@ -64,7 +64,8 @@ const DEFAULT_STYLE: CardStyleConfig = {
   coverSide: 'left',
   coverAlign: 'top',
   splitTranslationBubble: true,
-  showTrackPill: false,
+  showTrackInfo: true,
+  metaMaxWidth: 180,
   bubbleMaxWidth: 400,
   flow: 2.4,
   energy: 0.45,
@@ -72,7 +73,7 @@ const DEFAULT_STYLE: CardStyleConfig = {
   fontScale: 1.0,
   radius: 14,
   showTranslation: true,
-  showAlbum: false,
+  showAlbum: true,
   showFooter: false,
   footerText: 'Apple Music · amlyric',
   outerFrame: 'transparent',
@@ -880,19 +881,34 @@ export default function App() {
               </label>
 
               {style.template === 'bubbles' ? (
-                <label>
-                  <span>气泡最大宽度 ({style.bubbleMaxWidth}px)</span>
-                  <input
-                    type="range"
-                    min={280}
-                    max={600}
-                    step={10}
-                    value={style.bubbleMaxWidth}
-                    onChange={(e) =>
-                      setStyle((s) => ({ ...s, bubbleMaxWidth: Number(e.target.value) }))
-                    }
-                  />
-                </label>
+                <>
+                  <label>
+                    <span>歌词气泡最大宽度 ({style.bubbleMaxWidth}px)</span>
+                    <input
+                      type="range"
+                      min={280}
+                      max={600}
+                      step={10}
+                      value={style.bubbleMaxWidth}
+                      onChange={(e) =>
+                        setStyle((s) => ({ ...s, bubbleMaxWidth: Number(e.target.value) }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>曲目信息气泡宽度 ({style.metaMaxWidth}px)</span>
+                    <input
+                      type="range"
+                      min={120}
+                      max={260}
+                      step={5}
+                      value={style.metaMaxWidth}
+                      onChange={(e) =>
+                        setStyle((s) => ({ ...s, metaMaxWidth: Number(e.target.value) }))
+                      }
+                    />
+                  </label>
+                </>
               ) : (
                 <label>
                   <span>卡片圆角 ({style.radius}px)</span>
@@ -932,10 +948,10 @@ export default function App() {
                   <label className="check-label">
                     <input
                       type="checkbox"
-                      checked={style.showTrackPill}
-                      onChange={(e) => setStyle((s) => ({ ...s, showTrackPill: e.target.checked }))}
+                      checked={style.showTrackInfo}
+                      onChange={(e) => setStyle((s) => ({ ...s, showTrackInfo: e.target.checked }))}
                     />
-                    <span>曲目信息气泡</span>
+                    <span>封面侧曲目三联气泡</span>
                   </label>
                 </>
               )}

@@ -13,7 +13,8 @@ export interface CardStyleConfig {
   coverSide: CoverSide;
   coverAlign: CoverAlign;
   splitTranslationBubble: boolean;
-  showTrackPill: boolean;
+  showTrackInfo: boolean;
+  metaMaxWidth: number;
   bubbleMaxWidth: number;
   flow: number;
   energy: number;

@@ -320,6 +320,9 @@ impl<M: Memory> Reader<M> {
         let span = [
             layout.item_queue,
             layout.item_title,
+            layout.item_artist.unwrap_or(0),
+            layout.item_album.unwrap_or(0),
+            layout.item_subtitle.unwrap_or(0),
             layout.item_position,
             layout.item_duration,
             layout.item_lyrics,
@@ -348,12 +351,33 @@ impl<M: Memory> Reader<M> {
             adam_id: Some(self.adam_id(descriptor)?),
             play_queue_item_id: Some(queue.to_string()),
             title: self.hstring(u64_at(&fields, layout.item_title), 4096)?,
+            artist: layout
+                .item_artist
+                .and_then(|off| self.hstring(u64_at(&fields, off), 4096).ok())
+                .unwrap_or_default(),
+            album: layout
+                .item_album
+                .and_then(|off| self.hstring(u64_at(&fields, off), 4096).ok())
+                .unwrap_or_default(),
             position_100ns: position.to_string(),
             duration_100ns: duration.to_string(),
             playing: flags[1] != 0 || (flags[0] == 0 && flags[2] != 0),
             raw_ttml: None,
             artwork: None,
         };
+        if sample.artist.is_empty()
+            && sample.album.is_empty()
+            && let Some(off) = layout.item_subtitle
+            && let Ok(sub) = self.hstring(u64_at(&fields, off), 4096)
+        {
+            let trimmed = sub.trim();
+            if let Some((artist, album)) = trimmed.split_once(" \u{2014} ") {
+                sample.artist = artist.trim().to_string();
+                sample.album = album.trim().to_string();
+            } else if !trimmed.is_empty() {
+                sample.artist = trimmed.to_string();
+            }
+        }
         let artwork = u64_at(&fields, layout.item_artwork);
         sample.artwork = self.artwork(item, artwork).ok().flatten();
         let lyrics = u64_at(&fields, layout.item_lyrics);

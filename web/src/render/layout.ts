@@ -105,7 +105,8 @@ function leadTextColor(tint?: [number, number, number]): string {
 }
 
 const TRANSLATION_TEXT_COLOR = 'rgb(184, 191, 199)'; // [0.72, 0.75, 0.78]
-const STATUS_TEXT_COLOR = 'rgb(194, 201, 209)'; // [0.76, 0.79, 0.82]
+const TITLE_META_COLOR = 'rgb(225, 230, 238)'; // [0.88, 0.90, 0.93]
+const SUB_META_COLOR = 'rgb(194, 201, 209)'; // [0.76, 0.79, 0.82]
 
 function centeredBaselines(
   blockY: number,
@@ -157,7 +158,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
 
   const chosen = activeLinesOrPlaceholder(lines, style.showTranslation);
 
-  interface DraftBubble {
+  interface DraftLyric {
     w: number;
     h: number;
     r: number;
@@ -168,10 +169,10 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     fontSize: number;
     fontWeight: number;
     color: string;
-    isLead: boolean;
+    extraTrans?: string[];
   }
 
-  const drafts: DraftBubble[] = [];
+  const lyricDrafts: DraftLyric[] = [];
   let cursorY = 0;
   let lastLeadBottom = COVER;
 
@@ -187,7 +188,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     if (style.splitTranslationBubble || transWrapped.lines.length === 0) {
       const mainW = Math.ceil(mainWrapped.maxLineWidth + HORIZONTAL * 2);
       const mainH = Math.max(COVER, Math.ceil(mainWrapped.lines.length * leadLineH + VERTICAL * 2));
-      drafts.push({
+      lyricDrafts.push({
         w: mainW,
         h: mainH,
         r: radius,
@@ -198,7 +199,6 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         fontSize: leadSize,
         fontWeight: 600,
         color: leadColor,
-        isLead: true,
       });
       lastLeadBottom = cursorY + mainH;
       cursorY += mainH;
@@ -207,7 +207,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         cursorY += RELATED_GAP;
         const trW = Math.ceil(transWrapped.maxLineWidth + HORIZONTAL * 2);
         const trH = Math.ceil(transWrapped.lines.length * transLineH + VERTICAL * 2);
-        drafts.push({
+        lyricDrafts.push({
           w: trW,
           h: trH,
           r: radius,
@@ -218,12 +218,10 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
           fontSize: transSize,
           fontWeight: 400,
           color: TRANSLATION_TEXT_COLOR,
-          isLead: false,
         });
         cursorY += trH;
       }
     } else {
-      // Combined lead + translation inside one desktop-proportioned bubble
       const combW = Math.ceil(
         Math.max(mainWrapped.maxLineWidth, transWrapped.maxLineWidth) + HORIZONTAL * 2,
       );
@@ -236,7 +234,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
             VERTICAL * 2,
         ),
       );
-      drafts.push({
+      lyricDrafts.push({
         w: combW,
         h: combH,
         r: radius,
@@ -247,11 +245,8 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         fontSize: leadSize,
         fontWeight: 600,
         color: leadColor,
-        isLead: true,
+        extraTrans: transWrapped.lines,
       });
-      // Append translation lines right beneath lead lines inside the same block by overriding yOff later
-      const combDraft = drafts[drafts.length - 1];
-      (combDraft as DraftBubble & { extraTrans?: string[] }).extraTrans = transWrapped.lines;
       lastLeadBottom = cursorY + combH;
       cursorY += combH;
     }
@@ -261,35 +256,8 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     }
   });
 
-  if (style.showTrackPill) {
-    cursorY += GROUP_GAP;
-    const parts = [meta.title.trim() || '未命名曲目'];
-    if (meta.artist.trim()) parts.push(meta.artist.trim());
-    const trackText =
-      style.showAlbum && meta.album.trim()
-        ? `${parts.join(' — ')} · ${meta.album.trim()}`
-        : parts.join(' — ');
-    const wrapped = measureWrappedBlock(trackText, maxTextW, transSize, 400);
-    const w = Math.ceil(wrapped.maxLineWidth + HORIZONTAL * 2);
-    const h = Math.ceil(wrapped.lines.length * transLineH + VERTICAL * 2);
-    drafts.push({
-      w,
-      h,
-      r: radius,
-      y: cursorY,
-      subordinate: true,
-      lines: wrapped.lines,
-      fontSize: transSize,
-      fontWeight: 400,
-      color: STATUS_TEXT_COLOR,
-      isLead: false,
-    });
-    cursorY += h;
-  }
-
   const stackH = Math.max(COVER, cursorY);
-  const maxBubbleW = drafts.reduce((m, d) => Math.max(m, d.w), 120);
-  const marginEdge = style.outerFrame === 'transparent' ? 12 : 28;
+  const maxBubbleW = lyricDrafts.reduce((m, d) => Math.max(m, d.w), 120);
 
   // Desktop placement: cover.top aligns with Line 1 top (`top`), or cover.bottom aligns with last Lead bottom (`bottom`)
   const rawCoverY =
@@ -299,24 +267,109 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         ? Math.round((stackH - COVER) * 0.5)
         : Math.max(0, lastLeadBottom - COVER);
 
-  const rawTop = Math.min(-marginEdge, rawCoverY - GLOW_PAD);
-  const rawBottom = Math.max(stackH + marginEdge, rawCoverY + COVER + GLOW_PAD);
+  // Build up to 3 cover-side metadata bubbles (歌名 / 歌手名 / 专辑名) on the same vertical side as translation.
+  // Aligned flush to the cover edge along the 14pt spine and growing outward away from lyrics.
+  interface DraftMeta {
+    w: number;
+    h: number;
+    y: number;
+    lines: string[];
+    fontSize: number;
+    fontWeight: number;
+    color: string;
+  }
+  const metaDrafts: DraftMeta[] = [];
+  if (style.showTrackInfo) {
+    const metaMaxW = Math.max(100, style.metaMaxWidth * fs);
+    const metaTextMaxW = Math.max(60, metaMaxW - HORIZONTAL * 2);
+    const entries: { text: string; fontSize: number; fontWeight: number; color: string }[] = [];
+    if (meta.title.trim()) {
+      entries.push({
+        text: meta.title.trim(),
+        fontSize: 14 * fs,
+        fontWeight: 400,
+        color: TITLE_META_COLOR,
+      });
+    }
+    if (meta.artist.trim()) {
+      entries.push({
+        text: meta.artist.trim(),
+        fontSize: 13 * fs,
+        fontWeight: 400,
+        color: SUB_META_COLOR,
+      });
+    }
+    if (style.showAlbum && meta.album.trim()) {
+      entries.push({
+        text: meta.album.trim(),
+        fontSize: 12.5 * fs,
+        fontWeight: 400,
+        color: SUB_META_COLOR,
+      });
+    }
 
-  const shiftX = style.coverSide === 'left' ? Math.max(GLOW_PAD, marginEdge) : marginEdge;
-  const shiftY = -rawTop;
+    const metaBelow = style.coverAlign !== 'bottom';
+    let metaCursor = metaBelow ? rawCoverY + COVER + RELATED_GAP : rawCoverY - RELATED_GAP;
+    for (const item of entries) {
+      const wrapped = measureWrappedBlock(item.text, metaTextMaxW, item.fontSize, item.fontWeight);
+      const w = Math.min(metaMaxW, Math.ceil(wrapped.maxLineWidth + HORIZONTAL * 2));
+      const h = Math.ceil(wrapped.lines.length * item.fontSize * 1.4 + VERTICAL * 2);
+      const y = metaBelow ? metaCursor : metaCursor - h;
+      metaCursor = metaBelow ? y + h + RELATED_GAP : y - RELATED_GAP;
+      metaDrafts.push({
+        w,
+        h,
+        y,
+        lines: wrapped.lines,
+        fontSize: item.fontSize,
+        fontWeight: item.fontWeight,
+        color: item.color,
+      });
+    }
+  }
 
-  const coverX = style.coverSide === 'left' ? shiftX : shiftX + maxBubbleW + HORIZONTAL;
+  const maxMetaW = metaDrafts.reduce((m, d) => Math.max(m, d.w), 0);
+  const metaMinY = metaDrafts.reduce((m, d) => Math.min(m, d.y), rawCoverY);
+  const metaMaxY = metaDrafts.reduce((m, d) => Math.max(m, d.y + d.h), rawCoverY + COVER);
+
+  // Raw coordinates centered with cover at x = 0..COVER when coverSide === 'left', or lyric stack 0..maxBubbleW when 'right'.
+  const marginEdge = style.outerFrame === 'transparent' ? 12 : 28;
+  let rawCoverX = 0;
+  let rawBubbleLeft = 0;
+  let rawBubbleRight = 0;
+  if (style.coverSide === 'left') {
+    rawCoverX = 0;
+    rawBubbleLeft = COVER + HORIZONTAL;
+    rawBubbleRight = rawBubbleLeft + maxBubbleW;
+  } else {
+    rawBubbleLeft = 0;
+    rawBubbleRight = maxBubbleW;
+    rawCoverX = rawBubbleRight + HORIZONTAL;
+  }
+
+  // Raw horizontal span accounting for outward metadata overhang + cover glow halo
+  const rawLeft = Math.min(
+    rawCoverX - GLOW_PAD,
+    style.coverSide === 'left' ? rawCoverX + COVER - maxMetaW : rawBubbleLeft,
+  );
+  const rawRight = Math.max(
+    rawCoverX + COVER + GLOW_PAD,
+    style.coverSide === 'right' ? rawCoverX + maxMetaW : rawBubbleRight,
+  );
+  const rawTop = Math.min(0, rawCoverY - GLOW_PAD, metaMinY);
+  const rawBottom = Math.max(stackH, rawCoverY + COVER + GLOW_PAD, metaMaxY);
+
+  const shiftX = -rawLeft + marginEdge;
+  const shiftY = -rawTop + marginEdge;
+
+  const coverX = rawCoverX + shiftX;
   const coverY = rawCoverY + shiftY;
-  const bubbleAnchorRight = shiftX + maxBubbleW;
-  const bubbleAnchorLeft = coverX + COVER + HORIZONTAL;
+  const bubbleAnchorLeft = rawBubbleLeft + shiftX;
+  const bubbleAnchorRight = rawBubbleRight + shiftX;
 
-  const width =
-    style.coverSide === 'left'
-      ? bubbleAnchorLeft + maxBubbleW + marginEdge
-      : coverX + COVER + Math.max(GLOW_PAD, marginEdge);
-  const baseHeight = rawBottom - rawTop;
-  const footerPad = style.showFooter ? 24 : 0;
-  const height = baseHeight + footerPad;
+  const width = rawRight - rawLeft + marginEdge * 2;
+  const footerPad = style.showFooter ? 26 : 0;
+  const height = rawBottom - rawTop + marginEdge * 2 + footerPad;
 
   // Exact desktop `1200×1000` aurora field anchored to `cover.min` (`bubble.rs` line 330).
   const auroraBounds = {
@@ -326,16 +379,15 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     h: 1000 * fs,
   };
 
-  const textAlign = style.coverSide === 'right' ? 'right' : 'left';
-  const lyricBlocks: LyricBlockScene[] = drafts.map((d) => {
+  const lyricAlign: 'left' | 'right' = style.coverSide === 'right' ? 'right' : 'left';
+  const lyricBlocks: LyricBlockScene[] = lyricDrafts.map((d) => {
     const bx = style.coverSide === 'left' ? bubbleAnchorLeft : bubbleAnchorRight - d.w;
     const by = d.y + shiftY;
-    const tx = textAlign === 'right' ? bx + d.w - HORIZONTAL : bx + HORIZONTAL;
-    const extraTrans = (d as DraftBubble & { extraTrans?: string[] }).extraTrans;
+    const tx = lyricAlign === 'right' ? bx + d.w - HORIZONTAL : bx + HORIZONTAL;
 
     let textLines: PositionedTextLine[];
-    if (extraTrans && extraTrans.length > 0) {
-      const totalH = d.lines.length * leadLineH + RELATED_GAP + extraTrans.length * transLineH;
+    if (d.extraTrans && d.extraTrans.length > 0) {
+      const totalH = d.lines.length * leadLineH + RELATED_GAP + d.extraTrans.length * transLineH;
       const topY = by + (d.h - totalH) * 0.5;
       textLines = [
         ...d.lines.map((t, i) => ({
@@ -345,9 +397,9 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
           fontSize: d.fontSize,
           fontWeight: d.fontWeight,
           color: d.color,
-          align: textAlign as 'left' | 'right',
+          align: lyricAlign,
         })),
-        ...extraTrans.map((t, i) => ({
+        ...d.extraTrans.map((t, i) => ({
           text: t,
           x: tx,
           y:
@@ -359,7 +411,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
           fontSize: transSize,
           fontWeight: 400,
           color: TRANSLATION_TEXT_COLOR,
-          align: textAlign as 'left' | 'right',
+          align: lyricAlign,
         })),
       ];
     } else {
@@ -371,7 +423,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         fontSize: d.fontSize,
         fontWeight: d.fontWeight,
         color: d.color,
-        align: textAlign as 'left' | 'right',
+        align: lyricAlign,
       }));
     }
 
@@ -395,13 +447,47 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     };
   });
 
+  // Add the 3 cover-side metadata bubbles growing outward along the 14pt spine
+  const metaAlign: 'left' | 'right' = style.coverSide === 'left' ? 'right' : 'left';
+  for (const m of metaDrafts) {
+    const bx = style.coverSide === 'left' ? coverX + COVER - m.w : coverX;
+    const by = m.y + shiftY;
+    const tx = metaAlign === 'right' ? bx + m.w - HORIZONTAL : bx + HORIZONTAL;
+    const baselines = centeredBaselines(by, m.h, m.lines, m.fontSize);
+    lyricBlocks.push({
+      x: bx,
+      y: by,
+      w: m.w,
+      h: m.h,
+      r: radius,
+      uvRect: [
+        (bx - auroraBounds.x) / auroraBounds.w,
+        (by - auroraBounds.y) / auroraBounds.h,
+        (bx + m.w - auroraBounds.x) / auroraBounds.w,
+        (by + m.h - auroraBounds.y) / auroraBounds.h,
+      ],
+      drawBubble: true,
+      subordinate: true,
+      coverSide: style.coverSide,
+      lines: m.lines.map((t, i) => ({
+        text: t,
+        x: tx,
+        y: baselines[i],
+        fontSize: m.fontSize,
+        fontWeight: m.fontWeight,
+        color: m.color,
+        align: metaAlign,
+      })),
+    });
+  }
+
   const footerLine = style.showFooter
     ? {
         text: style.footerText.trim() || 'Apple Music · amlyric',
         x: style.coverSide === 'left' ? bubbleAnchorLeft : bubbleAnchorRight,
-        y: shiftY + cursorY + 18,
+        y: Math.max(stackH, metaMaxY) + shiftY + 18,
         fontSize: 11.5,
-        align: textAlign as 'left' | 'right',
+        align: lyricAlign,
         color: 'rgba(255, 255, 255, 0.45)',
       }
     : undefined;

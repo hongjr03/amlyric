@@ -26,6 +26,15 @@ const PEEK_MARGIN: f32 = 8.0;
 const PEEK_TRIGGER_W: f32 = 12.0;
 const PEEK_KEEP_W: f32 = PEEK_MARGIN + layout::COVER + 10.0;
 const PEEK_LEAVE_GRACE: Duration = Duration::from_millis(220);
+const COVER_META_MAX_W: f32 = 180.0;
+const COVER_HOVER_LEAVE_GRACE: Duration = Duration::from_millis(200);
+
+fn rounded_hit_cover(cover: Rect, p: Point) -> bool {
+    p.x >= cover.left() - 2.0
+        && p.x <= cover.right() + 2.0
+        && p.y >= cover.top() - 2.0
+        && p.y <= cover.bottom() + 2.0
+}
 
 struct Drag {
     cursor: [i32; 2],
@@ -74,6 +83,9 @@ pub struct AppState {
     tuck: f32,
     edge_peek: bool,
     peek_leave_at: Option<Instant>,
+    cover_hover: bool,
+    cover_hover_leave_at: Option<Instant>,
+    cover_hover_t: f32,
     just_ended_drag: bool,
     last_step_at: Instant,
     last_visual_anchor: Option<[i32; 2]>,
@@ -134,6 +146,9 @@ impl AppState {
             tuck: if dock.is_some() { 1.0 } else { 0.0 },
             edge_peek: false,
             peek_leave_at: None,
+            cover_hover: false,
+            cover_hover_leave_at: None,
+            cover_hover_t: 0.0,
             just_ended_drag: false,
             last_step_at: Instant::now(),
             last_visual_anchor: None,
@@ -212,25 +227,45 @@ impl AppState {
     }
 
     pub fn update_hover(&mut self, cursor: Option<Point>, now: Instant) -> bool {
-        if self.dock.is_none() || self.drag.is_some() {
-            return false;
+        let mut changed = false;
+        if self.dock.is_some() && self.drag.is_none() {
+            let zone_w = if self.edge_peek {
+                PEEK_KEEP_W
+            } else {
+                PEEK_TRIGGER_W
+            };
+            if cursor.is_some_and(|p| self.in_dock_zone(p, zone_w)) {
+                changed |= !self.edge_peek || self.peek_leave_at.is_some();
+                self.edge_peek = true;
+                self.peek_leave_at = None;
+            } else if self.edge_peek && self.peek_leave_at.is_none() {
+                self.peek_leave_at = Some(now);
+                changed = true;
+            }
         }
-        let zone_w = if self.edge_peek {
-            PEEK_KEEP_W
-        } else {
-            PEEK_TRIGGER_W
-        };
-        if cursor.is_some_and(|p| self.in_dock_zone(p, zone_w)) {
-            let changed = !self.edge_peek || self.peek_leave_at.is_some();
-            self.edge_peek = true;
-            self.peek_leave_at = None;
-            return changed;
+        if self.drag.is_some() {
+            if self.cover_hover || self.cover_hover_leave_at.is_some() {
+                self.cover_hover = false;
+                self.cover_hover_leave_at = None;
+                changed = true;
+            }
+        } else if self.tuck <= 0.35
+            && cursor.is_some_and(|p| {
+                self.last_scene
+                    .as_ref()
+                    .is_some_and(|s| rounded_hit_cover(s.cover, p))
+            })
+        {
+            if !self.cover_hover || self.cover_hover_leave_at.is_some() {
+                self.cover_hover = true;
+                self.cover_hover_leave_at = None;
+                changed = true;
+            }
+        } else if self.cover_hover && self.cover_hover_leave_at.is_none() {
+            self.cover_hover_leave_at = Some(now);
+            changed = true;
         }
-        if self.edge_peek && self.peek_leave_at.is_none() {
-            self.peek_leave_at = Some(now);
-            return true;
-        }
-        false
+        changed
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -426,6 +461,32 @@ impl AppState {
             }
         }
 
+        if self
+            .cover_hover_leave_at
+            .is_some_and(|at| now.saturating_duration_since(at) >= COVER_HOVER_LEAVE_GRACE)
+        {
+            self.cover_hover = false;
+            self.cover_hover_leave_at = None;
+        }
+        let target_meta = if self.drag.is_none() && self.tuck <= 0.35 && self.cover_hover {
+            1.0
+        } else {
+            0.0
+        };
+        if self.reduced {
+            self.cover_hover_t = target_meta;
+        } else {
+            let rate = if target_meta > self.cover_hover_t {
+                16.0
+            } else {
+                10.0
+            };
+            self.cover_hover_t += (target_meta - self.cover_hover_t) * (1.0 - (-dt * rate).exp());
+            if (self.cover_hover_t - target_meta).abs() < 0.002 {
+                self.cover_hover_t = target_meta;
+            }
+        }
+
         let visual_local = if self.drag.is_some() {
             local
         } else if let Some(dock) = self.dock {
@@ -595,6 +656,124 @@ impl AppState {
             });
         }
 
+        if self.cover_hover_t > 0.005
+            && let Some(snap) = snap
+        {
+            let ease = self.cover_hover_t * self.cover_hover_t * (3.0 - 2.0 * self.cover_hover_t);
+            let below = self.direction.bottom;
+            let slide_y = (1.0 - ease) * if below { -6.0 } else { 6.0 };
+            let max_text_w = (COVER_META_MAX_W - layout::HORIZONTAL * 2.0).max(40.0);
+            let items: [(&str, f32, bool); 3] = [
+                (&snap.title, 14.0, false),
+                (&snap.artist, 13.0, false),
+                (&snap.album, 12.5, false),
+            ];
+            let text_right = match self.dock {
+                Some(DockEdge::Left) => false,
+                Some(DockEdge::Right) => true,
+                None => !self.direction.right,
+            };
+            let min_y = EDGE_MARGIN;
+            let max_y = (area.height() - EDGE_MARGIN).max(EDGE_MARGIN);
+            let mut meta_cursor = if below {
+                scene.cover.bottom() + layout::RELATED_GAP
+            } else {
+                scene.cover.top() - layout::RELATED_GAP
+            };
+            let mut meta_surfaces = Vec::new();
+            for &(raw_text, size, bold) in &items {
+                let trimmed = raw_text.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let content = Arc::new(TextContent {
+                    text: Arc::from(trimmed),
+                    size,
+                    max_width: max_text_w,
+                    bold,
+                    hant: false,
+                    right: text_right,
+                });
+                let metrics = text_engine.measure(&content);
+                let bw = (metrics.width + layout::HORIZONTAL * 2.0)
+                    .ceil()
+                    .min(COVER_META_MAX_W);
+                let bh = (metrics.lines.max(1) as f32 * size * 1.4 + layout::VERTICAL * 2.0).ceil();
+                let bx = if text_right {
+                    scene.cover.right() - bw
+                } else {
+                    scene.cover.left()
+                };
+                let by = if below {
+                    let top = meta_cursor;
+                    meta_cursor = top + bh + layout::RELATED_GAP;
+                    top
+                } else {
+                    let top = meta_cursor - bh;
+                    meta_cursor = top - layout::RELATED_GAP;
+                    top
+                };
+                if by < min_y || by + bh > max_y {
+                    break;
+                }
+                meta_surfaces.push(Surface {
+                    rect: Rect::from_min_size(Point::new(bx, by + slide_y), Vec2::new(bw, bh)),
+                    opacity: ease,
+                    role: Role::Translation,
+                    tint: [1.0; 3],
+                    mesh: 1.0,
+                    content: Some(content),
+                    line: None,
+                    voice: None,
+                });
+            }
+            if let Some(dock) = self.dock
+                && !meta_surfaces.is_empty()
+            {
+                for existing in &mut scene.surfaces {
+                    let mut overlap_left = f32::INFINITY;
+                    let mut overlap_right = f32::NEG_INFINITY;
+                    let mut overlaps = false;
+                    for meta in &meta_surfaces {
+                        if meta.rect.top() < existing.rect.bottom()
+                            && meta.rect.bottom() > existing.rect.top()
+                        {
+                            overlaps = true;
+                            overlap_left = overlap_left.min(meta.rect.left());
+                            overlap_right = overlap_right.max(meta.rect.right());
+                        }
+                    }
+                    if !overlaps {
+                        continue;
+                    }
+                    let size = Vec2::new(existing.rect.width(), existing.rect.height());
+                    match dock {
+                        DockEdge::Right => {
+                            let limit_right = overlap_left - layout::HORIZONTAL;
+                            if existing.rect.right() > limit_right {
+                                let shift = (limit_right - existing.rect.right()) * ease;
+                                existing.rect = Rect::from_min_size(
+                                    existing.rect.min + Vec2::new(shift, 0.0),
+                                    size,
+                                );
+                            }
+                        }
+                        DockEdge::Left => {
+                            let limit_left = overlap_right + layout::HORIZONTAL;
+                            if existing.rect.left() < limit_left {
+                                let shift = (limit_left - existing.rect.left()) * ease;
+                                existing.rect = Rect::from_min_size(
+                                    existing.rect.min + Vec2::new(shift, 0.0),
+                                    size,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            scene.surfaces.extend(meta_surfaces);
+        }
+
         let activity = if playing {
             audio.peak.map(|p| p.sqrt() * 0.9).unwrap_or(0.0)
         } else {
@@ -622,8 +801,11 @@ impl AppState {
         let peek_anim = self.peek_leave_at.is_some()
             || (self.dock.is_some()
                 && (self.tuck - if self.edge_peek { 0.0 } else { 1.0 }).abs() > 0.002);
+        let cover_hover_anim =
+            self.cover_hover_leave_at.is_some() || (self.cover_hover_t - target_meta).abs() > 0.002;
         let animating = self.drag.is_some()
             || peek_anim
+            || cover_hover_anim
             || self.aurora.is_animating()
             || self
                 .plan
@@ -685,5 +867,220 @@ mod tests {
         assert!(state.is_dragging());
         state.end_drag();
         assert!(!state.is_dragging());
+    }
+
+    #[test]
+    fn cover_hover_places_metadata_outward_undocked_and_pushes_translation_when_docked() {
+        use crate::playback::{Phase, Snapshot};
+        use amlyric_core::parse;
+
+        let lyrics = Arc::new(
+            parse(
+                r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+                    <p begin="0s" end="10s">Line one<span ttm:role="x-translation" xml:lang="zh-CN">第一行翻译</span></p>
+                </body></tt>"#,
+            )
+            .unwrap(),
+        );
+        let now = Instant::now();
+        let view = ViewState {
+            snap: Some(Snapshot {
+                duration_ms: 10_000,
+                raw_ms: 1_000,
+                sampled_at: now,
+                playing: true,
+                song_id: Some("1".into()),
+                queue_id: Some("1".into()),
+                title: "夜海".into(),
+                artist: "星野".into(),
+                album: "夏".into(),
+                native_lyrics: Some(lyrics.clone()),
+                lyric_source: None,
+                native_artwork: None,
+            }),
+            phase: Phase::Ready(lyrics),
+            track_key: "t1".into(),
+        };
+
+        // 1. Undocked (left-top area -> cover left, translation above): 3 metadata bubbles align flush to cover.right() growing outward.
+        let mut state = AppState::new(Config::default(), None);
+        state.save_config = false;
+        state.reduced = true;
+        state.desktop = Some(Desktop {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        });
+        state.anchor = Some([200, 180]);
+        state.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let cover = state.last_scene.as_ref().unwrap().cover;
+        assert!(state.update_hover(Some(cover.center()), now));
+        let out = state
+            .step(
+                now + Duration::from_millis(16),
+                1.0,
+                &view,
+                Levels::default(),
+                &DummyText,
+            )
+            .unwrap();
+        let metas: Vec<_> = out
+            .scene
+            .surfaces
+            .iter()
+            .filter(|s| s.voice.is_none())
+            .collect();
+        assert_eq!(metas.len(), 3);
+        assert!(
+            metas
+                .iter()
+                .all(|m| (m.rect.right() - out.scene.cover.right()).abs() < 1.0)
+        );
+        assert!(metas[0].rect.bottom() < out.scene.cover.top());
+
+        // 2. Right-docked + peeked + bottom area (translation below): metadata grows inward (left from cover.right) and pushes translation left.
+        let mut dock_cfg = Config::default();
+        dock_cfg.docked = Some(DockEdge::Right);
+        let mut dock_state = AppState::new(dock_cfg, None);
+        dock_state.save_config = false;
+        dock_state.reduced = true;
+        dock_state.desktop = Some(Desktop {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        });
+        dock_state.anchor = Some([1856, 800]);
+        dock_state.edge_peek = true;
+        dock_state.tuck = 0.0;
+        dock_state.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let dock_cover = dock_state.last_scene.as_ref().unwrap().cover;
+        assert!(dock_state.update_hover(Some(dock_cover.center()), now));
+        let out_dock = dock_state
+            .step(
+                now + Duration::from_millis(16),
+                1.0,
+                &view,
+                Levels::default(),
+                &DummyText,
+            )
+            .unwrap();
+        let dock_metas: Vec<_> = out_dock
+            .scene
+            .surfaces
+            .iter()
+            .filter(|s| s.voice.is_none())
+            .collect();
+        assert_eq!(dock_metas.len(), 3);
+        let tr = out_dock
+            .scene
+            .surfaces
+            .iter()
+            .find(|s| s.voice.is_some() && s.role == Role::Translation)
+            .unwrap();
+        assert_eq!(tr.opacity, 1.0);
+        assert!(tr.rect.right() <= dock_metas[0].rect.left() - layout::HORIZONTAL + 0.5);
+    }
+
+    #[test]
+    fn cover_hover_omits_metadata_bubbles_that_cross_vertical_bounds() {
+        use crate::playback::{Phase, Snapshot};
+        use amlyric_core::parse;
+
+        let lyrics =
+            Arc::new(parse(r#"<tt><body><p begin="0s" end="10s">Line</p></body></tt>"#).unwrap());
+        let now = Instant::now();
+        let view = ViewState {
+            snap: Some(Snapshot {
+                duration_ms: 10_000,
+                raw_ms: 1_000,
+                sampled_at: now,
+                playing: true,
+                song_id: Some("1".into()),
+                queue_id: Some("1".into()),
+                title: "夜海".into(),
+                artist: "星野".into(),
+                album: "夏".into(),
+                native_lyrics: Some(lyrics.clone()),
+                lyric_source: None,
+                native_artwork: None,
+            }),
+            phase: Phase::Ready(lyrics),
+            track_key: "t1".into(),
+        };
+
+        // Cover sitting right on bottom safe line -> 0 metadata bubbles fit below it.
+        let mut state_bottom = AppState::new(Config::default(), None);
+        state_bottom.save_config = false;
+        state_bottom.reduced = true;
+        state_bottom.desktop = Some(Desktop {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        });
+        state_bottom.anchor = Some([200, 600]);
+        state_bottom.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let d0 = state_bottom.desktop.unwrap();
+        let bottom_y = d0.top + d0.height as i32 - 64 - 14;
+        state_bottom.placed = false;
+        state_bottom.anchor = Some([d0.left + 200, bottom_y]);
+        state_bottom.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let c0 = state_bottom.last_scene.as_ref().unwrap().cover;
+        state_bottom.update_hover(Some(c0.center()), now);
+        let out0 = state_bottom
+            .step(
+                now + Duration::from_millis(16),
+                1.0,
+                &view,
+                Levels::default(),
+                &DummyText,
+            )
+            .unwrap();
+        assert_eq!(
+            out0.scene
+                .surfaces
+                .iter()
+                .filter(|s| s.voice.is_none())
+                .count(),
+            0
+        );
+
+        // Cover with 45pt left above bottom safe line -> only `title` fits (36pt + 4pt gap), `artist`/`album` omitted.
+        let mut state_one = AppState::new(Config::default(), None);
+        state_one.save_config = false;
+        state_one.reduced = true;
+        state_one.desktop = Some(Desktop {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        });
+        state_one.anchor = Some([200, 600]);
+        state_one.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let d1 = state_one.desktop.unwrap();
+        state_one.placed = false;
+        state_one.anchor = Some([d1.left + 200, d1.top + d1.height as i32 - 14 - 64 - 45]);
+        state_one.step(now, 1.0, &view, Levels::default(), &DummyText);
+        let c1 = state_one.last_scene.as_ref().unwrap().cover;
+        state_one.update_hover(Some(c1.center()), now);
+        let out1 = state_one
+            .step(
+                now + Duration::from_millis(16),
+                1.0,
+                &view,
+                Levels::default(),
+                &DummyText,
+            )
+            .unwrap();
+        let metas: Vec<_> = out1
+            .scene
+            .surfaces
+            .iter()
+            .filter(|s| s.voice.is_none())
+            .collect();
+        assert_eq!(metas.len(), 1);
+        assert_eq!(metas[0].content.as_ref().unwrap().text.as_ref(), "夜海");
     }
 }

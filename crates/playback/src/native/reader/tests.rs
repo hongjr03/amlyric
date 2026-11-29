@@ -29,6 +29,9 @@ fn layout() -> Layout {
         player_state: 0xf8,
         item_artwork: 0xd0,
         item_title: 0x110,
+        item_artist: None,
+        item_album: None,
+        item_subtitle: None,
         item_position: 0x158,
         item_duration: 0x160,
         item_queue: 0x98,
@@ -376,4 +379,43 @@ fn item_queue_at_end_of_layout_does_not_overread_and_lost_factory_reports_distin
 
     r.memory.number(FACTORY, 0);
     assert_eq!(r.snapshot(), Err(Error::FactoryLost));
+}
+
+#[test]
+fn optional_artist_and_album_are_read_when_present() {
+    let mut r = reader();
+    r.layout.item_artist = Some(0x118);
+    r.layout.item_album = Some(0x120);
+    let write_hstring = |m: &mut Fixture, hdr: u64, txt: u64, val: &str| {
+        m.put(hdr, &[0; 24]);
+        m.put(hdr + 4, &(val.encode_utf16().count() as u32).to_le_bytes());
+        m.number(hdr + 16, txt);
+        m.put(
+            txt,
+            &val.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
+    };
+    write_hstring(&mut r.memory, 0x200000, 0x210000, "YOASOBI");
+    write_hstring(&mut r.memory, 0x220000, 0x230000, "THE BOOK 3");
+    r.memory.number(ITEM + 0x118, 0x200000);
+    r.memory.number(ITEM + 0x120, 0x220000);
+    let snap = r.snapshot().unwrap();
+    assert_eq!(snap.artist, "YOASOBI");
+    assert_eq!(snap.album, "THE BOOK 3");
+
+    // Subtitle fallback splits `"Artist — Album"` when `artist` and `album` are empty.
+    let mut r_sub = reader();
+    r_sub.layout.item_subtitle = Some(0x118);
+    write_hstring(
+        &mut r_sub.memory,
+        0x240000,
+        0x250000,
+        "魏如萱 \u{2014} Have A Nice Day",
+    );
+    r_sub.memory.number(ITEM + 0x118, 0x240000);
+    let snap_sub = r_sub.snapshot().unwrap();
+    assert_eq!(snap_sub.artist, "魏如萱");
+    assert_eq!(snap_sub.album, "Have A Nice Day");
 }

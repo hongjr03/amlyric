@@ -71,6 +71,9 @@ struct PublishedKey {
     playing: bool,
     song_id: Option<String>,
     queue_id: Option<String>,
+    title: String,
+    artist: String,
+    album: String,
     lyric_source: Option<LyricSource>,
     artwork: Option<NativeArtwork>,
 }
@@ -93,6 +96,9 @@ impl PublishedKey {
             playing: snap.is_some_and(|s| s.playing),
             song_id: snap.and_then(|s| s.song_id.clone()),
             queue_id: snap.and_then(|s| s.queue_id.clone()),
+            title: snap.map_or_else(String::new, |s| s.title.clone()),
+            artist: snap.map_or_else(String::new, |s| s.artist.clone()),
+            album: snap.map_or_else(String::new, |s| s.album.clone()),
             lyric_source: snap.and_then(|s| s.lyric_source),
             artwork: snap.and_then(|s| s.native_artwork.clone()),
         }

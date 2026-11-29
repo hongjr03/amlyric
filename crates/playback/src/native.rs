@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Frame {
-    Snapshot { snapshot: Sample },
+    Snapshot { snapshot: Box<Sample> },
     Transition,
     Unavailable { reason: String },
 }
@@ -56,6 +56,10 @@ struct Sample {
     item_present: bool,
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    album: String,
     #[serde(default)]
     position_100ns: String,
     #[serde(default)]
@@ -144,6 +148,7 @@ impl Client {
             .and_then(|line| serde_json::from_str::<Frame>(&line).ok());
         match frame {
             Some(Frame::Snapshot { snapshot: s }) if s.item_present => {
+                let s = *s;
                 let (Ok(raw), Ok(duration)) = (
                     s.position_100ns.parse::<i64>(),
                     s.duration_100ns.parse::<i64>(),
@@ -199,6 +204,9 @@ impl Client {
                     playing: s.playing,
                     song_id: id,
                     queue_id: s.play_queue_item_id,
+                    title: s.title,
+                    artist: s.artist,
+                    album: s.album,
                     native_lyrics: lyrics,
                     lyric_source,
                     native_artwork: s.artwork,
