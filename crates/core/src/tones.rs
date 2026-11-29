@@ -17,6 +17,21 @@ const MAX_VOICES: usize = 8;
 /// Mesh-scale ladder used only on near-monochrome covers.
 const MESH: [f32; 8] = [1.0, 0.82, 1.22, 0.92, 1.12, 0.76, 1.32, 0.88];
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct CoverPalette {
+    pub monochrome: bool,
+    pub tones: Vec<[f32; 3]>,
+}
+
+/// Extracts eight OKLab cover-anchored surface tones suitable for UI theming.
+pub fn cover_palette(cover: &Cover) -> CoverPalette {
+    let (families, monochrome) = analyse(cover);
+    CoverPalette {
+        monochrome,
+        tones: candidates(&families, monochrome),
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct VoiceTones {
     index: HashMap<String, usize>,
@@ -459,5 +474,16 @@ mod tests {
         let (c2, _) = tones.tone(&["v2".into()]).unwrap();
         let de = delta_e00(srgb_to_cielab(rgb_f64(c1)), srgb_to_cielab(rgb_f64(c2)));
         assert!(de > 10.0, "expected clear separation, got ΔE00={de}");
+    }
+
+    #[test]
+    fn cover_palette_extracts_eight_tones_and_monochrome_flag() {
+        let mono = cover_palette(&Cover::filled(16, 16, [0x77, 0x77, 0x78]));
+        assert!(mono.monochrome);
+        assert_eq!(mono.tones.len(), MAX_VOICES);
+
+        let vivid = cover_palette(&Cover::filled(16, 16, [230, 80, 35]));
+        assert!(!vivid.monochrome);
+        assert_eq!(vivid.tones.len(), MAX_VOICES);
     }
 }

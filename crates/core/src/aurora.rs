@@ -176,113 +176,202 @@ impl Aurora {
     }
 
     pub fn uniforms(&self) -> AuroraUniforms {
-        let f = self.flow;
-        let b = self.beat;
-        let e = self.energy;
-        let (s, c) = (f * 0.45).sin_cos();
-        let zoom = 1.85 / (1.0 + 0.045 * b + 0.025 * e);
-        AuroraUniforms {
-            state: [f, b, e, self.crossfade],
-            vortex_a: [c, s, zoom, 0.0],
-            vortex_b: [0.0; 4],
-            drift: [
-                0.06 * (f * 0.35).sin(),
-                0.05 * (f * 0.31 + 0.8).cos(),
-                0.0,
-                0.22 * b + 0.08 * e,
-            ],
-        }
+        uniforms_for(self.flow, self.beat, self.energy, self.crossfade)
     }
 
     /// CPU evaluation matching `bubble.wgsl` pixel-for-pixel (for macOS / headless use).
     pub fn render_field(&self, columns: usize, rows: usize) -> Vec<u8> {
-        let columns = columns.max(2);
-        let rows = rows.max(2);
         let u = self.uniforms();
-        let fade = smoothstep(0.0, 1.0, u.state[3]);
-        let mut out = vec![0u8; columns * rows * 4];
-        for y in 0..rows {
-            let v_coord = y as f32 / (rows - 1) as f32;
-            for x in 0..columns {
-                let u_coord = x as f32 / (columns - 1) as f32;
-                let rgb = evaluate_uv(
-                    [u_coord, v_coord],
-                    &u,
-                    &self.current_blur,
-                    self.previous_blur.as_deref(),
-                    fade,
-                );
-                let offset = (y * columns + x) * 4;
-                out[offset] = (rgb[0] * 255.0 + 0.5) as u8;
-                out[offset + 1] = (rgb[1] * 255.0 + 0.5) as u8;
-                out[offset + 2] = (rgb[2] * 255.0 + 0.5) as u8;
-                out[offset + 3] = 255;
-            }
-        }
-        out
+        render_field_with(
+            &u,
+            &self.current_blur,
+            self.previous_blur.as_deref(),
+            columns,
+            rows,
+        )
     }
 
     /// CPU 2D Gaussian rounded-box cover backlight matching `bubble.wgsl`.
     /// Outputs `side × side` top-row-first premultiplied RGBA bytes (`rgb <= a`).
     pub fn render_cover_glow(&self, side: usize, has_cover: bool) -> Vec<u8> {
-        let side = side.max(2);
-        let fade = smoothstep(0.0, 1.0, self.crossfade);
-        let prev = self.previous_blur.as_deref();
-        let half = [32.0_f32, 32.0_f32];
-        let radius = 14.0_f32;
-        let span = 64.0_f32 + 26.0_f32 * 2.0;
-
-        let sigma_inner = 3.2 + 0.6 * self.energy + 1.2 * self.beat;
-        let sigma_outer = 6.8 + 1.1 * self.energy + 1.9 * self.beat;
-        let inner_w = 0.16 + 0.06 * self.energy + 0.18 * self.beat;
-        let outer_w = 0.16 + 0.08 * self.energy + 0.16 * self.beat;
-        let no_cover_scale = if has_cover { 1.0 } else { 0.45 };
-
-        let mut out = vec![0u8; side * side * 4];
-        for y in 0..side {
-            let py = ((y as f32 + 0.5) / side as f32 - 0.5) * span;
-            for x in 0..side {
-                let px = ((x as f32 + 0.5) / side as f32 - 0.5) * span;
-                let d_cover = sd_rounded_box([px, py], half, radius);
-                if d_cover < -4.0 {
-                    continue;
-                }
-                let inner = (rounded_box_blur([px, py], half, radius, sigma_inner) * 2.0).min(1.0);
-                let outer = (rounded_box_blur([px, py], half, radius, sigma_outer) * 2.0).min(1.0);
-                let quad_fade = 1.0 - smoothstep(18.0, 25.5, d_cover.max(0.0));
-                let halo_a = ((1.0 - (1.0 - inner * inner_w) * (1.0 - outer * outer_w))
-                    * quad_fade
-                    * no_cover_scale)
-                    .clamp(0.0, 0.65);
-                if halo_a <= 0.001 {
-                    continue;
-                }
-
-                let halo_uv = [
-                    (0.5 + (px / 64.0) * 0.55).clamp(0.06, 0.94),
-                    (0.5 + (py / 64.0) * 0.55).clamp(0.06, 0.94),
-                ];
-                let halo_lin = sample_crossfaded_linear(&self.current_blur, prev, halo_uv, fade);
-                let halo_vivid = boost_vibrance(halo_lin, 0.95);
-                let halo_peak = halo_vivid[0]
-                    .max(halo_vivid[1])
-                    .max(halo_vivid[2])
-                    .max(1e-4);
-                let hot = inner * (0.14 + 0.16 * self.beat);
-                let gain = (0.72 + 0.22 * self.beat) / halo_peak;
-
-                let a_u8 = (halo_a * 255.0 + 0.5) as u8;
-                let off = (y * side + x) * 4;
-                for c in 0..3 {
-                    let lit = (halo_vivid[c] * gain * (1.0 - hot) + hot).clamp(0.0, 1.0);
-                    let srgb = linear_to_srgb(lit).clamp(0.0, 1.0);
-                    out[off + c] = ((srgb * halo_a * 255.0 + 0.5) as u8).min(a_u8);
-                }
-                out[off + 3] = a_u8;
-            }
-        }
-        out
+        render_cover_glow_impl(
+            &self.current_blur,
+            self.previous_blur.as_deref(),
+            smoothstep(0.0, 1.0, self.crossfade),
+            side,
+            has_cover,
+            self.beat,
+            self.energy,
+        )
     }
+}
+
+fn uniforms_for(flow: f32, beat: f32, energy: f32, crossfade: f32) -> AuroraUniforms {
+    let f = if flow.is_finite() { flow } else { 0.0 };
+    let b = if beat.is_finite() {
+        beat.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    let e = if energy.is_finite() {
+        energy.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    let x = if crossfade.is_finite() {
+        crossfade.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let (s, c) = (f * 0.45).sin_cos();
+    let zoom = 1.85 / (1.0 + 0.045 * b + 0.025 * e);
+    AuroraUniforms {
+        state: [f, b, e, x],
+        vortex_a: [c, s, zoom, 0.0],
+        vortex_b: [0.0; 4],
+        drift: [
+            0.06 * (f * 0.35).sin(),
+            0.05 * (f * 0.31 + 0.8).cos(),
+            0.0,
+            0.22 * b + 0.08 * e,
+        ],
+    }
+}
+
+fn validated_blur(blur_rgba: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if blur_rgba.len() == BLUR_SIDE * BLUR_SIDE * 4 {
+        std::borrow::Cow::Borrowed(blur_rgba)
+    } else {
+        std::borrow::Cow::Owned(neutral_blur())
+    }
+}
+
+fn render_field_with(
+    u: &AuroraUniforms,
+    curr: &[u8],
+    prev: Option<&[u8]>,
+    columns: usize,
+    rows: usize,
+) -> Vec<u8> {
+    let columns = columns.max(2);
+    let rows = rows.max(2);
+    let fade = smoothstep(0.0, 1.0, u.state[3]);
+    let mut out = vec![0u8; columns * rows * 4];
+    for y in 0..rows {
+        let v_coord = y as f32 / (rows - 1) as f32;
+        for x in 0..columns {
+            let u_coord = x as f32 / (columns - 1) as f32;
+            let rgb = evaluate_uv([u_coord, v_coord], u, curr, prev, fade);
+            let offset = (y * columns + x) * 4;
+            out[offset] = (rgb[0] * 255.0 + 0.5) as u8;
+            out[offset + 1] = (rgb[1] * 255.0 + 0.5) as u8;
+            out[offset + 2] = (rgb[2] * 255.0 + 0.5) as u8;
+            out[offset + 3] = 255;
+        }
+    }
+    out
+}
+
+/// Stateless fluid aurora field evaluation (safe on platforms without `Instant::now`, e.g. WASM).
+pub fn render_field_at(
+    blur_rgba: &[u8],
+    columns: usize,
+    rows: usize,
+    flow: f32,
+    beat: f32,
+    energy: f32,
+) -> Vec<u8> {
+    let curr = validated_blur(blur_rgba);
+    let u = uniforms_for(flow, beat, energy, 1.0);
+    render_field_with(&u, &curr, None, columns, rows)
+}
+
+/// Stateless 2D Gaussian rounded-box cover backlight (premultiplied RGBA, safe without `Instant::now`).
+pub fn render_cover_glow_at(
+    blur_rgba: &[u8],
+    side: usize,
+    has_cover: bool,
+    beat: f32,
+    energy: f32,
+) -> Vec<u8> {
+    let curr = validated_blur(blur_rgba);
+    let b = if beat.is_finite() {
+        beat.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    let e = if energy.is_finite() {
+        energy.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    render_cover_glow_impl(&curr, None, 1.0, side, has_cover, b, e)
+}
+
+fn render_cover_glow_impl(
+    curr: &[u8],
+    prev: Option<&[u8]>,
+    fade: f32,
+    side: usize,
+    has_cover: bool,
+    beat: f32,
+    energy: f32,
+) -> Vec<u8> {
+    let side = side.max(2);
+    let half = [32.0_f32, 32.0_f32];
+    let radius = 14.0_f32;
+    let span = 64.0_f32 + 26.0_f32 * 2.0;
+
+    let sigma_inner = 3.2 + 0.6 * energy + 1.2 * beat;
+    let sigma_outer = 6.8 + 1.1 * energy + 1.9 * beat;
+    let inner_w = 0.16 + 0.06 * energy + 0.18 * beat;
+    let outer_w = 0.16 + 0.08 * energy + 0.16 * beat;
+    let no_cover_scale = if has_cover { 1.0 } else { 0.45 };
+
+    let mut out = vec![0u8; side * side * 4];
+    for y in 0..side {
+        let py = ((y as f32 + 0.5) / side as f32 - 0.5) * span;
+        for x in 0..side {
+            let px = ((x as f32 + 0.5) / side as f32 - 0.5) * span;
+            let d_cover = sd_rounded_box([px, py], half, radius);
+            if d_cover < -4.0 {
+                continue;
+            }
+            let inner = (rounded_box_blur([px, py], half, radius, sigma_inner) * 2.0).min(1.0);
+            let outer = (rounded_box_blur([px, py], half, radius, sigma_outer) * 2.0).min(1.0);
+            let quad_fade = 1.0 - smoothstep(18.0, 25.5, d_cover.max(0.0));
+            let halo_a = ((1.0 - (1.0 - inner * inner_w) * (1.0 - outer * outer_w))
+                * quad_fade
+                * no_cover_scale)
+                .clamp(0.0, 0.65);
+            if halo_a <= 0.001 {
+                continue;
+            }
+
+            let halo_uv = [
+                (0.5 + (px / 64.0) * 0.55).clamp(0.06, 0.94),
+                (0.5 + (py / 64.0) * 0.55).clamp(0.06, 0.94),
+            ];
+            let halo_lin = sample_crossfaded_linear(curr, prev, halo_uv, fade);
+            let halo_vivid = boost_vibrance(halo_lin, 0.95);
+            let halo_peak = halo_vivid[0]
+                .max(halo_vivid[1])
+                .max(halo_vivid[2])
+                .max(1e-4);
+            let hot = inner * (0.14 + 0.16 * beat);
+            let gain = (0.72 + 0.22 * beat) / halo_peak;
+
+            let a_u8 = (halo_a * 255.0 + 0.5) as u8;
+            let off = (y * side + x) * 4;
+            for c in 0..3 {
+                let lit = (halo_vivid[c] * gain * (1.0 - hot) + hot).clamp(0.0, 1.0);
+                let srgb = linear_to_srgb(lit).clamp(0.0, 1.0);
+                out[off + c] = ((srgb * halo_a * 255.0 + 0.5) as u8).min(a_u8);
+            }
+            out[off + 3] = a_u8;
+        }
+    }
+    out
 }
 
 fn sample_crossfaded_linear(curr: &[u8], prev: Option<&[u8]>, uv: [f32; 2], fade: f32) -> [f32; 3] {
@@ -739,6 +828,37 @@ mod tests {
         assert!(
             min_peak >= 38,
             "dark cover regions should lift cleanly instead of turning pitch black: {min_peak}"
+        );
+    }
+
+    #[test]
+    fn stateless_renderers_match_aurora_at_same_state() {
+        let mut raw = vec![0u8; BLUR_SIDE * BLUR_SIDE * 4];
+        for (i, px) in raw.chunks_exact_mut(4).enumerate() {
+            let x = i % BLUR_SIDE;
+            let y = i / BLUR_SIDE;
+            px.copy_from_slice(&[(x * 2) as u8, (y * 2) as u8, 190, 255]);
+        }
+        let blur = blur_cover(&raw, BLUR_SIDE as u32, BLUR_SIDE as u32);
+        let mut aurora = Aurora::new();
+        aurora.set_cover(Some(Arc::from(blur.clone())));
+        let mut now = Instant::now();
+        for _ in 0..10 {
+            now += std::time::Duration::from_millis(100);
+            aurora.advance(now, 0.0, None, false);
+        }
+        let u = aurora.uniforms();
+        assert_eq!(
+            render_field_at(&blur, 48, 24, u.state[0], u.state[1], u.state[2]),
+            aurora.render_field(48, 24)
+        );
+        assert_eq!(
+            render_cover_glow_at(&blur, 64, true, u.state[1], u.state[2]),
+            aurora.render_cover_glow(64, true)
+        );
+        assert_eq!(
+            render_field_at(&[1, 2, 3], 8, 8, 1.0, 0.0, 0.0).len(),
+            8 * 8 * 4
         );
     }
 }
