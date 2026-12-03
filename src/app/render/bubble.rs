@@ -1,9 +1,27 @@
-//! Pass 1: Instanced SDF rounded glass bubbles + beat-reactive blurred cover flow.
+//! Pass 1: Instanced SDF rounded aurora bubbles + beat-reactive blurred cover flow (D3D11).
+use super::{
+    create_dynamic_buffer, create_linear_clamp_sampler, create_rgba_texture, upload_dynamic,
+};
 use amlyric_core::{
     aurora::{AuroraUniforms, BLUR_SIDE, neutral_blur},
     geom::{Point, Rect, Vec2},
     layout::{RADIUS, Role, Scene},
 };
+use windows::{
+    Win32::Graphics::{
+        Direct3D11::{
+            D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_VERTEX_BUFFER, D3D11_INPUT_ELEMENT_DESC,
+            D3D11_INPUT_PER_INSTANCE_DATA, ID3D11Buffer, ID3D11ClassLinkage, ID3D11Device,
+            ID3D11DeviceContext, ID3D11InputLayout, ID3D11PixelShader, ID3D11SamplerState,
+            ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+        },
+        Dxgi::Common::DXGI_FORMAT_R32G32B32A32_FLOAT,
+    },
+    core::s,
+};
+
+const BUBBLE_VS_CSO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bubble_vs.cso"));
+const BUBBLE_PS_CSO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bubble_ps.cso"));
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -25,277 +43,110 @@ impl BubbleInstance {
 }
 
 pub struct BubblePass {
-    pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
-    uniforms: wgpu::Buffer,
-    instances: wgpu::Buffer,
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    input_layout: ID3D11InputLayout,
+    sampler: ID3D11SamplerState,
+    uniforms: ID3D11Buffer,
+    instances: ID3D11Buffer,
     instance_cap: usize,
     instance_count: u32,
     staging: Vec<u8>,
-    curr_blur_tex: wgpu::Texture,
-    prev_blur_tex: wgpu::Texture,
-    cover_tex: wgpu::Texture,
+    curr_blur_tex: ID3D11Texture2D,
+    curr_blur_srv: ID3D11ShaderResourceView,
+    prev_blur_tex: ID3D11Texture2D,
+    prev_blur_srv: ID3D11ShaderResourceView,
+    cover_tex: ID3D11Texture2D,
+    cover_srv: ID3D11ShaderResourceView,
     has_cover: bool,
 }
 
 impl BubblePass {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let make_tex = |label: &str, initial: &[u8]| {
-            let tex = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: BLUR_SIDE as u32,
-                    height: BLUR_SIDE as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                initial,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(BLUR_SIDE as u32 * 4),
-                    rows_per_image: Some(BLUR_SIDE as u32),
-                },
-                wgpu::Extent3d {
-                    width: BLUR_SIDE as u32,
-                    height: BLUR_SIDE as u32,
-                    depth_or_array_layers: 1,
-                },
-            );
-            tex
-        };
-
+    pub fn new(device: &ID3D11Device) -> Result<Self, String> {
         let neutral = neutral_blur();
-        let curr_blur_tex = make_tex("aurora-curr-blur", &neutral);
-        let prev_blur_tex = make_tex("aurora-prev-blur", &neutral);
-        let cover_tex = make_tex("cover-rgba", &neutral);
+        let side = BLUR_SIDE as u32;
+        let (curr_blur_tex, curr_blur_srv) =
+            create_rgba_texture(device, side, side, Some(&neutral))?;
+        let (prev_blur_tex, prev_blur_srv) =
+            create_rgba_texture(device, side, side, Some(&neutral))?;
+        let (cover_tex, cover_srv) = create_rgba_texture(device, side, side, Some(&neutral))?;
 
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("aurora-sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = create_linear_clamp_sampler(device)?;
+        let uniforms = create_dynamic_buffer(device, 96, D3D11_BIND_CONSTANT_BUFFER.0 as u32)?;
 
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("aurora-uniforms"),
-            size: 80,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let mut vs = None;
+        unsafe {
+            device
+                .CreateVertexShader(BUBBLE_VS_CSO, None::<&ID3D11ClassLinkage>, Some(&mut vs))
+                .map_err(|e| format!("bubble vs: {e}"))?;
+        }
+        let vs = vs.ok_or("missing bubble vs")?;
 
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bubble-bind-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(80),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
+        let mut ps = None;
+        unsafe {
+            device
+                .CreatePixelShader(BUBBLE_PS_CSO, None::<&ID3D11ClassLinkage>, Some(&mut ps))
+                .map_err(|e| format!("bubble ps: {e}"))?;
+        }
+        let ps = ps.ok_or("missing bubble ps")?;
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bubble-bind-group"),
-            layout: &bind_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &curr_blur_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &prev_blur_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(
-                        &cover_tex.create_view(&Default::default()),
-                    ),
-                },
-            ],
+        let layout_desc = [0u32, 1, 2, 3].map(|slot| D3D11_INPUT_ELEMENT_DESC {
+            SemanticName: s!("TEXCOORD"),
+            SemanticIndex: slot,
+            Format: DXGI_FORMAT_R32G32B32A32_FLOAT,
+            InputSlot: 0,
+            AlignedByteOffset: slot * 16,
+            InputSlotClass: D3D11_INPUT_PER_INSTANCE_DATA,
+            InstanceDataStepRate: 1,
         });
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bubble-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("bubble.wgsl").into()),
-        });
-
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bubble-pipeline-layout"),
-            bind_group_layouts: &[Some(&bind_layout)],
-            immediate_size: 0,
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bubble-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<BubbleInstance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 0,
-                            shader_location: 0,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 16,
-                            shader_location: 1,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 32,
-                            shader_location: 2,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 48,
-                            shader_location: 3,
-                        },
-                    ],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-        });
+        let mut input_layout = None;
+        unsafe {
+            device
+                .CreateInputLayout(&layout_desc, BUBBLE_VS_CSO, Some(&mut input_layout))
+                .map_err(|e| format!("bubble input layout: {e}"))?;
+        }
+        let input_layout = input_layout.ok_or("missing bubble input layout")?;
 
         let instance_cap = 32;
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bubble-instances"),
-            size: (instance_cap * std::mem::size_of::<BubbleInstance>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let instances = create_dynamic_buffer(
+            device,
+            (instance_cap * std::mem::size_of::<BubbleInstance>()) as u32,
+            D3D11_BIND_VERTEX_BUFFER.0 as u32,
+        )?;
 
-        Self {
-            pipeline,
-            bind_group,
+        Ok(Self {
+            vs,
+            ps,
+            input_layout,
+            sampler,
             uniforms,
             instances,
             instance_cap,
             instance_count: 0,
-            staging: Vec::with_capacity(instance_cap * 64),
+            staging: Vec::with_capacity(instance_cap * std::mem::size_of::<BubbleInstance>()),
             curr_blur_tex,
+            curr_blur_srv,
             prev_blur_tex,
+            prev_blur_srv,
             cover_tex,
+            cover_srv,
             has_cover: false,
-        }
+        })
     }
 
     pub fn upload_textures(
         &mut self,
-        queue: &wgpu::Queue,
+        context: &ID3D11DeviceContext,
         cover_rgba: Option<&[u8]>,
         blur_curr: &[u8],
         blur_prev: Option<&[u8]>,
     ) {
-        let write = |tex: &wgpu::Texture, bytes: &[u8]| {
+        let row_pitch = BLUR_SIDE as u32 * 4;
+        let write = |tex: &ID3D11Texture2D, bytes: &[u8]| {
             if bytes.len() == BLUR_SIDE * BLUR_SIDE * 4 {
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: tex,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    bytes,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(BLUR_SIDE as u32 * 4),
-                        rows_per_image: Some(BLUR_SIDE as u32),
-                    },
-                    wgpu::Extent3d {
-                        width: BLUR_SIDE as u32,
-                        height: BLUR_SIDE as u32,
-                        depth_or_array_layers: 1,
-                    },
-                );
+                unsafe {
+                    context.UpdateSubresource(tex, 0, None, bytes.as_ptr().cast(), row_pitch, 0);
+                }
             }
         };
         write(&self.curr_blur_tex, blur_curr);
@@ -312,20 +163,30 @@ impl BubblePass {
 
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
         viewport: [u32; 2],
+        origin: [f32; 2],
         scale: f32,
         aurora: &AuroraUniforms,
         scene: &Scene,
     ) {
-        let mut uniform_bytes = [0u8; 80];
-        let screen = [viewport[0] as f32, viewport[1] as f32, scale, 0.0];
-        for (i, f) in screen.iter().enumerate() {
+        let mut uniform_bytes = [0u8; 96];
+        let header = [
+            viewport[0] as f32,
+            viewport[1] as f32,
+            scale,
+            0.0,
+            origin[0],
+            origin[1],
+            0.0,
+            0.0,
+        ];
+        for (i, f) in header.iter().enumerate() {
             uniform_bytes[i * 4..(i + 1) * 4].copy_from_slice(&f.to_le_bytes());
         }
-        uniform_bytes[16..80].copy_from_slice(&aurora.to_bytes());
-        queue.write_buffer(&self.uniforms, 0, &uniform_bytes);
+        uniform_bytes[32..96].copy_from_slice(&aurora.to_bytes());
+        upload_dynamic(context, &self.uniforms, &uniform_bytes);
 
         let field = Rect::from_center_size(scene.cover.min, Vec2::new(1200.0, 1000.0));
         let radius_px = RADIUS * scale;
@@ -397,27 +258,48 @@ impl BubblePass {
         }
 
         if count > self.instance_cap {
-            self.instance_cap = count.next_power_of_two();
-            self.instances = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bubble-instances"),
-                size: (self.instance_cap * std::mem::size_of::<BubbleInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let next_cap = count.next_power_of_two();
+            if let Ok(buf) = create_dynamic_buffer(
+                device,
+                (next_cap * std::mem::size_of::<BubbleInstance>()) as u32,
+                D3D11_BIND_VERTEX_BUFFER.0 as u32,
+            ) {
+                self.instance_cap = next_cap;
+                self.instances = buf;
+            }
         }
-        if !self.staging.is_empty() {
-            queue.write_buffer(&self.instances, 0, &self.staging);
+        if !self.staging.is_empty() && count <= self.instance_cap {
+            upload_dynamic(context, &self.instances, &self.staging);
+            self.instance_count = count as u32;
+        } else {
+            self.instance_count = 0;
         }
-        self.instance_count = count as u32;
     }
 
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+    pub fn draw(&self, context: &ID3D11DeviceContext) {
         if self.instance_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..6, 0..self.instance_count);
+        let stride = std::mem::size_of::<BubbleInstance>() as u32;
+        let offset = 0u32;
+        let vbs = [Some(self.instances.clone())];
+        let cbs = [Some(self.uniforms.clone())];
+        let samplers = [Some(self.sampler.clone())];
+        let srvs = [
+            Some(self.curr_blur_srv.clone()),
+            Some(self.prev_blur_srv.clone()),
+            Some(self.cover_srv.clone()),
+        ];
+        unsafe {
+            context.IASetInputLayout(&self.input_layout);
+            context.IASetVertexBuffers(0, 1, Some(vbs.as_ptr()), Some(&stride), Some(&offset));
+            context.VSSetShader(&self.vs, None);
+            context.PSSetShader(&self.ps, None);
+            context.VSSetConstantBuffers(0, Some(&cbs));
+            context.PSSetConstantBuffers(0, Some(&cbs));
+            context.PSSetSamplers(0, Some(&samplers));
+            context.PSSetShaderResources(0, Some(&srvs));
+            context.DrawInstanced(6, self.instance_count, 0, 0);
+        }
     }
 }

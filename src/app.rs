@@ -1,4 +1,4 @@
-//! Winit event loop + event-driven idle sleep driving pure WGPU/cosmic-text overlay.
+//! Winit event loop + event-driven idle sleep driving native D3D11/DirectComposition overlay.
 mod render;
 mod state;
 mod window;
@@ -231,8 +231,9 @@ impl ApplicationHandler<AppEvent> for Host {
 
         let scale = window.scale_factor() as f32;
         desktop.place(&window);
-        let renderer = Renderer::new(Arc::clone(&window), desktop.width, desktop.height)
-            .expect("initialize DX12 renderer");
+        let hwnd_val = hwnd.expect("win32 overlay HWND");
+        let renderer = Renderer::new(hwnd_val, desktop.width, desktop.height)
+            .expect("initialize D3D11/DirectComposition renderer");
         renderer.text.set_scale(self.state.effective_scale(scale));
 
         self.window = Some(window);

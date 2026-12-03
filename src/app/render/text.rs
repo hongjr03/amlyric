@@ -1,4 +1,5 @@
-//! Pass 2: Cached cosmic-text OpenType shaping + dynamic glyph atlas + feathered karaoke sweep.
+//! Pass 2: Lazy font-mapped cosmic-text shaping + dynamic D3D11 glyph atlas + feathered karaoke sweep.
+use super::{create_dynamic_buffer, create_linear_clamp_sampler, create_rgba_texture, upload_dynamic};
 use amlyric_core::{
     Line,
     layout::{HORIZONTAL, Role, Scene, TextContent, TextEngine, TextMetrics},
@@ -7,10 +8,54 @@ use cosmic_text::{
     Align, Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
     Weight, Wrap, fontdb,
 };
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use windows::{
+    Win32::Graphics::{
+        Direct3D11::{
+            D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_VERTEX_BUFFER, D3D11_BOX,
+            D3D11_INPUT_ELEMENT_DESC, D3D11_INPUT_PER_INSTANCE_DATA, ID3D11Buffer,
+            ID3D11ClassLinkage, ID3D11Device, ID3D11DeviceContext, ID3D11InputLayout,
+            ID3D11PixelShader, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
+            ID3D11VertexShader,
+        },
+        Dxgi::Common::DXGI_FORMAT_R32G32B32A32_FLOAT,
+    },
+    core::s,
+};
 
 const ATLAS_SIZE: u32 = 1024;
 const MAX_CACHED_BLOCKS: usize = 128;
+
+const TEXT_VS_CSO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/text_vs.cso"));
+const TEXT_PS_CSO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/text_ps.cso"));
+
+fn has_base_fonts(dir: &Path) -> bool {
+    dir.join("IBMPlexSans-Regular.ttf").is_file() && dir.join("IBMPlexSans-SemiBold.ttf").is_file()
+}
+
+pub(crate) fn find_font_dir() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        candidates.push(exe_dir.join("fonts"));
+        candidates.push(exe_dir.join("assets").join("fonts"));
+        for ancestor in exe_dir.ancestors().skip(1).take(4) {
+            candidates.push(ancestor.join("assets").join("fonts"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("assets").join("fonts"));
+        candidates.push(cwd.join("fonts"));
+    }
+    candidates.push(crate::paths::data_dir().join("fonts"));
+    candidates.into_iter().find(|dir| has_base_fonts(dir))
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct TextKey {
@@ -43,7 +88,8 @@ struct AtlasEntry {
 }
 
 struct Atlas {
-    texture: wgpu::Texture,
+    texture: ID3D11Texture2D,
+    srv: ID3D11ShaderResourceView,
     entries: HashMap<CacheKey, Option<AtlasEntry>>,
     cursor_x: u32,
     cursor_y: u32,
@@ -51,28 +97,16 @@ struct Atlas {
 }
 
 impl Atlas {
-    fn new(device: &wgpu::Device) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("glyph-atlas"),
-            size: wgpu::Extent3d {
-                width: ATLAS_SIZE,
-                height: ATLAS_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        Self {
+    fn new(device: &ID3D11Device) -> Result<Self, String> {
+        let (texture, srv) = create_rgba_texture(device, ATLAS_SIZE, ATLAS_SIZE, None)?;
+        Ok(Self {
             texture,
+            srv,
             entries: HashMap::new(),
             cursor_x: 1,
             cursor_y: 1,
             row_height: 0,
-        }
+        })
     }
 
     fn clear(&mut self) {
@@ -84,7 +118,7 @@ impl Atlas {
 
     fn get_or_rasterize(
         &mut self,
-        queue: &wgpu::Queue,
+        context: &ID3D11DeviceContext,
         font_system: &mut FontSystem,
         swash: &mut SwashCache,
         key: CacheKey,
@@ -134,25 +168,24 @@ impl Atlas {
             SwashContent::Color => image.data.clone(),
         };
 
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x, y, z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: Some(h),
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
+        let dst_box = D3D11_BOX {
+            left: x,
+            top: y,
+            front: 0,
+            right: x + w,
+            bottom: y + h,
+            back: 1,
+        };
+        unsafe {
+            context.UpdateSubresource(
+                &self.texture,
+                0,
+                Some(&dst_box),
+                rgba.as_ptr().cast(),
+                w * 4,
+                0,
+            );
+        }
 
         let inv = 1.0 / ATLAS_SIZE as f32;
         let entry = AtlasEntry {
@@ -202,27 +235,87 @@ struct ShaperState {
     swash: SwashCache,
     cache: HashMap<TextKey, Arc<CachedBlock>>,
     scale: f32,
+    font_dir: Option<PathBuf>,
+    loaded_sc: bool,
+    loaded_tc: bool,
+    loaded_system: bool,
 }
 
 impl ShaperState {
+    fn load_pair(db: &mut fontdb::Database, dir: &Path, regular: &str, semibold: &str) -> bool {
+        db.load_font_file(dir.join(regular)).is_ok()
+            && db.load_font_file(dir.join(semibold)).is_ok()
+    }
+
     fn new() -> Self {
         let mut db = fontdb::Database::new();
-        for bytes in [
-            include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/IBMPlexSans-SemiBold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/IBMPlexSansSC-Regular.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/IBMPlexSansSC-SemiBold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/IBMPlexSansTC-Regular.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/IBMPlexSansTC-SemiBold.ttf").as_slice(),
-        ] {
-            db.load_font_data(bytes.to_vec());
-        }
-        db.load_system_fonts();
+        let font_dir = find_font_dir();
+        let base_loaded = font_dir.as_ref().is_some_and(|dir| {
+            Self::load_pair(
+                &mut db,
+                dir,
+                "IBMPlexSans-Regular.ttf",
+                "IBMPlexSans-SemiBold.ttf",
+            )
+        });
+        let loaded_system = if base_loaded {
+            false
+        } else {
+            db.load_system_fonts();
+            true
+        };
         Self {
             font_system: FontSystem::new_with_locale_and_db("zh-CN".to_string(), db),
             swash: SwashCache::new(),
             cache: HashMap::new(),
             scale: 1.0,
+            font_dir,
+            loaded_sc: false,
+            loaded_tc: false,
+            loaded_system,
+        }
+    }
+
+    fn ensure_system_fonts(&mut self) {
+        if !self.loaded_system {
+            self.font_system.db_mut().load_system_fonts();
+            self.loaded_system = true;
+        }
+    }
+
+    fn ensure_cjk(&mut self, hant: bool) {
+        if hant {
+            if self.loaded_tc {
+                return;
+            }
+            self.loaded_tc = true;
+            let loaded = self.font_dir.as_ref().is_some_and(|dir| {
+                Self::load_pair(
+                    self.font_system.db_mut(),
+                    dir,
+                    "IBMPlexSansTC-Regular.ttf",
+                    "IBMPlexSansTC-SemiBold.ttf",
+                )
+            });
+            if !loaded {
+                self.ensure_system_fonts();
+            }
+        } else {
+            if self.loaded_sc {
+                return;
+            }
+            self.loaded_sc = true;
+            let loaded = self.font_dir.as_ref().is_some_and(|dir| {
+                Self::load_pair(
+                    self.font_system.db_mut(),
+                    dir,
+                    "IBMPlexSansSC-Regular.ttf",
+                    "IBMPlexSansSC-SemiBold.ttf",
+                )
+            });
+            if !loaded {
+                self.ensure_system_fonts();
+            }
         }
     }
 
@@ -240,6 +333,10 @@ impl ShaperState {
         }
         if self.cache.len() >= MAX_CACHED_BLOCKS {
             self.cache.clear();
+        }
+
+        if content.text.chars().any(is_cjk) {
+            self.ensure_cjk(content.hant);
         }
 
         let font_size_px = (content.size * scale).max(1.0);
@@ -269,9 +366,21 @@ impl ShaperState {
         let cjk_attrs = Attrs::new().family(Family::Name(cjk_family)).weight(weight);
 
         let text = content.text.as_ref();
-        let spans = split_script_runs(text, &latin_attrs, &cjk_attrs);
-        buffer.set_rich_text(spans, &latin_attrs, Shaping::Advanced, Some(Align::Left));
-        buffer.shape_until_scroll(&mut self.font_system, false);
+        let shape_runs = |font_system: &mut FontSystem, buf: &mut Buffer| {
+            let spans = split_script_runs(text, &latin_attrs, &cjk_attrs);
+            buf.set_rich_text(spans, &latin_attrs, Shaping::Advanced, Some(Align::Left));
+            buf.shape_until_scroll(font_system, false);
+        };
+        shape_runs(&mut self.font_system, &mut buffer);
+
+        if !self.loaded_system
+            && buffer
+                .layout_runs()
+                .any(|run| run.glyphs.iter().any(|g| g.glyph_id == 0))
+        {
+            self.ensure_system_fonts();
+            shape_runs(&mut self.font_system, &mut buffer);
+        }
 
         let mut max_w = 0.0_f32;
         let mut rows = 0usize;
@@ -349,10 +458,12 @@ fn split_script_runs<'a, 's>(
 pub struct TextPass {
     shaper: RefCell<ShaperState>,
     atlas: Atlas,
-    pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
-    uniforms: wgpu::Buffer,
-    instances: wgpu::Buffer,
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    input_layout: ID3D11InputLayout,
+    sampler: ID3D11SamplerState,
+    uniforms: ID3D11Buffer,
+    instances: ID3D11Buffer,
     instance_cap: usize,
     instance_count: u32,
     staging: Vec<u8>,
@@ -367,154 +478,64 @@ impl TextEngine for TextPass {
 }
 
 impl TextPass {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let atlas = Atlas::new(device);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("glyph-atlas-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
+    pub fn new(device: &ID3D11Device) -> Result<Self, String> {
+        let atlas = Atlas::new(device)?;
+        let sampler = create_linear_clamp_sampler(device)?;
+        let uniforms = create_dynamic_buffer(device, 32, D3D11_BIND_CONSTANT_BUFFER.0 as u32)?;
+
+        let mut vs = None;
+        unsafe {
+            device
+                .CreateVertexShader(TEXT_VS_CSO, None::<&ID3D11ClassLinkage>, Some(&mut vs))
+                .map_err(|e| format!("text vs: {e}"))?;
+        }
+        let vs = vs.ok_or("missing text vs")?;
+
+        let mut ps = None;
+        unsafe {
+            device
+                .CreatePixelShader(TEXT_PS_CSO, None::<&ID3D11ClassLinkage>, Some(&mut ps))
+                .map_err(|e| format!("text ps: {e}"))?;
+        }
+        let ps = ps.ok_or("missing text ps")?;
+
+        let layout_desc = [0u32, 1, 2, 3, 4].map(|slot| D3D11_INPUT_ELEMENT_DESC {
+            SemanticName: s!("TEXCOORD"),
+            SemanticIndex: slot,
+            Format: DXGI_FORMAT_R32G32B32A32_FLOAT,
+            InputSlot: 0,
+            AlignedByteOffset: slot * 16,
+            InputSlotClass: D3D11_INPUT_PER_INSTANCE_DATA,
+            InstanceDataStepRate: 1,
         });
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("text-screen-uniform"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("text-bind-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("text-bind-group"),
-            layout: &bind_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &atlas.texture.create_view(&Default::default()),
-                    ),
-                },
-            ],
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("text-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("text.wgsl").into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("text-pipeline-layout"),
-            bind_group_layouts: &[Some(&bind_layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("text-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<GlyphInstance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 0,
-                            shader_location: 0,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 16,
-                            shader_location: 1,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 32,
-                            shader_location: 2,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 48,
-                            shader_location: 3,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 64,
-                            shader_location: 4,
-                        },
-                    ],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-        });
+        let mut input_layout = None;
+        unsafe {
+            device
+                .CreateInputLayout(&layout_desc, TEXT_VS_CSO, Some(&mut input_layout))
+                .map_err(|e| format!("text input layout: {e}"))?;
+        }
+        let input_layout = input_layout.ok_or("missing text input layout")?;
 
         let instance_cap = 256;
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("glyph-instances"),
-            size: (instance_cap * std::mem::size_of::<GlyphInstance>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        Self {
+        let instances = create_dynamic_buffer(
+            device,
+            (instance_cap * std::mem::size_of::<GlyphInstance>()) as u32,
+            D3D11_BIND_VERTEX_BUFFER.0 as u32,
+        )?;
+
+        Ok(Self {
             shaper: RefCell::new(ShaperState::new()),
             atlas,
-            pipeline,
-            bind_group,
+            vs,
+            ps,
+            input_layout,
+            sampler,
             uniforms,
             instances,
             instance_cap,
             instance_count: 0,
-            staging: Vec::with_capacity(instance_cap * 80),
-        }
+            staging: Vec::with_capacity(instance_cap * std::mem::size_of::<GlyphInstance>()),
+        })
     }
 
     pub fn set_scale(&self, scale: f32) {
@@ -523,17 +544,31 @@ impl TextPass {
 
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
         viewport: [u32; 2],
+        origin: [f32; 2],
         scale: f32,
         scene: &Scene,
         ms: i64,
     ) {
-        let mut screen = [0u8; 16];
-        screen[0..4].copy_from_slice(&(viewport[0] as f32).to_le_bytes());
-        screen[4..8].copy_from_slice(&(viewport[1] as f32).to_le_bytes());
-        queue.write_buffer(&self.uniforms, 0, &screen);
+        let mut screen = [0u8; 32];
+        for (i, f) in [
+            viewport[0] as f32,
+            viewport[1] as f32,
+            0.0,
+            0.0,
+            origin[0],
+            origin[1],
+            0.0,
+            0.0,
+        ]
+        .iter()
+        .enumerate()
+        {
+            screen[i * 4..(i + 1) * 4].copy_from_slice(&f.to_le_bytes());
+        }
+        upload_dynamic(context, &self.uniforms, &screen);
 
         let mut count = 0usize;
         let feather = 10.0 * scale;
@@ -577,12 +612,14 @@ impl TextPass {
                     for glyph in run.glyphs {
                         let phys = glyph.physical((run_x, top_y + run.line_y), 1.0);
                         let (entry, did_clear) = self.atlas.get_or_rasterize(
-                            queue,
+                            context,
                             &mut shaper.font_system,
                             &mut shaper.swash,
                             phys.cache_key,
                         );
                         if did_clear && attempt == 0 {
+                            // Keep CPU rasterized cache bounded to the active atlas generation.
+                            shaper.swash = SwashCache::new();
                             cleared = true;
                             break 'surfaces;
                         }
@@ -613,28 +650,44 @@ impl TextPass {
         }
 
         if count > self.instance_cap {
-            self.instance_cap = count.next_power_of_two();
-            self.instances = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("glyph-instances"),
-                size: (self.instance_cap * std::mem::size_of::<GlyphInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let next_cap = count.next_power_of_two();
+            if let Ok(buf) = create_dynamic_buffer(
+                device,
+                (next_cap * std::mem::size_of::<GlyphInstance>()) as u32,
+                D3D11_BIND_VERTEX_BUFFER.0 as u32,
+            ) {
+                self.instance_cap = next_cap;
+                self.instances = buf;
+            }
         }
-        if !self.staging.is_empty() {
-            queue.write_buffer(&self.instances, 0, &self.staging);
+        if !self.staging.is_empty() && count <= self.instance_cap {
+            upload_dynamic(context, &self.instances, &self.staging);
+            self.instance_count = count as u32;
+        } else {
+            self.instance_count = 0;
         }
-        self.instance_count = count as u32;
     }
 
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+    pub fn draw(&self, context: &ID3D11DeviceContext) {
         if self.instance_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..6, 0..self.instance_count);
+        let stride = std::mem::size_of::<GlyphInstance>() as u32;
+        let offset = 0u32;
+        let vbs = [Some(self.instances.clone())];
+        let cbs = [Some(self.uniforms.clone())];
+        let samplers = [Some(self.sampler.clone())];
+        let srvs = [Some(self.atlas.srv.clone())];
+        unsafe {
+            context.IASetInputLayout(&self.input_layout);
+            context.IASetVertexBuffers(0, 1, Some(vbs.as_ptr()), Some(&stride), Some(&offset));
+            context.VSSetShader(&self.vs, None);
+            context.PSSetShader(&self.ps, None);
+            context.VSSetConstantBuffers(0, Some(&cbs));
+            context.PSSetSamplers(0, Some(&samplers));
+            context.PSSetShaderResources(0, Some(&srvs));
+            context.DrawInstanced(6, self.instance_count, 0, 0);
+        }
     }
 }
 
@@ -775,4 +828,73 @@ fn compute_row_wipes(buffer: &Buffer, line: Option<&Line>, ms: i64) -> Vec<RowWi
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_font_dir_resolves_workspace_assets() {
+        let dir = find_font_dir().expect("workspace assets/fonts directory should resolve");
+        assert!(has_base_fonts(&dir));
+    }
+
+    #[test]
+    fn shaper_loads_cjk_and_system_fonts_lazily() {
+        let mut shaper = ShaperState::new();
+        assert!(!shaper.loaded_sc);
+        assert!(!shaper.loaded_tc);
+        assert!(!shaper.loaded_system);
+
+        let latin = TextContent {
+            text: Arc::from("Hello world"),
+            size: 29.0,
+            max_width: 400.0,
+            bold: true,
+            hant: false,
+            right: false,
+        };
+        shaper.shape(&latin, 1.0);
+        assert!(!shaper.loaded_sc);
+        assert!(!shaper.loaded_tc);
+        assert!(!shaper.loaded_system);
+
+        let sc = TextContent {
+            text: Arc::from("你好世界"),
+            size: 29.0,
+            max_width: 400.0,
+            bold: true,
+            hant: false,
+            right: false,
+        };
+        shaper.shape(&sc, 1.0);
+        assert!(shaper.loaded_sc);
+        assert!(!shaper.loaded_tc);
+        assert!(!shaper.loaded_system);
+
+        let tc = TextContent {
+            text: Arc::from("繁體中文"),
+            size: 29.0,
+            max_width: 400.0,
+            bold: true,
+            hant: true,
+            right: false,
+        };
+        shaper.shape(&tc, 1.0);
+        assert!(shaper.loaded_sc);
+        assert!(shaper.loaded_tc);
+        assert!(!shaper.loaded_system);
+
+        let ko = TextContent {
+            text: Arc::from("안녕 🎵"),
+            size: 29.0,
+            max_width: 400.0,
+            bold: true,
+            hant: false,
+            right: false,
+        };
+        shaper.shape(&ko, 1.0);
+        assert!(shaper.loaded_system);
+    }
 }

@@ -26,11 +26,9 @@ edition.workspace = true
 amlyric-core.workspace = true
 amlyric-playback.workspace = true
 amlyric-audio.workspace = true
-# Only the DX12 backend is used (DirectComposition via DxgiFromVisual).
-wgpu = { version = "30", default-features = false, features = ["dx12", "std", "wgsl"] }
+# Only native Windows D3D11 + DirectComposition is used (no wgpu/DX12/naga).
 winit = "0.30.13"
 cosmic-text = "0.19"
-pollster = "1"
 raw-window-handle = "0.6"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 rusqlite = { version = "0.41.1", features = ["bundled", "hooks", "limits"] }
@@ -39,11 +37,23 @@ serde_json.workspace = true
 sha2.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
 ] }
 
 [profile.dev.package.amlyric-core]
