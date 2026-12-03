@@ -191,10 +191,10 @@ public enum CoreFFI {
         }
 
         private static func surface(_ raw: AmlyricSurface, fallbackID: String) -> Surface {
-            let role: Role = switch Int(raw.role) {
-            case AMLYRIC_ROLE_LEAD: .lead
-            case AMLYRIC_ROLE_BACKING: .backing
-            case AMLYRIC_ROLE_TRANSLATION: .translation
+            let role: Role = switch raw.role {
+            case UInt32(AMLYRIC_ROLE_LEAD): .lead
+            case UInt32(AMLYRIC_ROLE_BACKING): .backing
+            case UInt32(AMLYRIC_ROLE_TRANSLATION): .translation
             default: .status
             }
             let text = raw.text.map {
@@ -206,7 +206,7 @@ public enum CoreFFI {
             }
             let id = raw.voice == UInt32.max
                 ? fallbackID
-                : "\(raw.voice):\(raw.role == AMLYRIC_ROLE_TRANSLATION ? "t" : "o")"
+                : "\(raw.voice):\(raw.role == UInt32(AMLYRIC_ROLE_TRANSLATION) ? "t" : "o")"
             return Surface(
                 id: id,
                 rect: CGRect(x: CGFloat(raw.x), y: CGFloat(raw.y),
