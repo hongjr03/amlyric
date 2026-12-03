@@ -1,8 +1,66 @@
 import { blurCoverBytes } from '../wasmBridge';
 import type { CoverAssets, Storefront, TrackResult } from './types';
 
+export interface ShowcaseAlbumMeta {
+  collectionId: string;
+  country: Storefront;
+  title: string;
+  artist: string;
+  accent: [string, string];
+}
+
+export interface ShowcaseAlbumResolved extends ShowcaseAlbumMeta {
+  artworkUrl?: string;
+}
+
+export const SHOWCASE_ALBUMS: ShowcaseAlbumMeta[] = [
+  {
+    collectionId: '1478107157',
+    country: 'tw',
+    title: '太空人',
+    artist: '吳青峰',
+    accent: ['#1b2d5b', '#d97b54'],
+  },
+  {
+    collectionId: '328074546',
+    country: 'us',
+    title: 'Illinois',
+    artist: 'Sufjan Stevens',
+    accent: ['#1f4b6e', '#e3a84f'],
+  },
+  {
+    collectionId: '1538913622',
+    country: 'tw',
+    title: '冊葉一 : 一與一',
+    artist: '吳青峰',
+    accent: ['#243447', '#b08968'],
+  },
+  {
+    collectionId: '955572616',
+    country: 'us',
+    title: 'Carrie & Lowell',
+    artist: 'Sufjan Stevens',
+    accent: ['#1d2838', '#8c9eb5'],
+  },
+  {
+    collectionId: '1646586417',
+    country: 'tw',
+    title: '馬拉美的星期二',
+    artist: '吳青峰',
+    accent: ['#2b213a', '#c97b84'],
+  },
+  {
+    collectionId: '1700723922',
+    country: 'us',
+    title: 'Javelin',
+    artist: 'Sufjan Stevens',
+    accent: ['#3a2022', '#e07a5f'],
+  },
+];
+
 interface ItunesSong {
   trackId?: number;
+  collectionId?: number;
   trackName?: string;
   artistName?: string;
   collectionName?: string;
@@ -90,6 +148,43 @@ export async function lookupItunesTrack(
     artworkUrl: upgradeItunesArtwork(item.artworkUrl100),
     appleId: id,
   };
+}
+
+export async function fetchShowcaseAlbumArtwork(): Promise<ShowcaseAlbumResolved[]> {
+  const artworkById = new Map<string, string>();
+  const allIds = SHOWCASE_ALBUMS.map((a) => a.collectionId);
+
+  const queryBatch = async (ids: string[], country: Storefront) => {
+    if (ids.length === 0) return;
+    try {
+      const url = `https://itunes.apple.com/lookup?id=${encodeURIComponent(ids.join(','))}&country=${country}`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = (await res.json()) as { results?: ItunesSong[] };
+      for (const item of data.results ?? []) {
+        const cid = item.collectionId ? String(item.collectionId) : '';
+        const art = upgradeItunesArtwork(item.artworkUrl100);
+        if (cid && art) {
+          artworkById.set(cid, art);
+        }
+      }
+    } catch {
+      // Graceful fallback handled per showcase item when offline
+    }
+  };
+
+  await queryBatch(allIds, 'us');
+  const missing = SHOWCASE_ALBUMS.filter((a) => !artworkById.has(a.collectionId)).map(
+    (a) => a.collectionId,
+  );
+  if (missing.length > 0) {
+    await queryBatch(missing, 'tw');
+  }
+
+  return SHOWCASE_ALBUMS.map((item) => ({
+    ...item,
+    artworkUrl: artworkById.get(item.collectionId),
+  }));
 }
 
 export async function searchMusicBrainzCovers(query: string, limit = 8): Promise<TrackResult[]> {
@@ -192,9 +287,11 @@ export async function loadCoverAssetsFromBlob(blob: Blob): Promise<CoverAssets> 
 }
 
 /**
- * Generates an organic dark-indigo/amber procedural demo cover without external network requests.
+ * Generates an organic procedural fallback cover without external network requests.
  */
-export async function createDemoCoverAssets(): Promise<CoverAssets> {
+export async function createProceduralCoverAssets(
+  accent: [string, string] = ['#1b2d5b', '#d97b54'],
+): Promise<CoverAssets> {
   const side = 512;
   const canvas = document.createElement('canvas');
   canvas.width = side;
@@ -202,35 +299,36 @@ export async function createDemoCoverAssets(): Promise<CoverAssets> {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
+  const [primary, secondary] = accent;
   const base = ctx.createLinearGradient(0, 0, side, side);
-  base.addColorStop(0, '#0f1b38');
-  base.addColorStop(0.48, '#263868');
-  base.addColorStop(1, '#12192c');
+  base.addColorStop(0, primary);
+  base.addColorStop(0.55, '#192238');
+  base.addColorStop(1, '#0e1320');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, side, side);
 
   const warm = ctx.createRadialGradient(side * 0.72, side * 0.28, 18, side * 0.72, side * 0.28, 280);
-  warm.addColorStop(0, 'rgba(255, 166, 98, 0.92)');
-  warm.addColorStop(0.45, 'rgba(232, 88, 132, 0.52)');
+  warm.addColorStop(0, secondary);
+  warm.addColorStop(0.5, 'rgba(232, 88, 132, 0.36)');
   warm.addColorStop(1, 'rgba(20, 32, 68, 0)');
   ctx.fillStyle = warm;
   ctx.fillRect(0, 0, side, side);
 
   const cool = ctx.createRadialGradient(side * 0.28, side * 0.76, 12, side * 0.28, side * 0.76, 290);
-  cool.addColorStop(0, 'rgba(84, 214, 255, 0.85)');
-  cool.addColorStop(0.55, 'rgba(72, 114, 232, 0.42)');
+  cool.addColorStop(0, 'rgba(84, 214, 255, 0.72)');
+  cool.addColorStop(0.55, 'rgba(72, 114, 232, 0.36)');
   cool.addColorStop(1, 'rgba(15, 22, 42, 0)');
   ctx.fillStyle = cool;
   ctx.fillRect(0, 0, side, side);
 
   // Minimal vinyl horizon ring
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(side * 0.5, side * 0.5, side * 0.31, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.beginPath();
   ctx.arc(side * 0.5, side * 0.5, side * 0.11, 0, Math.PI * 2);
   ctx.fill();
@@ -238,4 +336,11 @@ export async function createDemoCoverAssets(): Promise<CoverAssets> {
   const dataUrl = canvas.toDataURL('image/png');
   const img = await loadCorsImage(dataUrl);
   return buildCoverAssetsFromImage(img, true);
+}
+
+/**
+ * Generates an organic dark-indigo/amber procedural demo cover without external network requests.
+ */
+export async function createDemoCoverAssets(): Promise<CoverAssets> {
+  return createProceduralCoverAssets(['#1b2d5b', '#d97b54']);
 }

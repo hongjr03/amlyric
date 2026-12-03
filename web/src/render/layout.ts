@@ -172,11 +172,16 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     extraTrans?: string[];
   }
 
+  const orderedChosen = style.coverAlign === 'top' ? [...chosen].reverse() : chosen;
+  const translationAboveLead = style.coverAlign === 'top';
+
   const lyricDrafts: DraftLyric[] = [];
   let cursorY = 0;
+  let firstLeadTop = 0;
+  let hasFirstLeadTop = false;
   let lastLeadBottom = COVER;
 
-  chosen.forEach((item, idx) => {
+  orderedChosen.forEach((item, idx) => {
     const mainWrapped = measureWrappedBlock(item.text, maxTextW, leadSize, 600);
     const transWrapped =
       style.showTranslation && item.translation.trim()
@@ -188,23 +193,9 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     if (style.splitTranslationBubble || transWrapped.lines.length === 0) {
       const mainW = Math.ceil(mainWrapped.maxLineWidth + HORIZONTAL * 2);
       const mainH = Math.max(COVER, Math.ceil(mainWrapped.lines.length * leadLineH + VERTICAL * 2));
-      lyricDrafts.push({
-        w: mainW,
-        h: mainH,
-        r: radius,
-        y: cursorY,
-        subordinate: false,
-        tint,
-        lines: mainWrapped.lines,
-        fontSize: leadSize,
-        fontWeight: 600,
-        color: leadColor,
-      });
-      lastLeadBottom = cursorY + mainH;
-      cursorY += mainH;
 
-      if (transWrapped.lines.length > 0) {
-        cursorY += RELATED_GAP;
+      const pushTranslation = () => {
+        if (transWrapped.lines.length === 0) return;
         const trW = Math.ceil(transWrapped.maxLineWidth + HORIZONTAL * 2);
         const trH = Math.ceil(transWrapped.lines.length * transLineH + VERTICAL * 2);
         lyricDrafts.push({
@@ -220,6 +211,39 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
           color: TRANSLATION_TEXT_COLOR,
         });
         cursorY += trH;
+      };
+
+      const pushLead = () => {
+        if (!hasFirstLeadTop) {
+          firstLeadTop = cursorY;
+          hasFirstLeadTop = true;
+        }
+        lyricDrafts.push({
+          w: mainW,
+          h: mainH,
+          r: radius,
+          y: cursorY,
+          subordinate: false,
+          tint,
+          lines: mainWrapped.lines,
+          fontSize: leadSize,
+          fontWeight: 600,
+          color: leadColor,
+        });
+        lastLeadBottom = cursorY + mainH;
+        cursorY += mainH;
+      };
+
+      if (translationAboveLead && transWrapped.lines.length > 0) {
+        pushTranslation();
+        cursorY += RELATED_GAP;
+        pushLead();
+      } else {
+        pushLead();
+        if (transWrapped.lines.length > 0) {
+          cursorY += RELATED_GAP;
+          pushTranslation();
+        }
       }
     } else {
       const combW = Math.ceil(
@@ -234,6 +258,10 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
             VERTICAL * 2,
         ),
       );
+      if (!hasFirstLeadTop) {
+        firstLeadTop = cursorY;
+        hasFirstLeadTop = true;
+      }
       lyricDrafts.push({
         w: combW,
         h: combH,
@@ -251,7 +279,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
       cursorY += combH;
     }
 
-    if (idx < chosen.length - 1) {
+    if (idx < orderedChosen.length - 1) {
       cursorY += GROUP_GAP;
     }
   });
@@ -259,10 +287,10 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
   const stackH = Math.max(COVER, cursorY);
   const maxBubbleW = lyricDrafts.reduce((m, d) => Math.max(m, d.w), 120);
 
-  // Desktop placement: cover.top aligns with Line 1 top (`top`), or cover.bottom aligns with last Lead bottom (`bottom`)
+  // Desktop placement: cover.top aligns with top Lead top (`top`), or cover.bottom aligns with bottom Lead bottom (`bottom`)
   const rawCoverY =
     style.coverAlign === 'top'
-      ? 0
+      ? firstLeadTop
       : style.coverAlign === 'center'
         ? Math.round((stackH - COVER) * 0.5)
         : Math.max(0, lastLeadBottom - COVER);
@@ -308,7 +336,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
       });
     }
 
-    const metaBelow = style.coverAlign !== 'bottom';
+    const metaBelow = style.coverAlign === 'bottom';
     let metaCursor = metaBelow ? rawCoverY + COVER + RELATED_GAP : rawCoverY - RELATED_GAP;
     for (const item of entries) {
       const wrapped = measureWrappedBlock(item.text, metaTextMaxW, item.fontSize, item.fontWeight);
@@ -371,12 +399,20 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
   const footerPad = style.showFooter ? 26 : 0;
   const height = rawBottom - rawTop + marginEdge * 2 + footerPad;
 
-  // Exact desktop `1200×1000` aurora field anchored to `cover.min` (`bubble.rs` line 330).
+  // Exact desktop `1200×1000` aurora field anchored to `cover.min`,
+  // expanding symmetrically if tall multi-line exports extend past 500pt so Canvas/SVG never hit an image edge.
+  const minRightSpan =
+    style.coverSide === 'left' ? bubbleAnchorLeft + maxBubbleW - coverX : Math.max(COVER, maxMetaW);
+  const minLeftSpan = style.coverSide === 'left' ? maxMetaW - COVER : coverX - bubbleAnchorLeft;
+  const maxContentBottomSpan = Math.max(stackH + shiftY - coverY, metaMaxY + shiftY - coverY);
+  const maxContentTopSpan = Math.max(coverY - shiftY, coverY - (metaMinY + shiftY));
+  const halfW = Math.max(600 * fs, minRightSpan + 64, minLeftSpan + 64);
+  const halfH = Math.max(500 * fs, maxContentBottomSpan + 64, maxContentTopSpan + 64);
   const auroraBounds = {
-    x: coverX - 600 * fs,
-    y: coverY - 500 * fs,
-    w: 1200 * fs,
-    h: 1000 * fs,
+    x: coverX - halfW,
+    y: coverY - halfH,
+    w: halfW * 2,
+    h: halfH * 2,
   };
 
   const lyricAlign: 'left' | 'right' = style.coverSide === 'right' ? 'right' : 'left';
@@ -389,31 +425,55 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
     if (d.extraTrans && d.extraTrans.length > 0) {
       const totalH = d.lines.length * leadLineH + RELATED_GAP + d.extraTrans.length * transLineH;
       const topY = by + (d.h - totalH) * 0.5;
-      textLines = [
-        ...d.lines.map((t, i) => ({
-          text: t,
-          x: tx,
-          y: topY + (i + 0.5) * leadLineH + d.fontSize * 0.35,
-          fontSize: d.fontSize,
-          fontWeight: d.fontWeight,
-          color: d.color,
-          align: lyricAlign,
-        })),
-        ...d.extraTrans.map((t, i) => ({
-          text: t,
-          x: tx,
-          y:
-            topY +
-            d.lines.length * leadLineH +
-            RELATED_GAP +
-            (i + 0.5) * transLineH +
-            transSize * 0.35,
-          fontSize: transSize,
-          fontWeight: 400,
-          color: TRANSLATION_TEXT_COLOR,
-          align: lyricAlign,
-        })),
-      ];
+      if (translationAboveLead) {
+        const transBlockH = d.extraTrans.length * transLineH;
+        textLines = [
+          ...d.extraTrans.map((t, i) => ({
+            text: t,
+            x: tx,
+            y: topY + (i + 0.5) * transLineH + transSize * 0.35,
+            fontSize: transSize,
+            fontWeight: 400,
+            color: TRANSLATION_TEXT_COLOR,
+            align: lyricAlign,
+          })),
+          ...d.lines.map((t, i) => ({
+            text: t,
+            x: tx,
+            y: topY + transBlockH + RELATED_GAP + (i + 0.5) * leadLineH + d.fontSize * 0.35,
+            fontSize: d.fontSize,
+            fontWeight: d.fontWeight,
+            color: d.color,
+            align: lyricAlign,
+          })),
+        ];
+      } else {
+        textLines = [
+          ...d.lines.map((t, i) => ({
+            text: t,
+            x: tx,
+            y: topY + (i + 0.5) * leadLineH + d.fontSize * 0.35,
+            fontSize: d.fontSize,
+            fontWeight: d.fontWeight,
+            color: d.color,
+            align: lyricAlign,
+          })),
+          ...d.extraTrans.map((t, i) => ({
+            text: t,
+            x: tx,
+            y:
+              topY +
+              d.lines.length * leadLineH +
+              RELATED_GAP +
+              (i + 0.5) * transLineH +
+              transSize * 0.35,
+            fontSize: transSize,
+            fontWeight: 400,
+            color: TRANSLATION_TEXT_COLOR,
+            align: lyricAlign,
+          })),
+        ];
+      }
     } else {
       const baselines = centeredBaselines(by, d.h, d.lines, d.fontSize);
       textLines = d.lines.map((t, i) => ({

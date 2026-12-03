@@ -1,42 +1,58 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AuroraBackdrop } from './components/AuroraBackdrop';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  ImageUpIcon,
+  MusicNoteIcon,
+  SearchIcon,
+  XIcon,
+} from './components/Icons';
+import { LyricWheelStage, type VerticalDirection } from './components/LyricWheelStage';
 import { parseMusicLink } from './providers/links';
 import {
   fetchAmllByPlatformId,
   parseFlexibleLyricsInput,
   searchAmllLyrics,
   searchLrcLibLyrics,
-  ttmlToLineItems,
 } from './providers/lyrics';
 import {
   createDemoCoverAssets,
+  createProceduralCoverAssets,
+  fetchShowcaseAlbumArtwork,
   loadCoverAssetsFromBlob,
   loadCoverAssetsFromUrl,
   lookupItunesTrack,
   searchItunesTracks,
   searchMusicBrainzCovers,
+  SHOWCASE_ALBUMS,
+  type ShowcaseAlbumMeta,
 } from './providers/tracks';
 import type {
   CoverAssets,
-  LyricCandidate,
   LyricLineItem,
   LyricSourceKind,
   Storefront,
   TrackResult,
-  TrackSourceKind,
 } from './providers/types';
-import { renderSceneToCanvas, renderSceneToPngBlob } from './render/canvas';
+import { renderAuroraDataUrl, renderCoverGlowDataUrl } from './render/auroraSurface';
+import { renderSceneToPngBlob } from './render/canvas';
 import { computeCardScene } from './render/layout';
 import { buildSceneSvg } from './render/svg';
-import type {
-  CardMetadata,
-  CardStyleConfig,
-  CardTemplate,
-  CoverAlign,
-  CoverSide,
-  OuterFrameMode,
-  PreviewBackdrop,
-  SvgBgMode,
-} from './render/types';
+import type { CardMetadata, CardStyleConfig, CoverSide, RenderAssets } from './render/types';
 import {
   computeVoiceTones,
   ensureWasmReady,
@@ -46,30 +62,26 @@ import {
   type CoverPalette,
 } from './wasmBridge';
 
-const DEMO_TTML = `<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
-  <head><metadata>
-    <ttm:agent type="person" xml:id="v1"/>
-    <ttm:agent type="person" xml:id="v2"/>
-  </metadata></head>
-  <body>
-    <p begin="0s" end="4s" ttm:agent="v1">夜の海に溶けてゆく淡い光<span ttm:role="x-translation" xml:lang="zh-CN">消融在夜海里的微弱光芒</span></p>
-    <p begin="4s" end="8s" ttm:agent="v1">指先が覚えている夏の温度<span ttm:role="x-translation" xml:lang="zh-CN">指尖依然记得那年夏天的温度</span></p>
-    <p begin="8s" end="12s" ttm:agent="v2">声にならない想いだけ空へ浮かぶ<span ttm:role="x-translation" xml:lang="zh-CN">唯有无法言说的心意浮向夜空</span></p>
-    <p begin="12s" end="16s" ttm:agent="v1">同じ星を見上げていた<span ttm:role="x-translation" xml:lang="zh-CN">我们曾仰望着同一颗星</span></p>
-  </body>
-</tt>`;
+type Stage = 'carousel' | 'search' | 'results' | 'compose';
 
-const DEFAULT_STYLE: CardStyleConfig = {
+interface ShowcaseSlot {
+  meta: ShowcaseAlbumMeta;
+  artworkUrl?: string;
+  coverAssets: CoverAssets | null;
+  coverGlowUrl: string;
+}
+
+const EXPORT_BASE_STYLE: CardStyleConfig = {
   template: 'bubbles',
   coverSide: 'left',
-  coverAlign: 'top',
+  coverAlign: 'bottom',
   splitTranslationBubble: true,
   showTrackInfo: true,
   metaMaxWidth: 180,
   bubbleMaxWidth: 400,
   flow: 2.4,
-  energy: 0.45,
-  glow: 0.35,
+  energy: 0.22,
+  glow: 0.22,
   fontScale: 1.0,
   radius: 14,
   showTranslation: true,
@@ -82,1031 +94,1033 @@ const DEFAULT_STYLE: CardStyleConfig = {
   exportScale: 2,
 };
 
-function rgbToHex([r, g, b]: [number, number, number]): string {
-  const ch = (v: number) =>
-    Math.max(0, Math.min(255, Math.round(v * 255)))
-      .toString(16)
-      .padStart(2, '0');
-  return `#${ch(r)}${ch(g)}${ch(b)}`;
-}
-
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
 function safeFilename(title: string, artist: string, ext: string): string {
   const raw = [title.trim(), artist.trim()].filter(Boolean).join('-') || 'amlyric-card';
-  const base = raw.replace(/[\\/:*?"<>|]/g, '_').trim() || 'amlyric-card';
-  return `${base}.${ext}`;
+  const cleaned = raw.replace(/[\\/:*?"<>|]/g, '-').slice(0, 64);
+  return `${cleaned}.${ext}`;
 }
 
 export default function App() {
   const [wasmReady, setWasmReady] = useState(false);
-  const [wasmError, setWasmError] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage>('carousel');
 
-  const [query, setQuery] = useState('');
-  const [storefront, setStorefront] = useState<Storefront>('cn');
-  const [trackSource, setTrackSource] = useState<TrackSourceKind>('apple');
-  const [searchingTracks, setSearchingTracks] = useState(false);
-  const [trackResults, setTrackResults] = useState<TrackResult[]>([]);
-
-  const [meta, setMeta] = useState<CardMetadata>({
-    title: '夜海と夏の名残',
-    artist: 'amlyric Studio',
-    album: 'Aurora Acoustics',
-  });
-  const [coverAssets, setCoverAssets] = useState<CoverAssets | null>(null);
-  const [loadingCover, setLoadingCover] = useState(false);
-
-  const [lyricSource, setLyricSource] = useState<LyricSourceKind>('amll');
-  const [searchingLyrics, setSearchingLyrics] = useState(false);
-  const [candidates, setCandidates] = useState<LyricCandidate[]>([]);
-  const [activeCandidateId, setActiveCandidateId] = useState<string>('');
-  const [lines, setLines] = useState<LyricLineItem[]>([]);
-  const [rawTtml, setRawTtml] = useState<string>(DEMO_TTML);
-  const [manualText, setManualText] = useState(
-    '夜の海に溶けてゆく淡い光 || 消融在夜海里的微弱光芒\n指先が覚えている夏の温度 || 指尖依然记得那年夏天的温度\n声にならない想いだけ空へ浮かぶ || 唯有无法言说的心意浮向夜空\n同じ星を見上げていた || 我们曾仰望着同一颗星',
+  // Act 1: 6 built-in Apple Music / iTunes showcase albums carousel
+  const [showcase, setShowcase] = useState<ShowcaseSlot[]>(() =>
+    SHOWCASE_ALBUMS.map((meta) => ({
+      meta,
+      coverAssets: null,
+      coverGlowUrl: '',
+    })),
   );
+  const [carouselIndex, setCarouselIndex] = useState(0);
 
-  const [style, setStyle] = useState<CardStyleConfig>(DEFAULT_STYLE);
-  const [statusMsg, setStatusMsg] = useState<string>('');
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  // Act 2 & 3: Search card back & horizontal album wall results
+  const [searchQuery, setSearchQuery] = useState('');
+  const [storefront, setStorefront] = useState<Storefront>('cn');
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<TrackResult[]>([]);
+  const [pickingTrackId, setPickingTrackId] = useState<string | null>(null);
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const coverInputRef = useRef<HTMLInputElement | null>(null);
-  const lyricFileInputRef = useRef<HTMLInputElement | null>(null);
-  const knownIdsRef = useRef<{ appleId?: string; ncmId?: string; qqId?: string }>({});
+  // Act 4 & 5: Locked cover + iPhone picker wheel + 4-quadrant direction
+  const [activeTrack, setActiveTrack] = useState<TrackResult | null>(null);
+  const [meta, setMeta] = useState<CardMetadata>({ title: '', artist: '', album: '' });
+  const [activeCover, setActiveCover] = useState<CoverAssets | null>(null);
+  const [activePalette, setActivePalette] = useState<CoverPalette>({
+    monochrome: false,
+    tones: [[0.55, 0.65, 0.85]],
+  });
+  const [auroraUrl, setAuroraUrl] = useState('');
+  const [coverGlowUrl, setCoverGlowUrl] = useState('');
 
-  const flashNotice = useCallback((kind: 'ok' | 'err', text: string) => {
-    setNotice({ kind, text });
-  }, []);
+  const [lines, setLines] = useState<LyricLineItem[]>([]);
+  const [voiceToneMap, setVoiceToneMap] = useState<Record<string, [number, number, number]>>({});
+  const [lyricSource, setLyricSource] = useState<LyricSourceKind>('amll');
+  const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [selRange, setSelRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
+  const [snapNonce, setSnapNonce] = useState(0);
 
-  useEffect(() => {
-    if (!notice) return;
-    const id = window.setTimeout(() => setNotice(null), 3500);
-    return () => window.clearTimeout(id);
-  }, [notice]);
+  const [coverSide, setCoverSide] = useState<CoverSide>('left');
+  const [coverAlign, setCoverAlign] = useState<VerticalDirection>('bottom');
+  const [showTrackInfo, setShowTrackInfo] = useState(true);
+  const [previewExportOnly, setPreviewExportOnly] = useState(false);
 
-  // Initialize WASM engine + demo artwork & demo TTML lyrics
+  // Manual lyric edit sheet & subtle toast feedback
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualText, setManualText] = useState('');
+  const [copiedNotice, setCopiedNotice] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const albumWallRef = useRef<HTMLDivElement | null>(null);
+  const lyricsRequestId = useRef(0);
+
+  // Initialize WASM engine & progressively load the 6 showcase covers
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+
+    ensureWasmReady().then(async () => {
+      if (cancelled) return;
+      setWasmReady(true);
+
+      // Seed procedural fallback covers first so Act 1 appears instantaneously
+      const seeded = await Promise.all(
+        SHOWCASE_ALBUMS.map(async (item) => {
+          const fallback = await createProceduralCoverAssets(item.accent);
+          return {
+            meta: item,
+            coverAssets: fallback,
+            coverGlowUrl: renderCoverGlowDataUrl(fallback.blur128, true),
+          } satisfies ShowcaseSlot;
+        }),
+      );
+      if (cancelled) return;
+      setShowcase(seeded);
+
+      // Fetch real 1000×1000 iTunes album artwork URLs in the background
       try {
-        await ensureWasmReady();
-        const demoCover = await createDemoCoverAssets();
-        const parsed = ttmlToLineItems(DEMO_TTML);
+        const resolved = await fetchShowcaseAlbumArtwork();
         if (cancelled) return;
-        setCoverAssets(demoCover);
-        if (parsed) {
-          setLines(parsed.lines);
-        }
-        setWasmReady(true);
-      } catch (err) {
-        if (!cancelled) {
-          setWasmError(err instanceof Error ? err.message : 'WASM 初始化失败');
-        }
+
+        resolved.forEach(async (entry, idx) => {
+          if (!entry.artworkUrl) return;
+          try {
+            const assets = await loadCoverAssetsFromUrl(entry.artworkUrl);
+            if (cancelled) return;
+            const glow = renderCoverGlowDataUrl(assets.blur128, true);
+            setShowcase((prev) =>
+              prev.map((slot, sIdx) =>
+                sIdx === idx
+                  ? {
+                      meta: entry,
+                      artworkUrl: entry.artworkUrl,
+                      coverAssets: assets,
+                      coverGlowUrl: glow,
+                    }
+                  : slot,
+              ),
+            );
+          } catch {
+            // Keep procedural fallback if single artwork CDN request fails
+          }
+        });
+      } catch {
+        // Offline fallback already seeded cleanly
       }
-    })();
+    });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Global clipboard paste support for local cover images (zero CORS!)
+  // Auto-advance the idle showcase carousel every 4.8s
   useEffect(() => {
-    const onPaste = async (e: ClipboardEvent) => {
+    if (stage !== 'carousel') return;
+    const timer = window.setInterval(() => {
+      setCarouselIndex((i) => (i + 1) % SHOWCASE_ALBUMS.length);
+    }, 4800);
+    return () => window.clearInterval(timer);
+  }, [stage]);
+
+  // Auto-focus search input when flipping card to back
+  useEffect(() => {
+    if (stage !== 'search') return;
+    const id = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }, 220);
+    return () => window.clearTimeout(id);
+  }, [stage]);
+
+  // Escape closes search/manual overlay cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (manualOpen) {
+        setManualOpen(false);
+      } else if (stage === 'search') {
+        setStage(activeTrack ? 'compose' : 'carousel');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stage, manualOpen, activeTrack]);
+
+  const applyCoverAssets = useCallback((cover: CoverAssets, rawTtml?: string) => {
+    setActiveCover(cover);
+    setActivePalette(extractCoverPalette(cover.rgba64, 64, 64));
+    setAuroraUrl(renderAuroraDataUrl(cover.blur128, 2.4));
+    setCoverGlowUrl(renderCoverGlowDataUrl(cover.blur128, cover.hasCover));
+    if (rawTtml) {
+      setVoiceToneMap(computeVoiceTones(cover.rgba64, 64, 64, rawTtml).map);
+    } else {
+      setVoiceToneMap({});
+    }
+  }, []);
+
+  const currentShowcase = showcase[carouselIndex] ?? showcase[0];
+
+  const backdropBlur = useMemo(() => {
+    if (stage === 'compose' || (stage === 'search' && activeCover)) {
+      return activeCover?.blur128 ?? currentShowcase?.coverAssets?.blur128 ?? null;
+    }
+    return currentShowcase?.coverAssets?.blur128 ?? activeCover?.blur128 ?? null;
+  }, [stage, activeCover, currentShowcase]);
+
+  const flashNotice = useCallback((msg: string) => {
+    setStatusNotice(msg);
+    window.setTimeout(() => {
+      setStatusNotice((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  }, []);
+
+  const loadLyricsForTrack = useCallback(
+    async (
+      track: TrackResult,
+      coverForTones: CoverAssets,
+      preferredSource: 'amll' | 'lrclib',
+    ) => {
+      const reqId = ++lyricsRequestId.current;
+      setLoadingLyrics(true);
+
+      try {
+        const query = `${track.title} ${track.artist}`.trim();
+        let nextLines: LyricLineItem[] = [];
+        let resolvedSource: LyricSourceKind = preferredSource;
+        let rawTtml: string | undefined;
+
+        if (preferredSource === 'amll') {
+          const amll = await searchAmllLyrics(query, {
+            appleId: track.appleId,
+            ncmId: track.ncmId,
+            qqId: track.qqId,
+          });
+          if (amll.length > 0) {
+            nextLines = amll[0].lines;
+            rawTtml = amll[0].rawTtml;
+            resolvedSource = 'amll';
+          } else {
+            const lrc = await searchLrcLibLyrics(query);
+            if (lrc.length > 0) {
+              nextLines = lrc[0].lines;
+              resolvedSource = 'lrclib';
+            }
+          }
+        } else {
+          const lrc = await searchLrcLibLyrics(query);
+          if (lrc.length > 0) {
+            nextLines = lrc[0].lines;
+            resolvedSource = 'lrclib';
+          } else {
+            const amll = await searchAmllLyrics(query, {
+              appleId: track.appleId,
+              ncmId: track.ncmId,
+              qqId: track.qqId,
+            });
+            if (amll.length > 0) {
+              nextLines = amll[0].lines;
+              rawTtml = amll[0].rawTtml;
+              resolvedSource = 'amll';
+            }
+          }
+        }
+
+        if (reqId !== lyricsRequestId.current) return;
+
+        setLyricSource(resolvedSource);
+        setLines(nextLines);
+        const initialEnd = nextLines.length > 1 ? 1 : 0;
+        setSelRange({ start: 0, end: Math.max(0, initialEnd) });
+        setSnapNonce((n) => n + 1);
+
+        if (rawTtml) {
+          setVoiceToneMap(computeVoiceTones(coverForTones.rgba64, 64, 64, rawTtml).map);
+        } else {
+          setVoiceToneMap({});
+        }
+        setManualText(
+          nextLines
+            .map((l) => (l.translation ? `${l.text} || ${l.translation}` : l.text))
+            .join('\n'),
+        );
+      } catch {
+        if (reqId !== lyricsRequestId.current) return;
+        setLines([]);
+      } finally {
+        if (reqId === lyricsRequestId.current) {
+          setLoadingLyrics(false);
+        }
+      }
+    },
+    [],
+  );
+
+  // Act 3 -> Act 4: Select an album cover from the album wall
+  const handlePickTrack = useCallback(
+    async (track: TrackResult, preferredSource: 'amll' | 'lrclib' = 'amll') => {
+      if (!wasmReady) return;
+      setPickingTrackId(track.id);
+      try {
+        let cover: CoverAssets;
+        if (track.artworkUrl) {
+          try {
+            cover = await loadCoverAssetsFromUrl(track.artworkUrl);
+          } catch {
+            cover = await createDemoCoverAssets();
+          }
+        } else {
+          cover = await createDemoCoverAssets();
+        }
+
+        setActiveTrack(track);
+        setMeta({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+        });
+        applyCoverAssets(cover);
+        setManualOpen(false);
+        setStage('compose');
+        void loadLyricsForTrack(track, cover, preferredSource);
+      } finally {
+        setPickingTrackId(null);
+      }
+    },
+    [applyCoverAssets, loadLyricsForTrack, wasmReady],
+  );
+
+  // Act 2 -> Act 3: Execute search from card back
+  const handleSearchSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = searchQuery.trim();
+    if (!clean || searching || !wasmReady) return;
+
+    setSearching(true);
+    setSearchError(null);
+
+    try {
+      const link = parseMusicLink(clean);
+      if (link) {
+        if (link.platform === 'apple') {
+          const track = await lookupItunesTrack(
+            link.id,
+            (link.country as Storefront | undefined) ?? storefront,
+          );
+          if (track) {
+            await handlePickTrack(track, 'amll');
+            return;
+          }
+        } else {
+          const direct = await fetchAmllByPlatformId(link.platform, link.id);
+          if (direct) {
+            const cover = activeCover ?? (await createDemoCoverAssets());
+            setActiveTrack({
+              id: `${link.platform}:${link.id}`,
+              platform: link.platform,
+              title: activeTrack?.title || `${link.platform.toUpperCase()} #${link.id}`,
+              artist: activeTrack?.artist || '',
+              album: activeTrack?.album || '',
+              ncmId: link.platform === 'ncm' ? link.id : undefined,
+              qqId: link.platform === 'qq' ? link.id : undefined,
+            });
+            setLines(direct.lines);
+            setLyricSource('amll');
+            setSelRange({ start: 0, end: direct.lines.length > 1 ? 1 : 0 });
+            setSnapNonce((n) => n + 1);
+            applyCoverAssets(cover, direct.rawTtml);
+            setStage('compose');
+            return;
+          }
+        }
+      }
+
+      let found = await searchItunesTracks(clean, storefront, 14);
+      if (found.length === 0) {
+        found = await searchMusicBrainzCovers(clean, 10);
+      }
+      if (found.length === 0) {
+        setSearchError('未找到相关曲目，换个关键词试试');
+        return;
+      }
+
+      setSearchResults(found);
+      setStage('results');
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : '搜索失败，请稍后重试');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  // Replace cover with local dropped/pasted/selected image
+  const handleCoverFileBlob = useCallback(
+    async (blob: Blob) => {
+      if (!wasmReady) return;
+      try {
+        const cover = await loadCoverAssetsFromBlob(blob);
+        applyCoverAssets(cover);
+        if (!activeTrack) {
+          const customTrack: TrackResult = {
+            id: `local:${Date.now()}`,
+            platform: 'apple',
+            title: meta.title || '自定义曲目',
+            artist: meta.artist || '',
+            album: meta.album || '',
+          };
+          setActiveTrack(customTrack);
+          setMeta({ title: customTrack.title, artist: customTrack.artist, album: customTrack.album });
+          setManualOpen(true);
+          setStage('compose');
+        }
+        flashNotice('已更换本地封面');
+      } catch (err) {
+        flashNotice(err instanceof Error ? err.message : '图片读取失败');
+      }
+    },
+    [activeTrack, applyCoverAssets, flashNotice, meta.album, meta.artist, meta.title, wasmReady],
+  );
+
+  const handleFileInput = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void handleCoverFileBlob(file);
+    e.target.value = '';
+  };
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of items) {
         if (item.type.startsWith('image/')) {
           const blob = item.getAsFile();
-          if (!blob) continue;
-          try {
-            const next = await loadCoverAssetsFromBlob(blob);
-            setCoverAssets(next);
-            flashNotice('ok', '已从剪贴板导入封面并重新计算 OKLab 配色');
-          } catch (err) {
-            flashNotice('err', err instanceof Error ? err.message : '剪贴板图片解析失败');
+          if (blob) {
+            void handleCoverFileBlob(blob);
+            return;
           }
-          break;
         }
       }
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [flashNotice]);
+  }, [handleCoverFileBlob]);
 
-  const palette: CoverPalette = useMemo(() => {
-    if (!wasmReady || !coverAssets) {
-      return {
-        monochrome: false,
-        tones: [
-          [0.24, 0.28, 0.42],
-          [0.2, 0.34, 0.46],
-          [0.36, 0.25, 0.34],
-          [0.18, 0.22, 0.32],
-          [0.28, 0.3, 0.4],
-          [0.16, 0.2, 0.28],
-          [0.32, 0.28, 0.36],
-          [0.14, 0.17, 0.24],
-        ],
-      };
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      e.preventDefault();
+      void handleCoverFileBlob(file);
     }
-    return extractCoverPalette(coverAssets.rgba64, 64, 64);
-  }, [wasmReady, coverAssets]);
+  };
 
-  const voiceToneMap = useMemo(() => {
-    if (!wasmReady || !coverAssets || !rawTtml.trim()) return {};
-    return computeVoiceTones(coverAssets.rgba64, 64, 64, rawTtml).map;
-  }, [wasmReady, coverAssets, rawTtml]);
+  // Act 4 contiguous-only selection handler
+  const handleSelectLine = useCallback(
+    (idx: number) => {
+      if (lines.length === 0) return;
+      setSelRange((prev) => {
+        if (idx === prev.start - 1) {
+          return { start: idx, end: prev.end };
+        }
+        if (idx === prev.end + 1) {
+          return { start: prev.start, end: idx };
+        }
+        if (prev.end > prev.start && idx === prev.start) {
+          return { start: idx + 1, end: prev.end };
+        }
+        if (prev.end > prev.start && idx === prev.end) {
+          return { start: prev.start, end: idx - 1 };
+        }
+        // Non-adjacent line starts a fresh contiguous head and snaps it cleanly to the cover
+        setSnapNonce((n) => n + 1);
+        return { start: idx, end: idx };
+      });
+    },
+    [lines.length],
+  );
 
-  const renderAssets = useMemo(() => {
-    if (!wasmReady || !coverAssets) return null;
-    const auroraCols = style.template === 'bubbles' ? 240 : 120;
-    const auroraRows = style.template === 'bubbles' ? 200 : 140;
-    const coverGlowSide = 128;
-    const auroraFieldBytes = renderAuroraFieldBytes(
-      coverAssets.blur128,
-      auroraCols,
-      auroraRows,
-      style.flow,
-      style.glow * 0.85,
-      style.energy,
-    );
-    const coverGlowBytes = renderCoverGlowBytes(
-      coverAssets.blur128,
-      coverGlowSide,
-      coverAssets.hasCover,
-      style.glow * 0.85,
-      style.energy,
-    );
-    return {
-      cover: coverAssets,
-      auroraFieldBytes,
-      auroraCols,
-      auroraRows,
-      coverGlowBytes,
-      coverGlowSide,
+  const handleSwitchSource = (next: LyricSourceKind) => {
+    if (next === 'manual') {
+      setManualOpen((open) => !open);
+      return;
+    }
+    setManualOpen(false);
+    if (activeTrack && activeCover) {
+      void loadLyricsForTrack(activeTrack, activeCover, next);
+    }
+  };
+
+  const applyManualEdits = () => {
+    const parsed = parseFlexibleLyricsInput(manualText);
+    setLyricSource('manual');
+    setLines(parsed.lines);
+    setSelRange({ start: 0, end: parsed.lines.length > 1 ? 1 : 0 });
+    setSnapNonce((n) => n + 1);
+    if (parsed.rawTtml && activeCover) {
+      setVoiceToneMap(computeVoiceTones(activeCover.rgba64, 64, 64, parsed.rawTtml).map);
+    }
+    setManualOpen(false);
+  };
+
+  const buildExportBundle = useCallback(() => {
+    if (!activeCover) return null;
+    const style: CardStyleConfig = {
+      ...EXPORT_BASE_STYLE,
+      coverSide,
+      coverAlign,
+      showTrackInfo,
     };
-  }, [wasmReady, coverAssets, style.template, style.flow, style.glow, style.energy]);
-
-  const scene = useMemo(() => {
-    return computeCardScene({
+    const markedLines = lines.map((l, idx) => ({
+      ...l,
+      selected: idx >= selRange.start && idx <= selRange.end,
+    }));
+    const scene = computeCardScene({
       meta,
-      lines,
-      palette,
+      lines: markedLines,
+      palette: activePalette,
       voiceToneMap,
       style,
     });
-  }, [meta, lines, palette, voiceToneMap, style]);
-
-  // Repaint live preview canvas whenever scene/assets change
-  useEffect(() => {
-    const canvas = previewCanvasRef.current;
-    if (!canvas || !renderAssets) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    renderSceneToCanvas(canvas, scene, renderAssets, dpr);
-  }, [scene, renderAssets]);
-
-  const applyCandidate = useCallback((cand: LyricCandidate) => {
-    setActiveCandidateId(cand.id);
-    setLines(cand.lines);
-    setRawTtml(cand.rawTtml ?? '');
-    setManualText(
-      cand.lines
-        .map((l) => (l.translation ? `${l.text} || ${l.translation}` : l.text))
-        .join('\n'),
-    );
-  }, []);
-
-  const runLyricSearch = useCallback(
-    async (
-      source: LyricSourceKind,
-      searchTerm: string,
-      ids?: { appleId?: string; ncmId?: string; qqId?: string },
-    ) => {
-      if (source === 'manual') return;
-      setSearchingLyrics(true);
-      setStatusMsg(source === 'amll' ? '正在查询 AMLL TTML 歌词库…' : '正在查询 LRCLIB…');
-      try {
-        const found =
-          source === 'amll'
-            ? await searchAmllLyrics(searchTerm, ids)
-            : await searchLrcLibLyrics(searchTerm);
-        setCandidates(found);
-        if (found.length > 0) {
-          applyCandidate(found[0]);
-          flashNotice('ok', `找到 ${found.length} 份歌词候选（已加载首选）`);
-        } else {
-          flashNotice(
-            'err',
-            source === 'amll'
-              ? 'AMLL 暂无匹配，可切换 LRCLIB 或手动粘贴歌词'
-              : 'LRCLIB 暂无匹配，可切换 AMLL 或手动粘贴歌词',
-          );
-        }
-      } catch (err) {
-        flashNotice('err', err instanceof Error ? err.message : '歌词检索失败');
-      } finally {
-        setSearchingLyrics(false);
-        setStatusMsg('');
-      }
-    },
-    [applyCandidate, flashNotice],
-  );
-
-  const selectTrack = useCallback(
-    async (track: TrackResult) => {
-      setMeta({
-        title: track.title,
-        artist: track.artist,
-        album: track.album,
-      });
-      knownIdsRef.current = {
-        appleId: track.appleId,
-        ncmId: track.ncmId,
-        qqId: track.qqId,
-      };
-      if (track.artworkUrl) {
-        setLoadingCover(true);
-        try {
-          const assets = await loadCoverAssetsFromUrl(track.artworkUrl);
-          setCoverAssets(assets);
-        } catch (err) {
-          flashNotice('err', err instanceof Error ? err.message : '封面加载受限，可粘贴本地封面');
-        } finally {
-          setLoadingCover(false);
-        }
-      }
-      if (lyricSource !== 'manual') {
-        await runLyricSearch(
-          lyricSource,
-          `${track.title} ${track.artist}`,
-          knownIdsRef.current,
-        );
-      }
-    },
-    [flashNotice, lyricSource, runLyricSearch],
-  );
-
-  const handleTrackSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = query.trim();
-    if (!raw) return;
-
-    const parsedLink = parseMusicLink(raw);
-    setSearchingTracks(true);
-    setStatusMsg('正在解析歌曲信息…');
-    try {
-      if (parsedLink) {
-        if (parsedLink.platform === 'apple') {
-          const sf = (parsedLink.country as Storefront) || storefront;
-          const track = await lookupItunesTrack(parsedLink.id, sf);
-          if (track) {
-            setTrackResults([track]);
-            await selectTrack(track);
-            return;
-          }
-          knownIdsRef.current = { appleId: parsedLink.id };
-          const direct = await fetchAmllByPlatformId('apple', parsedLink.id, 'Apple Music 链接');
-          if (direct) {
-            setCandidates([direct]);
-            applyCandidate(direct);
-            flashNotice('ok', '已从 AMLL 加载该 Apple Music 链接对应 TTML 歌词');
-          } else {
-            flashNotice('err', '未在 iTunes/AMLL 找到该链接曲目');
-          }
-          return;
-        }
-
-        // Netease / QQ link -> direct AMLL TTML lookup by track ID
-        knownIdsRef.current =
-          parsedLink.platform === 'ncm'
-            ? { ncmId: parsedLink.id }
-            : { qqId: parsedLink.id };
-        const direct = await fetchAmllByPlatformId(
-          parsedLink.platform,
-          parsedLink.id,
-          parsedLink.platform === 'ncm' ? '网易云音乐' : 'QQ 音乐',
-        );
-        if (direct) {
-          setLyricSource('amll');
-          setCandidates([direct]);
-          applyCandidate(direct);
-          flashNotice(
-            'ok',
-            '已直连 AMLL 拉取到该链接的 TTML 歌词（封面可通过下方搜索或粘贴图片补充）',
-          );
-        } else {
-          flashNotice('err', 'AMLL 暂无此链接 ID 对应的逐词文件，可改用歌名搜索或手动粘贴');
-        }
-        return;
-      }
-
-      const list =
-        trackSource === 'apple'
-          ? await searchItunesTracks(raw, storefront, 10)
-          : await searchMusicBrainzCovers(raw, 8);
-      setTrackResults(list);
-      if (list.length === 0) {
-        flashNotice('err', '未搜到匹配歌曲/封面，可切换曲库地区或直接搜索歌词');
-      } else {
-        await selectTrack(list[0]);
-      }
-    } catch (err) {
-      flashNotice('err', err instanceof Error ? err.message : '搜索失败');
-    } finally {
-      setSearchingTracks(false);
-      setStatusMsg('');
-    }
-  };
-
-  const handleUploadCover = async (file?: File) => {
-    if (!file) return;
-    setLoadingCover(true);
-    try {
-      const next = await loadCoverAssetsFromBlob(file);
-      setCoverAssets(next);
-      flashNotice('ok', '已载入本地封面，OKLab 配色与极光已同步更新');
-    } catch (err) {
-      flashNotice('err', err instanceof Error ? err.message : '封面读取失败');
-    } finally {
-      setLoadingCover(false);
-    }
-  };
-
-  const handleUploadLyricFile = async (file?: File) => {
-    if (!file) return;
-    const text = await file.text();
-    const parsed = parseFlexibleLyricsInput(text);
-    setLyricSource('manual');
-    setManualText(text);
-    setLines(parsed.lines);
-    setRawTtml(parsed.rawTtml ?? '');
-    flashNotice('ok', `已导入 ${file.name}（解析出 ${parsed.lines.length} 行）`);
-  };
-
-  const handleApplyManualLyrics = (nextText: string) => {
-    setManualText(nextText);
-    const parsed = parseFlexibleLyricsInput(nextText);
-    setLines(parsed.lines);
-    setRawTtml(parsed.rawTtml ?? '');
-  };
-
-  const toggleLine = (id: string) => {
-    setLines((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, selected: !item.selected } : item)),
-    );
-  };
-
-  const selectRange = (mode: 'top4' | 'all' | 'none') => {
-    setLines((prev) => {
-      let kept = 0;
-      return prev.map((item) => {
-        if (mode === 'all') return { ...item, selected: true };
-        if (mode === 'none') return { ...item, selected: false };
-        const pick = kept < 4 && !item.text.startsWith('(') && item.text.trim().length > 0;
-        if (pick) kept += 1;
-        return { ...item, selected: pick };
-      });
-    });
-  };
+    const assets: RenderAssets = {
+      cover: activeCover,
+      auroraFieldBytes: renderAuroraFieldBytes(
+        activeCover.blur128,
+        320,
+        220,
+        style.flow,
+        0,
+        style.energy,
+      ),
+      auroraCols: 320,
+      auroraRows: 220,
+      coverGlowBytes: renderCoverGlowBytes(
+        activeCover.blur128,
+        128,
+        activeCover.hasCover,
+        0,
+        style.glow,
+      ),
+      coverGlowSide: 128,
+    };
+    return { scene, assets, scale: style.exportScale };
+  }, [activeCover, activePalette, coverAlign, coverSide, lines, meta, selRange, showTrackInfo, voiceToneMap]);
 
   const handleExportPng = async () => {
-    if (!renderAssets) return;
-    try {
-      const blob = await renderSceneToPngBlob(scene, renderAssets, style.exportScale);
-      downloadBlob(blob, safeFilename(meta.title, meta.artist, 'png'));
-      flashNotice('ok', `已导出 ${style.exportScale}x 透明气泡 PNG`);
-    } catch (err) {
-      flashNotice('err', err instanceof Error ? err.message : 'PNG 导出失败');
-    }
+    const bundle = buildExportBundle();
+    if (!bundle) return;
+    const blob = await renderSceneToPngBlob(bundle.scene, bundle.assets, bundle.scale);
+    downloadBlob(blob, safeFilename(meta.title, meta.artist, 'png'));
   };
 
   const handleCopyPng = async () => {
-    if (!renderAssets) return;
+    const bundle = buildExportBundle();
+    if (!bundle) return;
     try {
-      const blob = await renderSceneToPngBlob(scene, renderAssets, style.exportScale);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      flashNotice('ok', `已复制 ${style.exportScale}x PNG 到剪贴板`);
+      const blob = await renderSceneToPngBlob(bundle.scene, bundle.assets, bundle.scale);
+      if (navigator.clipboard && 'ClipboardItem' in window) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopiedNotice(true);
+        window.setTimeout(() => setCopiedNotice(false), 1800);
+        return;
+      }
+      downloadBlob(blob, safeFilename(meta.title, meta.artist, 'png'));
     } catch {
-      flashNotice('err', '当前浏览器环境限制剪贴板写入，请使用「导出 PNG」');
+      flashNotice('剪贴板写入受限，请直接下载 PNG');
     }
   };
 
   const handleExportSvg = () => {
-    if (!renderAssets) return;
-    const svg = buildSceneSvg(scene, renderAssets);
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const bundle = buildExportBundle();
+    if (!bundle) return;
+    const svgText = buildSceneSvg(bundle.scene, bundle.assets);
+    const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
     downloadBlob(blob, safeFilename(meta.title, meta.artist, 'svg'));
-    flashNotice('ok', '已导出独立自包含 SVG 文件');
   };
 
-  return (
-    <div className="studio-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-dot" />
-          <div>
-            <h1>amlyric Studio</h1>
-            <p>纯前端 Apple Music 歌词分享图生成器 · PNG / SVG 导出</p>
-          </div>
-        </div>
-        <div className="topbar-meta">
-          <span className={`pill ${wasmReady ? 'pill-ready' : 'pill-warn'}`}>
-            {wasmError ? `WASM 错误: ${wasmError}` : wasmReady ? 'amlyric-core WASM 已就绪' : '正在加载 WASM…'}
-          </span>
-          {statusMsg && <span className="pill pill-busy">{statusMsg}</span>}
-        </div>
-      </header>
+  // Horizontal mouse-wheel scrolling in Act 3 album wall
+  const handleAlbumWallWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    const el = albumWallRef.current;
+    if (!el || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    el.scrollLeft += e.deltaY;
+  };
 
-      {notice && (
-        <div className={`toast ${notice.kind === 'err' ? 'toast-err' : 'toast-ok'}`}>
-          {notice.text}
-        </div>
+  const showFlipCard = stage === 'carousel' || stage === 'search';
+  const heroCoverUrl =
+    stage === 'search' && activeCover
+      ? activeCover.dataUrl
+      : currentShowcase?.coverAssets?.dataUrl ?? '';
+  const heroGlowUrl =
+    stage === 'search' && activeCover ? coverGlowUrl : currentShowcase?.coverGlowUrl ?? '';
+
+  return (
+    <div
+      className="studio-viewport"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleDrop}
+    >
+      <AuroraBackdrop blur128={backdropBlur} wasmReady={wasmReady} />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="visually-hidden"
+        onChange={handleFileInput}
+      />
+
+      {/* Backdrop click closes Act 2 search card */}
+      {stage === 'search' && (
+        <div
+          className="search-scrim"
+          onClick={() => setStage(activeTrack ? 'compose' : 'carousel')}
+          aria-hidden="true"
+        />
       )}
 
-      <main className="workspace">
-        <section className="controls-column">
-          {/* 1. Track & Cover */}
-          <div className="panel">
-            <div className="panel-head">
-              <h2>1. 歌曲与专辑封面</h2>
-              <div className="segmented compact">
-                <button
-                  type="button"
-                  className={trackSource === 'apple' ? 'active' : ''}
-                  onClick={() => setTrackSource('apple')}
-                >
-                  Apple Music
-                </button>
-                <button
-                  type="button"
-                  className={trackSource === 'musicbrainz' ? 'active' : ''}
-                  onClick={() => setTrackSource('musicbrainz')}
-                >
-                  Cover Art Archive
-                </button>
-              </div>
-            </div>
-
-            <form className="search-row" onSubmit={handleTrackSearch}>
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜歌名/歌手，或贴 Apple / 网易云 / QQ 音乐链接…"
-              />
-              {trackSource === 'apple' && (
-                <select
-                  value={storefront}
-                  onChange={(e) => setStorefront(e.target.value as Storefront)}
-                  aria-label="Apple Music 曲库地区"
-                >
-                  <option value="cn">CN</option>
-                  <option value="hk">HK</option>
-                  <option value="tw">TW</option>
-                  <option value="jp">JP</option>
-                  <option value="us">US</option>
-                </select>
-              )}
-              <button type="submit" className="btn-primary" disabled={searchingTracks}>
-                {searchingTracks ? '搜索中…' : '搜索'}
-              </button>
-            </form>
-
-            {trackResults.length > 0 && (
-              <div className="track-strip">
-                {trackResults.map((track) => (
-                  <button
-                    key={track.id}
-                    type="button"
-                    className={`track-chip ${meta.title === track.title && meta.artist === track.artist ? 'active' : ''}`}
-                    onClick={() => selectTrack(track)}
-                  >
-                    {track.artworkUrl && (
-                      <img src={track.artworkUrl} alt="" crossOrigin="anonymous" />
-                    )}
-                    <span>
-                      <strong>{track.title}</strong>
-                      <small>{track.artist}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="meta-grid">
-              <label>
-                <span>歌名</span>
-                <input
-                  type="text"
-                  value={meta.title}
-                  onChange={(e) => setMeta((m) => ({ ...m, title: e.target.value }))}
-                />
-              </label>
-              <label>
-                <span>歌手</span>
-                <input
-                  type="text"
-                  value={meta.artist}
-                  onChange={(e) => setMeta((m) => ({ ...m, artist: e.target.value }))}
-                />
-              </label>
-              <label>
-                <span>专辑</span>
-                <input
-                  type="text"
-                  value={meta.album}
-                  onChange={(e) => setMeta((m) => ({ ...m, album: e.target.value }))}
-                />
-              </label>
-            </div>
-
-            <div className="cover-actions">
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => handleUploadCover(e.target.files?.[0])}
-              />
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={loadingCover}
-                onClick={() => coverInputRef.current?.click()}
+      {/* Act 1 & Act 2: Single Centered Rounded Cover <-> 3D Flipped Search Back */}
+      <AnimatePresence>
+        {showFlipCard && (
+          <motion.div
+            key="hero-stage"
+            className="hero-center-stage"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+          >
+            <div className="flip-perspective">
+              <motion.div
+                layoutId="flip-card-hero"
+                className={`flip-card ${stage === 'search' ? 'is-flipped' : ''}`}
+                initial={false}
+                animate={{
+                  rotateY: stage === 'search' ? 180 : 0,
+                  width: stage === 'search' ? 348 : 248,
+                  height: stage === 'search' ? 348 : 248,
+                }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 290,
+                  damping: 28,
+                  mass: 0.78,
+                }}
               >
-                {loadingCover ? '封面处理中…' : '上传本地封面'}
-              </button>
-              <span className="hint">也支持直接 Ctrl+V 粘贴剪贴板图片</span>
-            </div>
-          </div>
-
-          {/* 2. Lyrics Source & Picker */}
-          <div className="panel">
-            <div className="panel-head">
-              <h2>2. 歌词来源与选句</h2>
-              <div className="segmented compact">
-                <button
-                  type="button"
-                  className={lyricSource === 'amll' ? 'active' : ''}
-                  onClick={() => {
-                    setLyricSource('amll');
-                    const q = query.trim() || `${meta.title} ${meta.artist}`;
-                    runLyricSearch('amll', q, knownIdsRef.current);
-                  }}
-                >
-                  AMLL TTML
-                </button>
-                <button
-                  type="button"
-                  className={lyricSource === 'lrclib' ? 'active' : ''}
-                  onClick={() => {
-                    setLyricSource('lrclib');
-                    const q = query.trim() || `${meta.title} ${meta.artist}`;
-                    runLyricSearch('lrclib', q);
-                  }}
-                >
-                  LRCLIB
-                </button>
-                <button
-                  type="button"
-                  className={lyricSource === 'manual' ? 'active' : ''}
-                  onClick={() => setLyricSource('manual')}
-                >
-                  手动 / 文件
-                </button>
-              </div>
-            </div>
-
-            {lyricSource !== 'manual' && (
-              <div className="lyric-search-bar">
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={searchingLyrics}
-                  onClick={() =>
-                    runLyricSearch(
-                      lyricSource,
-                      query.trim() || `${meta.title} ${meta.artist}`,
-                      knownIdsRef.current,
-                    )
-                  }
-                >
-                  {searchingLyrics ? '检索歌词中…' : `用当前歌名重新搜索 ${lyricSource.toUpperCase()}`}
-                </button>
-                {candidates.length > 0 && (
-                  <div className="candidate-list">
-                    {candidates.map((cand) => (
-                      <button
-                        key={cand.id}
-                        type="button"
-                        className={`cand-pill ${activeCandidateId === cand.id ? 'active' : ''}`}
-                        onClick={() => applyCandidate(cand)}
-                      >
-                        <strong>{cand.label}</strong>
-                        <span>{cand.detail}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {lyricSource === 'manual' && (
-              <div className="manual-box">
-                <div className="manual-toolbar">
-                  <span className="hint">支持直接粘贴 TTML、LRC，或「原文 || 翻译」</span>
-                  <input
-                    ref={lyricFileInputRef}
-                    type="file"
-                    accept=".ttml,.xml,.lrc,.txt"
-                    hidden
-                    onChange={(e) => handleUploadLyricFile(e.target.files?.[0])}
+                {/* Cover Glow Halo strictly outside the clipped artwork frame */}
+                {heroGlowUrl && (
+                  <img
+                    src={heroGlowUrl}
+                    alt=""
+                    className="hero-cover-glow"
+                    draggable={false}
                   />
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={() => lyricFileInputRef.current?.click()}
-                  >
-                    导入 .ttml / .lrc
-                  </button>
-                </div>
-                <textarea
-                  rows={6}
-                  value={manualText}
-                  onChange={(e) => handleApplyManualLyrics(e.target.value)}
-                  placeholder="每行一句，可用 || 分隔翻译，例如：&#10;夜の海に溶けてゆく淡い光 || 消融在夜海里的微弱光芒"
-                />
-              </div>
-            )}
+                )}
 
-            <div className="picker-bar">
-              <span>已选 {lines.filter((l) => l.selected).length} / {lines.length} 句</span>
-              <div className="picker-actions">
-                <button type="button" onClick={() => selectRange('top4')}>前 4 句</button>
-                <button type="button" onClick={() => selectRange('all')}>全选</button>
-                <button type="button" onClick={() => selectRange('none')}>清空</button>
-              </div>
-            </div>
-
-            <div className="lyric-picker">
-              {lines.map((line) => (
-                <button
-                  key={line.id}
-                  type="button"
-                  className={`lyric-row ${line.selected ? 'selected' : ''}`}
-                  onClick={() => toggleLine(line.id)}
+                {/* FRONT FACE: Single rounded album cover with inner Gaussian blur crossfade */}
+                <div
+                  className="card-face card-face-front"
+                  onClick={() => stage === 'carousel' && setStage('search')}
+                  role="button"
+                  tabIndex={stage === 'carousel' ? 0 : -1}
+                  aria-label="点击封面翻面搜索歌曲或专辑"
+                  onKeyDown={(e) => {
+                    if (stage === 'carousel' && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setStage('search');
+                    }
+                  }}
                 >
-                  <span className="check-indicator">{line.selected ? '✓' : ''}</span>
-                  <div className="lyric-row-text">
-                    <div>
-                      {line.text}
-                      {line.agents.length > 0 && (
-                        <em className="agent-badge">{line.agents.join(',')}</em>
+                  <div className="hero-cover-frame">
+                    <AnimatePresence mode="sync" initial={false}>
+                      {heroCoverUrl && (
+                        <motion.img
+                          key={
+                            stage === 'search' && activeCover
+                              ? `active-${activeTrack?.id ?? 'custom'}`
+                              : `${currentShowcase.meta.collectionId}-${currentShowcase.artworkUrl ? 'hd' : 'seed'}`
+                          }
+                          src={heroCoverUrl}
+                          alt={currentShowcase?.meta.title ?? ''}
+                          className="hero-cover-img"
+                          draggable={false}
+                          initial={{ opacity: 0, filter: 'blur(22px)', scale: 1.07 }}
+                          animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+                          exit={{ opacity: 0, filter: 'blur(22px)', scale: 1.05 }}
+                          transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+                        />
+                      )}
+                    </AnimatePresence>
+                    <div className="hero-cover-rim" aria-hidden="true" />
+                  </div>
+                </div>
+
+                {/* BACK FACE: Clean frosted search surface */}
+                <div className="card-face card-face-back">
+                  <form className="back-search-form" onSubmit={handleSearchSubmit}>
+                    <div className="back-top-row">
+                      <span className="back-kicker">SEARCH</span>
+                      <div className="back-storefronts" role="group" aria-label="区域商店">
+                        {(['cn', 'us', 'jp'] as Storefront[]).map((region) => (
+                          <button
+                            key={region}
+                            type="button"
+                            className={`region-dot ${storefront === region ? 'is-active' : ''}`}
+                            onClick={() => setStorefront(region)}
+                          >
+                            {region.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="back-input-wrap">
+                      <SearchIcon className="back-input-icon" />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="歌名、歌手、专辑，或音乐链接"
+                        className="back-input"
+                        disabled={searching}
+                      />
+                      {searchQuery && !searching && (
+                        <button
+                          type="button"
+                          className="back-clear-btn"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="清空输入"
+                        >
+                          <XIcon />
+                        </button>
                       )}
                     </div>
-                    {line.translation && <small>{line.translation}</small>}
+
+                    {searchError && <p className="back-error">{searchError}</p>}
+
+                    <div className="back-footer-row">
+                      <button
+                        type="button"
+                        className="back-subtle-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <ImageUpIcon />
+                        <span>本地封面</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        className="back-submit-btn"
+                        disabled={searching || !searchQuery.trim()}
+                      >
+                        {searching ? '查找中…' : '搜索'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </motion.div>
+            </div>
+
+            {/* Quiet caption beneath the carousel cover in Act 1 */}
+            <AnimatePresence mode="wait">
+              {stage === 'carousel' && currentShowcase && (
+                <motion.div
+                  key={currentShowcase.meta.collectionId}
+                  className="hero-caption"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.5 }}
+                >
+                  <span className="hero-caption-title">{currentShowcase.meta.title}</span>
+                  <span className="hero-caption-sep">·</span>
+                  <span className="hero-caption-artist">{currentShowcase.meta.artist}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Act 3: Recede + Flip Back as #1 & Unfurl Horizontal Album Wall */}
+      <AnimatePresence>
+        {stage === 'results' && (
+          <motion.div
+            key="album-wall-stage"
+            className="album-wall-stage"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.28 }}
+          >
+            <motion.button
+              type="button"
+              className="wall-back-pill"
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.12 }}
+              onClick={() => setStage('search')}
+            >
+              <ArrowLeftIcon />
+              <span>{searchQuery || '重新搜索'}</span>
+            </motion.button>
+
+            <div
+              ref={albumWallRef}
+              className="album-wall-track"
+              onWheel={handleAlbumWallWheel}
+            >
+              {searchResults.map((track, idx) => {
+                const isFirst = idx === 0;
+                const isLoadingThis = pickingTrackId === track.id;
+                return (
+                  <motion.button
+                    key={track.id}
+                    type="button"
+                    className={`album-tile ${isLoadingThis ? 'is-loading' : ''}`}
+                    initial={
+                      isFirst
+                        ? { rotateY: 180, scale: 1.18, opacity: 0.9 }
+                        : { opacity: 0, x: -32, scale: 0.88 }
+                    }
+                    animate={
+                      isFirst
+                        ? { rotateY: 0, scale: 1, opacity: 1 }
+                        : { opacity: 1, x: 0, scale: 1 }
+                    }
+                    transition={
+                      isFirst
+                        ? { duration: 0.72, ease: [0.22, 1, 0.36, 1] }
+                        : {
+                            delay: 0.12 + Math.min(idx, 10) * 0.045,
+                            type: 'spring',
+                            stiffness: 320,
+                            damping: 28,
+                          }
+                    }
+                    onClick={() => void handlePickTrack(track, 'amll')}
+                  >
+                    <motion.div
+                      layoutId={
+                        pickingTrackId === track.id ? 'active-cover' : `wall-cover-${track.id}`
+                      }
+                      className="album-tile-art"
+                    >
+                      {track.artworkUrl ? (
+                        <img
+                          src={track.artworkUrl}
+                          alt={track.title}
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="album-tile-fallback">
+                          <MusicNoteIcon />
+                        </div>
+                      )}
+                      <div className="hero-cover-rim" aria-hidden="true" />
+                    </motion.div>
+                    <div className="album-tile-meta">
+                      <span className="album-tile-title">{track.title}</span>
+                      <span className="album-tile-artist">{track.artist}</span>
+                    </div>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Act 4 & 5: Locked Cover + iPhone Picker Wheel + 4-Quadrant Cover Drag */}
+      {stage === 'compose' && activeCover && (
+        <>
+          <LyricWheelStage
+            meta={meta}
+            cover={activeCover}
+            coverGlowUrl={coverGlowUrl}
+            auroraUrl={auroraUrl}
+            lines={lines}
+            selRange={selRange}
+            snapNonce={snapNonce}
+            onSelectLine={handleSelectLine}
+            coverSide={coverSide}
+            coverAlign={coverAlign}
+            onChangeDirection={(side, align) => {
+              setCoverSide(side);
+              setCoverAlign(align);
+            }}
+            onCoverTap={() => setStage('search')}
+            showTrackInfo={showTrackInfo}
+            voiceToneMap={voiceToneMap}
+            loadingLyrics={loadingLyrics}
+            previewExportOnly={previewExportOnly}
+          />
+
+          {/* Floating manual edit popover if `手动` is toggled */}
+          <AnimatePresence>
+            {manualOpen && (
+              <motion.div
+                className="manual-sheet"
+                initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.97 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className="manual-meta-grid">
+                  <input
+                    type="text"
+                    value={meta.title}
+                    onChange={(e) => setMeta((m) => ({ ...m, title: e.target.value }))}
+                    placeholder="歌名"
+                    className="manual-field"
+                  />
+                  <input
+                    type="text"
+                    value={meta.artist}
+                    onChange={(e) => setMeta((m) => ({ ...m, artist: e.target.value }))}
+                    placeholder="歌手"
+                    className="manual-field"
+                  />
+                  <input
+                    type="text"
+                    value={meta.album}
+                    onChange={(e) => setMeta((m) => ({ ...m, album: e.target.value }))}
+                    placeholder="专辑"
+                    className="manual-field"
+                  />
+                </div>
+                <textarea
+                  value={manualText}
+                  onChange={(e) => setManualText(e.target.value)}
+                  placeholder={'粘贴 TTML / LRC 或每行一句（可用 || 隔开翻译）'}
+                  className="manual-textarea"
+                  rows={5}
+                />
+                <div className="manual-actions">
+                  <button
+                    type="button"
+                    className="manual-btn-ghost"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <ImageUpIcon />
+                    <span>换封面</span>
+                  </button>
+                  <div className="manual-actions-right">
+                    <button
+                      type="button"
+                      className="manual-btn-ghost"
+                      onClick={() => setManualOpen(false)}
+                    >
+                      取消
+                    </button>
+                    <button type="button" className="manual-btn-primary" onClick={applyManualEdits}>
+                      应用
+                    </button>
                   </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Whisper-quiet bottom export pill */}
+          <motion.div
+            className="compose-dock"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.16, duration: 0.32 }}
+          >
+            <div className="dock-group" role="group" aria-label="歌词源">
+              {(
+                [
+                  { id: 'amll', label: 'AMLL' },
+                  { id: 'lrclib', label: 'LRCLIB' },
+                  { id: 'manual', label: '手动' },
+                ] as { id: LyricSourceKind; label: string }[]
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`dock-seg ${
+                    (item.id === 'manual' ? manualOpen || lyricSource === 'manual' : lyricSource === item.id && !manualOpen)
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  onClick={() => handleSwitchSource(item.id)}
+                >
+                  {item.label}
                 </button>
               ))}
             </div>
-          </div>
 
-          {/* 3. Visual & Layout Tuning */}
-          <div className="panel">
-            <div className="panel-head">
-              <h2>3. 气泡版式与极光视觉</h2>
-              <div className="segmented compact">
-                {(['bubbles', 'poster'] as CardTemplate[]).map((tpl) => (
-                  <button
-                    key={tpl}
-                    type="button"
-                    className={style.template === tpl ? 'active' : ''}
-                    onClick={() =>
-                      setStyle((s) => ({
-                        ...s,
-                        template: tpl,
-                        radius: tpl === 'bubbles' ? 14 : 28,
-                      }))
-                    }
-                  >
-                    {tpl === 'bubbles' ? '透明气泡（桌面同款）' : '极光海报卡'}
-                  </button>
-                ))}
-              </div>
+            <span className="dock-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className={`dock-toggle ${showTrackInfo ? 'is-active' : ''}`}
+              onClick={() => setShowTrackInfo((v) => !v)}
+            >
+              曲目
+            </button>
+
+            <span className="dock-divider" aria-hidden="true" />
+
+            <div
+              className="dock-group"
+              onMouseEnter={() => setPreviewExportOnly(true)}
+              onMouseLeave={() => setPreviewExportOnly(false)}
+            >
+              <button
+                type="button"
+                className="dock-action"
+                onClick={() => void handleCopyPng()}
+                disabled={lines.length === 0}
+              >
+                {copiedNotice ? <CheckIcon /> : <CopyIcon />}
+                <span>{copiedNotice ? '已复制' : '复制'}</span>
+              </button>
+              <button
+                type="button"
+                className="dock-action dock-primary"
+                onClick={() => void handleExportPng()}
+                disabled={lines.length === 0}
+              >
+                <DownloadIcon />
+                <span>PNG</span>
+              </button>
+              <button
+                type="button"
+                className="dock-action"
+                onClick={handleExportSvg}
+                disabled={lines.length === 0}
+              >
+                <span>SVG</span>
+              </button>
             </div>
+          </motion.div>
+        </>
+      )}
 
-            {style.template === 'bubbles' && (
-              <div className="bubble-subbar">
-                <div className="segmented compact">
-                  {(['left', 'right'] as CoverSide[]).map((side) => (
-                    <button
-                      key={side}
-                      type="button"
-                      className={style.coverSide === side ? 'active' : ''}
-                      onClick={() => setStyle((s) => ({ ...s, coverSide: side }))}
-                    >
-                      {side === 'left' ? '封面在左' : '封面在右'}
-                    </button>
-                  ))}
-                </div>
-                <div className="segmented compact">
-                  {(['top', 'center', 'bottom'] as CoverAlign[]).map((align) => (
-                    <button
-                      key={align}
-                      type="button"
-                      className={style.coverAlign === align ? 'active' : ''}
-                      onClick={() => setStyle((s) => ({ ...s, coverAlign: align }))}
-                    >
-                      {align === 'top' ? '顶对齐' : align === 'center' ? '居中' : '底对齐'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="slider-grid">
-              <label>
-                <div className="slider-head">
-                  <span>极光旋转 Flow ({style.flow.toFixed(2)})</span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() =>
-                      setStyle((s) => ({ ...s, flow: Number((Math.random() * 14).toFixed(2)) }))
-                    }
-                  >
-                    随机一帧
-                  </button>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={14}
-                  step={0.05}
-                  value={style.flow}
-                  onChange={(e) => setStyle((s) => ({ ...s, flow: Number(e.target.value) }))}
-                />
-              </label>
-
-              <label>
-                <span>封面背光与辉光 ({Math.round(style.glow * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={style.glow}
-                  onChange={(e) => setStyle((s) => ({ ...s, glow: Number(e.target.value) }))}
-                />
-              </label>
-
-              <label>
-                <span>字号缩放 ({Math.round(style.fontScale * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0.8}
-                  max={1.35}
-                  step={0.02}
-                  value={style.fontScale}
-                  onChange={(e) => setStyle((s) => ({ ...s, fontScale: Number(e.target.value) }))}
-                />
-              </label>
-
-              {style.template === 'bubbles' ? (
-                <>
-                  <label>
-                    <span>歌词气泡最大宽度 ({style.bubbleMaxWidth}px)</span>
-                    <input
-                      type="range"
-                      min={280}
-                      max={600}
-                      step={10}
-                      value={style.bubbleMaxWidth}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, bubbleMaxWidth: Number(e.target.value) }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>曲目信息气泡宽度 ({style.metaMaxWidth}px)</span>
-                    <input
-                      type="range"
-                      min={120}
-                      max={260}
-                      step={5}
-                      value={style.metaMaxWidth}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, metaMaxWidth: Number(e.target.value) }))
-                      }
-                    />
-                  </label>
-                </>
-              ) : (
-                <label>
-                  <span>卡片圆角 ({style.radius}px)</span>
-                  <input
-                    type="range"
-                    min={12}
-                    max={44}
-                    step={1}
-                    value={style.radius}
-                    onChange={(e) => setStyle((s) => ({ ...s, radius: Number(e.target.value) }))}
-                  />
-                </label>
-              )}
-            </div>
-
-            <div className="toggle-row">
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={style.showTranslation}
-                  onChange={(e) => setStyle((s) => ({ ...s, showTranslation: e.target.checked }))}
-                />
-                <span>显示翻译</span>
-              </label>
-              {style.template === 'bubbles' && (
-                <>
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={style.splitTranslationBubble}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, splitTranslationBubble: e.target.checked }))
-                      }
-                    />
-                    <span>独立翻译小气泡</span>
-                  </label>
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={style.showTrackInfo}
-                      onChange={(e) => setStyle((s) => ({ ...s, showTrackInfo: e.target.checked }))}
-                    />
-                    <span>封面侧曲目三联气泡</span>
-                  </label>
-                </>
-              )}
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={style.showAlbum}
-                  onChange={(e) => setStyle((s) => ({ ...s, showAlbum: e.target.checked }))}
-                />
-                <span>显示专辑名</span>
-              </label>
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={style.showFooter}
-                  onChange={(e) => setStyle((s) => ({ ...s, showFooter: e.target.checked }))}
-                />
-                <span>底部落款</span>
-              </label>
-            </div>
-
-            <div className="select-grid">
-              <label>
-                <span>导出背景</span>
-                <select
-                  value={style.outerFrame}
-                  onChange={(e) =>
-                    setStyle((s) => ({ ...s, outerFrame: e.target.value as OuterFrameMode }))
-                  }
-                >
-                  <option value="transparent">纯透明 PNG / SVG 底</option>
-                  <option value="soft-dark">附带深夜渐变底色</option>
-                  <option value="cover-tint">附带封面 OKLab 色调底</option>
-                </select>
-              </label>
-
-              <label>
-                <span>SVG 背景模式</span>
-                <select
-                  value={style.svgBgMode}
-                  onChange={(e) =>
-                    setStyle((s) => ({ ...s, svgBgMode: e.target.value as SvgBgMode }))
-                  }
-                >
-                  <option value="aurora-embed">内嵌同款极光底图（推荐）</option>
-                  <option value="vector-mesh">纯矢量 Mesh 渐变（更小体积）</option>
-                </select>
-              </label>
-
-              {style.showFooter && (
-                <label className="full-span">
-                  <span>落款文案</span>
-                  <input
-                    type="text"
-                    value={style.footerText}
-                    onChange={(e) => setStyle((s) => ({ ...s, footerText: e.target.value }))}
-                  />
-                </label>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Right: Live Preview + Export Bar */}
-        <aside className="preview-column">
-          <div className="preview-sticky">
-            <div className="export-bar">
-              <div className="scale-group">
-                <span>导出倍率</span>
-                <div className="segmented compact">
-                  {([1, 2, 3] as const).map((sc) => (
-                    <button
-                      key={sc}
-                      type="button"
-                      className={style.exportScale === sc ? 'active' : ''}
-                      onClick={() => setStyle((s) => ({ ...s, exportScale: sc }))}
-                    >
-                      {sc}x
-                    </button>
-                  ))}
-                </div>
-                <div className="segmented compact">
-                  {(['checker', 'dark', 'light'] as PreviewBackdrop[]).map((bg) => (
-                    <button
-                      key={bg}
-                      type="button"
-                      className={style.previewBackdrop === bg ? 'active' : ''}
-                      onClick={() => setStyle((s) => ({ ...s, previewBackdrop: bg }))}
-                    >
-                      {bg === 'checker' ? '透明底' : bg === 'dark' ? '深底预览' : '浅底预览'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="export-buttons">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  disabled={!renderAssets}
-                  onClick={handleExportPng}
-                >
-                  导出 PNG
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={!renderAssets}
-                  onClick={handleCopyPng}
-                >
-                  复制 PNG
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={!renderAssets}
-                  onClick={handleExportSvg}
-                >
-                  导出 SVG
-                </button>
-              </div>
-            </div>
-
-            <div className={`stage-checkerboard stage-${style.previewBackdrop}`}>
-              <canvas
-                ref={previewCanvasRef}
-                className="preview-canvas"
-                aria-label="透明歌词气泡实时预览"
-              />
-            </div>
-
-            <div className="palette-strip">
-              <span className="palette-label">
-                OKLab 提取色调 ({palette.monochrome ? '单色阶梯' : '彩色簇'})
-              </span>
-              <div className="swatches">
-                {palette.tones.map((tone, idx) => {
-                  const hex = rgbToHex(tone);
-                  return (
-                    <span
-                      key={idx}
-                      className="swatch"
-                      style={{ backgroundColor: hex }}
-                      title={hex}
-                    />
-                  );
-                })}
-              </div>
-              <span className="dims-badge">
-                {scene.width} × {scene.height} pt · {scene.width * style.exportScale} ×{' '}
-                {scene.height * style.exportScale} px
-              </span>
-            </div>
-          </div>
-        </aside>
-      </main>
+      {/* Minimal ephemeral status notice */}
+      <AnimatePresence>
+        {statusNotice && (
+          <motion.div
+            className="status-toast"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            {statusNotice}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
