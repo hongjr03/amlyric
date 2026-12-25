@@ -7,14 +7,18 @@
 参考 Apple HIG 连续圆角比例（短边的约 **22%**），结合三项约束确保不同尺寸元素在视觉上保持统一张力：
 
 1. **气泡比例缩放（`surface_radius(width, height)`）**：
-   \[
-   r = \min\left(\operatorname{clamp}\left(\operatorname{round}(\min(w, h) \times 0.22),\ 6,\ 16\right),\ \frac{\min(w, h)}{2}\right)
-   \]
+
+$$
+r = \min\left(\operatorname{clamp}\left(\operatorname{round}(\min(w, h) \times 0.22),\ 6,\ 16\right),\ \frac{\min(w, h)}{2}\right)
+$$
+
 2. **专辑封面次线性缩放（`artwork_radius(side)`）**：
    大尺寸封面避免过度“糖果化”，参考 Apple Music 封面曲线：
-   \[
-   r = \min\left(\operatorname{clamp}\left(\operatorname{round}\left(\min(s \times 0.22,\ 14 + \max(s - 64,\ 0) \times 0.065)\right),\ 6,\ 28\right),\ \frac{s}{2}\right)
-   \]
+
+$$
+r = \min\left(\operatorname{clamp}\left(\operatorname{round}\left(\min(s \times 0.22,\ 14 + \max(s - 64,\ 0) \times 0.065)\right),\ 6,\ 28\right),\ \frac{s}{2}\right)
+$$
+
 3. **同心嵌套（`concentric_radius` / `inner_stroke_radius`）**：
    - 嵌套容器：`max(outer_radius - inset, 6)`
    - 1px 内描边：`max(outer_radius - 0.5, 1)`

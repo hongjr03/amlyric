@@ -1,8 +1,8 @@
 # amlyric for macOS
 
-原生 macOS（Apple Silicon / macOS 14.2+）只读桌面悬浮歌词工具。界面由 Swift / AppKit 承载，核心解析、排版、时钟、音频分析与 **Apple Music iOS 风格鼓点响应式流体背景（Aurora）** 由同一份 Rust 核心 `crates/ffi` 提供。
+原生 macOS（Apple Silicon / macOS 14.2+）只读桌面悬浮歌词工具。界面由 Swift / AppKit 承载，核心解析、设计规范、排版、时钟、音频分析与鼓点响应式流体背景（Aurora）由同一份 Rust 核心 `crates/ffi` 提供。
 
-> 说明：Windows 端请看根目录 [README.md](../README.md)；设计细节见 [DESIGN.md](DESIGN.md)。
+> 说明：Windows 与 Web 端请看根目录 [README.md](../README.md)；架构与设计规范见 [docs/architecture.md](../docs/architecture.md) 与 [docs/design-system.md](../docs/design-system.md)。
 
 ## 环境要求与构建
 
@@ -30,10 +30,11 @@ swift run --package-path macos amlyric render /tmp/out.png   # 离屏渲染对�
 ./macos/Scripts/make-app.sh
 ```
 
-## 背景与视觉机制
+## 背景、视觉与可扩展机制
 
-1. **同一套鼓点流体核心**：每张封面截取 `128×128` RGBA 交给 `amlyric_background_set_cover` 完成暗部提亮与三遍模糊，随后由 `MusicAudioTap` 实时提取的 `[low, mid, high, flux, kick]` 驱动单向柔和旋转、跨帧交叉淡入与鼓点泛光，与 Windows GPU 版本共用统一物理方程。
-2. **居中 2D 高斯背光与贴边收纳**：封面本体保持清晰静止，背面由 `amlyric_background_render_cover_glow` 渲染向四周对称扩散的 2D 高斯背光；拖至屏幕左右 `10pt` 内自动收纳封面至屏外，仅沿屏幕边缘保留封面色光带（鼠标靠近自动探出）。
-3. **无极缩放与上下自由拖拽**：支持 `Cmd / Ctrl + 滚轮` 悬停无极缩放（`0.75× ~ 1.60×`，中键复位）；取消上下硬性禁区，靠近顶/底边缘时翻译与主歌词自动防裁切避让。
-4. **静止零额外开销**：当播放暂停、脉冲与探出动画归零后，`background.advance` 返回 `false`，主控不再重新栅格化或重绘背景图像。
-5. **1px 顶部玻璃高光边**：每个独立 `BubbleWindow` 内侧绘制与圆角同心的顶部渐弱高光边，提升悬浮胶囊与浅色桌面壁纸间的层次分离度。
+1. **同一套鼓点流体核心**：每张封面截取 `128×128` RGBA 交给 `amlyric_background_set_cover` 完成暗部提亮与三遍模糊，随后由 `MusicAudioTap` 实时提取的 `[low, mid, high, flux, kick]` 驱动单向柔和旋转、跨帧交叉淡入与鼓点泛光，与 Windows 端共用统一物理方程。
+2. **统一比例圆角与同心描边**：`Layout`（`CoreTypes.swift`）镜像 `crates/core/src/design.rs`，封面、主歌词、伴唱、翻译与元信息气泡均使用各自的比例圆角与 1px 同心顶部高光内描边。
+3. **居中 2D 高斯背光、贴边收纳与悬停元信息**：封面背面渲染对称扩散的 2D 高斯背光；拖至屏幕左右 `10pt` 内自动收纳至屏外并保留边缘光带，鼠标靠近自动探出；悬停封面时在其外侧浮出歌名 / 歌手 / 专辑气泡（停靠状态下自动推让翻译气泡）。
+4. **无极缩放与上下自由拖拽**：支持 `Cmd / Ctrl + 滚轮` 悬停无极缩放（`0.75× ~ 1.60×`，中键复位）；靠近顶/底边缘时翻译与主歌词自动防裁切避让。
+5. **可扩展边界**：`LyricProvider` 协议（`ClientCache` 已遵循）支持在 `PlaybackController` 中按优先级注入多个歌词源；`MusicAudioTap` 支持通过 `bundleIdentifiers` 指定目标播放器。详见 [docs/extending.md](../docs/extending.md)。
+6. **静止零额外开销**：当播放暂停、脉冲与探出动画归零后，`background.advance` 返回 `false`，主控不再重新栅格化或重绘背景图像。

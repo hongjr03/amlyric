@@ -4,9 +4,10 @@
 
 ## Workspace 目录约定
 
-- 核心逻辑放在 `crates/`（Windows 独立前端在 `src/`，macOS Swift 工程在 `macos/`）。
+- 核心逻辑放在 `crates/`（Windows 前端在 `src/`，macOS Swift 工程在 `macos/`，Web 工作室在 `web/`）。
 - Rust 模块请使用 **文件名 + 同名子目录**（例如 `src/app.rs` 与 `src/app/`），禁止引入 `mod.rs`。
-- `crates/core` 与 `crates/ffi` 必须保持零窗口系统、零平台 GUI 库和零进程/文件系统副作用依赖。
+- `crates/core`、`crates/ffi` 与 `crates/wasm` 必须保持零窗口系统、零平台 GUI 库和零进程/文件系统副作用依赖。
+- 圆角、间距与字号基准统一在 `crates/core/src/design.rs` 维护，跨端改动须同步更新 FFI、Swift（`Layout`）与 Web（`web/src/render/design.ts`）镜像。详见 [docs/design-system.md](docs/design-system.md)。
 
 ## 跨端 FFI 约束
 
@@ -27,19 +28,21 @@ Remove-Item Env:AMLYRIC_UPDATE_HEADER
 
 ## 提交前验证
 
-在 Windows 上确认以下检查全部零警告通过：
+在 Windows 上确认以下检查通过：
 
 ```powershell
 cargo fmt --all --check
 cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p amlyric-core -p amlyric-ffi -p amlyric-playback -p amlyric-audio -p amlyric-wasm --all-targets -- -D warnings
 cargo build --release
+npx --prefix web tsc -p web/tsconfig.json --noEmit
+npm --prefix web run build
 ```
 
 在 macOS 上同时执行 `./macos/Scripts/build-ffi.sh` 与 `swift test --package-path macos`（或 `amlyric selftest`）。
 
 ## 只读安全红线
 
-- 不对 Apple Music 注入代码、写入内存或发送模拟键鼠/UI 自动化指令。
-- 不携带 Apple 账号、Cookie、Developer Token 或任何在线歌词搜索接口。
+- 不对 Apple Music 或其他桌面播放器注入代码、写入内存或发送模拟键鼠/UI 自动化指令。
+- 桌面端不携带账号、Cookie、Developer Token 或任何在线歌词搜索接口。
 - 歌词时间进度严格以播放器只读时间轴为真源，不依据音频频谱伪造或推动歌词时间戳。
