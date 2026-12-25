@@ -34,10 +34,7 @@ enum Error {
     Unsupported,
     Unavailable,
 }
-use crate::{
-    LyricSource, NativeArtwork, Snapshot,
-    cache::{self, Lookup},
-};
+use crate::model::NativeArtwork;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -73,8 +70,23 @@ struct Sample {
     artwork: Option<NativeArtwork>,
 }
 
+/// Raw snapshot returned directly by the isolated Apple Music native worker.
+pub struct NativeSample {
+    pub duration_ms: i64,
+    pub raw_ms: i64,
+    pub sampled_at: Instant,
+    pub playing: bool,
+    pub song_id: Option<String>,
+    pub queue_id: Option<String>,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub embedded_lyrics: Option<Arc<crate::lyrics::Lyrics>>,
+    pub native_artwork: Option<NativeArtwork>,
+}
+
 pub enum Observation {
-    Snapshot(Snapshot),
+    Snapshot(NativeSample),
     NoItem,
     Transition,
     Unavailable(String),
@@ -84,7 +96,6 @@ pub struct Client {
     child: Child,
     lines: mpsc::Receiver<String>,
     last_lyrics: Option<(String, String, Arc<crate::lyrics::Lyrics>)>,
-    cached_asset: Lookup,
     /// Last native position with its estimated production time and the time we
     /// saw it. The client updates the field about once a second, so the change
     /// happened between two samples; the midpoint bounds the error to half a
@@ -133,7 +144,6 @@ impl Client {
             child,
             lines,
             last_lyrics: None,
-            cached_asset: Lookup::new(),
             last_position: None,
         })
     }
@@ -165,20 +175,7 @@ impl Client {
                         && id != "0"
                 });
                 let key = format!("{:?}:{:?}", id, s.play_queue_item_id);
-                // The item's own TTML wins. Only when the client has not installed
-                // it do we use the asset the client already fetched for this exact
-                // catalog id; a track with no such asset simply has no lyrics.
-                let source = if s.raw_ttml.is_some() {
-                    LyricSource::Native
-                } else {
-                    LyricSource::ClientCache
-                };
-                let raw_ttml = s.raw_ttml.or_else(|| {
-                    let id = id.as_deref()?;
-                    self.cached_asset
-                        .poll(&key, Instant::now(), |since| cache::ttml(id, since))
-                });
-                let lyrics = raw_ttml.and_then(|raw| {
+                let embedded_lyrics = s.raw_ttml.and_then(|raw| {
                     if let Some((old_key, old_raw, lyrics)) = &self.last_lyrics
                         && old_key == &key
                         && old_raw == &raw
@@ -189,7 +186,6 @@ impl Client {
                     self.last_lyrics = Some((key.clone(), raw, lyrics.clone()));
                     Some(lyrics)
                 });
-                let lyric_source = lyrics.as_ref().map(|_| source);
                 let observed = Instant::now();
                 let sampled_at = match self.last_position {
                     Some((last_raw, estimated, _)) if last_raw == raw => estimated,
@@ -197,7 +193,7 @@ impl Client {
                     None => observed,
                 };
                 self.last_position = Some((raw, sampled_at, observed));
-                Observation::Snapshot(Snapshot {
+                Observation::Snapshot(NativeSample {
                     duration_ms: duration / 10000,
                     raw_ms: raw / 10000,
                     sampled_at,
@@ -207,8 +203,7 @@ impl Client {
                     title: s.title,
                     artist: s.artist,
                     album: s.album,
-                    native_lyrics: lyrics,
-                    lyric_source,
+                    embedded_lyrics,
                     native_artwork: s.artwork,
                 })
             }

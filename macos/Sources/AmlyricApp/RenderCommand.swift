@@ -52,7 +52,9 @@ enum RenderCommand {
         coverView.frame = NSRect(x: paddedCover.minX, y: paddedCover.minY,
                                  width: paddedCover.width, height: paddedCover.height)
         coverView.render(
-            surface: Surface(id: "cover", rect: coverRect, opacity: 1, role: .status,
+            surface: Surface(id: "cover", rect: coverRect,
+                             radius: Layout.artworkRadius(side: coverRect.width),
+                             opacity: 1, role: .status,
                              tint: .white, mesh: 1, content: nil),
             fieldImage: nil, field: field, coverImage: decoded.image, isCover: true,
             coverGlowImage: glowImage)

@@ -503,6 +503,7 @@ final class OverlayController {
             return Surface(
                 id: surface.id,
                 rect: surface.rect,
+                radius: surface.radius,
                 opacity: surface.opacity,
                 role: surface.role,
                 tint: RGB(surface.tint),
@@ -591,6 +592,7 @@ final class OverlayController {
                         if existing.rect.maxX > limitRight {
                             existing = Surface(id: existing.id,
                                                rect: existing.rect.offsetBy(dx: (limitRight - existing.rect.maxX) * ease, dy: 0),
+                                               radius: existing.radius,
                                                opacity: existing.opacity, role: existing.role,
                                                tint: existing.tint, mesh: existing.mesh, content: existing.content)
                         }
@@ -599,6 +601,7 @@ final class OverlayController {
                         if existing.rect.minX < limitLeft {
                             existing = Surface(id: existing.id,
                                                rect: existing.rect.offsetBy(dx: (limitLeft - existing.rect.minX) * ease, dy: 0),
+                                               radius: existing.radius,
                                                opacity: existing.opacity, role: existing.role,
                                                tint: existing.tint, mesh: existing.mesh, content: existing.content)
                         }

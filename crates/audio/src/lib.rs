@@ -27,6 +27,43 @@ use windows::{
     core::{Interface, PWSTR},
 };
 
+/// Matches audio sessions and processes belonging to a target player.
+pub trait ProcessMatcher: Send + Sync + 'static {
+    /// Fast check on the executable file name (e.g. `"AppleMusic.exe"`).
+    fn matches_exe_name(&self, exe_name: &str) -> bool;
+    /// Full check on the lowercased Win32 image path.
+    fn matches_image_path(&self, lower_path: &str) -> bool;
+}
+
+/// Default matcher for Windows Apple Music and its library agent.
+pub struct AppleMusicMatcher;
+
+impl ProcessMatcher for AppleMusicMatcher {
+    fn matches_exe_name(&self, exe_name: &str) -> bool {
+        exe_name.eq_ignore_ascii_case("AppleMusic.exe")
+            || exe_name.eq_ignore_ascii_case("AMPLibraryAgent.exe")
+    }
+
+    fn matches_image_path(&self, lower_path: &str) -> bool {
+        lower_path.contains("\\appleinc.applemusicwin_")
+            && (lower_path.ends_with("\\applemusic.exe")
+                || lower_path.ends_with("\\amplibraryagent.exe"))
+    }
+}
+
+/// Composite matcher matching any registered player matcher.
+pub struct AnyMatcher(pub Vec<Arc<dyn ProcessMatcher>>);
+
+impl ProcessMatcher for AnyMatcher {
+    fn matches_exe_name(&self, exe_name: &str) -> bool {
+        self.0.iter().any(|m| m.matches_exe_name(exe_name))
+    }
+
+    fn matches_image_path(&self, lower_path: &str) -> bool {
+        self.0.iter().any(|m| m.matches_image_path(lower_path))
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Levels {
     pub peak: Option<f32>,
@@ -90,6 +127,10 @@ impl Default for Meter {
 }
 impl Meter {
     pub fn new() -> Self {
+        Self::with_matcher(Arc::new(AppleMusicMatcher))
+    }
+
+    pub fn with_matcher(matcher: Arc<dyn ProcessMatcher>) -> Self {
         let levels = Arc::new(Mutex::new(Levels::default()));
         let output = levels.clone();
         let (stop, rx) = mpsc::channel();
@@ -103,8 +144,8 @@ impl Meter {
                 let mut refresh = Instant::now();
                 loop {
                     if Instant::now() >= refresh {
-                        meters = find_meters().unwrap_or_default();
-                        let roots = loopback::roots().unwrap_or_default();
+                        meters = find_meters(matcher.as_ref()).unwrap_or_default();
+                        let roots = loopback::roots(matcher.as_ref()).unwrap_or_default();
                         captures.retain(|c| roots.contains(&c.pid));
                         for pid in roots {
                             if !captures.iter().any(|c| c.pid == pid) {
@@ -156,7 +197,9 @@ impl Drop for Meter {
     }
 }
 
-unsafe fn find_meters() -> windows::core::Result<Vec<IAudioMeterInformation>> {
+unsafe fn find_meters(
+    matcher: &dyn ProcessMatcher,
+) -> windows::core::Result<Vec<IAudioMeterInformation>> {
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -182,7 +225,7 @@ unsafe fn find_meters() -> windows::core::Result<Vec<IAudioMeterInformation>> {
                 let Ok(pid) = control2.GetProcessId() else {
                     continue;
                 };
-                if is_apple_music(pid)
+                if matches_pid(pid, matcher)
                     && let Ok(meter) = control.cast::<IAudioMeterInformation>()
                 {
                     meters.push(meter);
@@ -192,7 +235,7 @@ unsafe fn find_meters() -> windows::core::Result<Vec<IAudioMeterInformation>> {
         Ok(meters)
     }
 }
-fn is_apple_music(pid: u32) -> bool {
+pub(crate) fn matches_pid(pid: u32, matcher: &dyn ProcessMatcher) -> bool {
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return false;
@@ -210,20 +253,49 @@ fn is_apple_music(pid: u32) -> bool {
             return false;
         }
         let path = String::from_utf16_lossy(&buffer[..size as usize]).to_ascii_lowercase();
-        path.contains("\\appleinc.applemusicwin_")
-            && (path.ends_with("\\applemusic.exe") || path.ends_with("\\amplibraryagent.exe"))
+        matcher.matches_image_path(&path)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn apple_music_and_any_matchers_filter_executables_and_paths() {
+        let am = AppleMusicMatcher;
+        assert!(am.matches_exe_name("AppleMusic.exe"));
+        assert!(am.matches_exe_name("amplibraryagent.exe"));
+        assert!(!am.matches_exe_name("Spotify.exe"));
+        assert!(am.matches_image_path(
+            r"c:\program files\windowsapps\appleinc.applemusicwin_1.0\applemusic.exe"
+        ));
+        assert!(!am.matches_image_path(r"c:\fake\applemusic.exe"));
+
+        struct CustomMatcher;
+        impl ProcessMatcher for CustomMatcher {
+            fn matches_exe_name(&self, exe_name: &str) -> bool {
+                exe_name.eq_ignore_ascii_case("CustomPlayer.exe")
+            }
+            fn matches_image_path(&self, lower_path: &str) -> bool {
+                lower_path.ends_with("\\customplayer.exe")
+            }
+        }
+
+        let any = AnyMatcher(vec![Arc::new(AppleMusicMatcher), Arc::new(CustomMatcher)]);
+        assert!(any.matches_exe_name("AppleMusic.exe"));
+        assert!(any.matches_exe_name("CustomPlayer.exe"));
+        assert!(!any.matches_exe_name("Other.exe"));
+        assert!(any.matches_image_path(r"c:\apps\customplayer.exe"));
+    }
+
     #[test]
     #[ignore = "analyzes Apple Music process audio in RAM for eight seconds"]
     fn live_spectrum() {
         let initialized = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
         initialized.ok().unwrap();
         let result = std::panic::catch_unwind(|| {
-            let roots = super::loopback::roots().unwrap();
+            let roots = super::loopback::roots(&AppleMusicMatcher).unwrap();
             assert!(!roots.is_empty(), "no Apple Music processes");
             let mut captures = Vec::new();
             for pid in roots {

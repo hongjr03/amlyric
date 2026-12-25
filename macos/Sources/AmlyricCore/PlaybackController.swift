@@ -45,7 +45,7 @@ public struct PlaybackViewState {
 /// client has not fetched yet. All callbacks are delivered on the main queue.
 public final class PlaybackController {
     private let source: MusicSource
-    private let cache: ClientCache
+    private let lyricProviders: [any LyricProvider]
     private let queue = DispatchQueue(label: "amlyric.playback", qos: .utility)
     /// CLI tools without an NSApplication run loop cannot drain the GCD main
     /// queue, so `status` opts into direct delivery on the observation queue.
@@ -55,6 +55,7 @@ public final class PlaybackController {
     private var track: TrackInfo?
     private var lyrics: Lyrics?
     private var match: LyricMatch?
+    private var lyricSource: String?
     private var resolvedID: String?
     private var lookupStarted = Date.distantPast
     private var lookupAttempts = 0
@@ -69,11 +70,16 @@ public final class PlaybackController {
 
     public var onState: ((PlaybackViewState) -> Void)?
 
-    public init(source: MusicSource, cache: ClientCache = ClientCache(),
+    public init(source: MusicSource, lyricProviders: [any LyricProvider],
                 deliverOnMain: Bool = true) {
         self.source = source
-        self.cache = cache
+        self.lyricProviders = lyricProviders
         self.deliverOnMain = deliverOnMain
+    }
+
+    public convenience init(source: MusicSource, cache: ClientCache = ClientCache(),
+                            deliverOnMain: Bool = true) {
+        self.init(source: source, lyricProviders: [cache], deliverOnMain: deliverOnMain)
     }
 
     public func start() {
@@ -100,6 +106,7 @@ public final class PlaybackController {
             track = nil
             lyrics = nil
             match = nil
+            lyricSource = nil
             resolvedID = nil
             publish(PlaybackViewState(phase: .noPlayer, trackKey: "", sample: nil,
                                       track: nil, lyrics: nil, lyricMatch: nil,
@@ -125,7 +132,7 @@ public final class PlaybackController {
         }
         var state = PlaybackViewState(phase: .noLyrics, trackKey: sample.persistentID,
                                       sample: sample, track: track, lyrics: lyrics,
-                                      lyricMatch: match, lyricSource: lyrics == nil ? nil : "client_cache",
+                                      lyricMatch: match, lyricSource: lyricSource,
                                       resolvedCatalogID: resolvedID, unavailableReason: nil)
         if lyrics != nil { state.phase = .ready }
         publish(state)
@@ -148,11 +155,14 @@ public final class PlaybackController {
         track = info
         lyrics = nil
         match = nil
+        lyricSource = nil
         resolvedID = nil
         lookupStarted = Date()
         lookupAttempts = 0
         lastLookup = .distantPast
-        _ = cache.index(force: true)
+        for provider in lyricProviders {
+            provider.prepareForTrackChange()
+        }
         retryLyrics()
     }
 
@@ -169,12 +179,15 @@ public final class PlaybackController {
         guard due else { return }
         lookupAttempts += 1
         lastLookup = Date()
-        guard let (asset, kind) = cache.asset(for: track.descriptor, force: true),
-              let parsed = Lyrics(ttml: asset.ttml)
-        else { return }
-        lyrics = parsed
-        match = kind
-        resolvedID = asset.catalogID
+        for provider in lyricProviders {
+            if let resolution = provider.resolve(for: track.descriptor, force: true) {
+                lyrics = resolution.lyrics
+                match = resolution.match
+                lyricSource = resolution.source
+                resolvedID = resolution.catalogID
+                return
+            }
+        }
     }
 
     private func publish(_ state: PlaybackViewState) {

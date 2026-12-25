@@ -2,7 +2,7 @@
 //!
 //! Platform-neutral state machine outputting a [`Scene`] via [`TextEngine`].
 use crate::{
-    Line, Lyrics,
+    Line, Lyrics, design,
     geom::{Point, Rect, Vec2},
 };
 use std::{
@@ -11,12 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const COVER: f32 = 64.0;
-pub const RADIUS: f32 = 14.0;
-pub const HORIZONTAL: f32 = 14.0;
-pub const VERTICAL: f32 = 8.0;
-pub const RELATED_GAP: f32 = 4.0;
-pub const GROUP_GAP: f32 = 10.0;
+pub const COVER: f32 = design::COVER_SIZE;
+pub const RADIUS: f32 = design::COVER_RADIUS;
+pub const HORIZONTAL: f32 = design::PAD_X;
+pub const VERTICAL: f32 = design::PAD_Y;
+pub const RELATED_GAP: f32 = design::RELATED_GAP;
+pub const GROUP_GAP: f32 = design::GROUP_GAP;
 const HOLD: Duration = Duration::from_millis(240);
 const EXIT: Duration = Duration::from_millis(180);
 
@@ -93,7 +93,7 @@ pub struct Text {
 impl Text {
     fn new<E: TextEngine + ?Sized>(engine: &E, content: TextContent, minimum: f32) -> Self {
         let metrics = engine.measure(&content);
-        let line_height = content.size * 1.4;
+        let line_height = content.size * design::LINE_HEIGHT_RATIO;
         let size = Vec2::new(
             (metrics.width + HORIZONTAL * 2.0).ceil(),
             (metrics.lines.max(1) as f32 * line_height + VERTICAL * 2.0)
@@ -131,7 +131,11 @@ impl Prepared {
             engine,
             TextContent {
                 text: Arc::from(voice.line.text.as_str()),
-                size: if voice.background { 18.0 } else { 29.0 },
+                size: if voice.background {
+                    design::TYPE_BACKING
+                } else {
+                    design::TYPE_LEAD
+                },
                 max_width,
                 bold: !voice.background,
                 hant,
@@ -149,7 +153,11 @@ impl Prepared {
                     engine,
                     TextContent {
                         text: Arc::from(s.as_str()),
-                        size: if voice.background { 12.0 } else { 14.0 },
+                        size: if voice.background {
+                            design::TYPE_BACKING_TRANSLATION
+                        } else {
+                            design::TYPE_TRANSLATION
+                        },
                         max_width,
                         bold: false,
                         hant: tr_hant,
@@ -186,6 +194,7 @@ pub struct Entry {
 #[derive(Clone, Debug)]
 pub struct Surface {
     pub rect: Rect,
+    pub radius: f32,
     pub opacity: f32,
     pub role: Role,
     /// Cover-derived voice tone applied as a subtle tint over the fluid artwork.
@@ -215,19 +224,22 @@ pub struct Scene {
 
 impl Scene {
     pub fn hit(&self, point: Point) -> bool {
-        rounded_contains(self.cover, point)
-            || self
-                .surfaces
-                .iter()
-                .any(|s| s.opacity > 0.01 && rounded_contains(s.rect, point))
+        rounded_contains(
+            self.cover,
+            design::artwork_radius(self.cover.width()),
+            point,
+        ) || self
+            .surfaces
+            .iter()
+            .any(|s| s.opacity > 0.01 && rounded_contains(s.rect, s.radius, point))
     }
 }
 
-fn rounded_contains(rect: Rect, point: Point) -> bool {
+fn rounded_contains(rect: Rect, radius: f32, point: Point) -> bool {
     if !rect.contains(point) {
         return false;
     }
-    let r = RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let r = radius.min(rect.width() * 0.5).min(rect.height() * 0.5);
     let center = Point::new(
         point.x.clamp(rect.left() + r, rect.right() - r),
         point.y.clamp(rect.top() + r, rect.bottom() - r),
@@ -542,8 +554,10 @@ impl Plan {
             } else {
                 translation_height
             };
+            let original_rect = Rect::from_min_size(pos + Vec2::new(ox, original_y), original.size);
             surfaces.push(Surface {
-                rect: Rect::from_min_size(pos + Vec2::new(ox, original_y), original.size),
+                rect: original_rect,
+                radius: design::surface_radius(original_rect.width(), original_rect.height()),
                 opacity: entry.opacity,
                 role: if self.voices[*i].background {
                     Role::Backing
@@ -558,18 +572,20 @@ impl Plan {
             });
             if let Some(tr) = &entry.prepared.translation {
                 let tx = if self.right { size.x - tr.size.x } else { 0.0 };
-                surfaces.push(Surface {
-                    rect: Rect::from_min_size(
-                        pos + Vec2::new(
-                            tx,
-                            if placement.direction.bottom {
-                                original.size.y + RELATED_GAP
-                            } else {
-                                0.0
-                            },
-                        ),
-                        tr.size,
+                let tr_rect = Rect::from_min_size(
+                    pos + Vec2::new(
+                        tx,
+                        if placement.direction.bottom {
+                            original.size.y + RELATED_GAP
+                        } else {
+                            0.0
+                        },
                     ),
+                    tr.size,
+                );
+                surfaces.push(Surface {
+                    rect: tr_rect,
+                    radius: design::surface_radius(tr_rect.width(), tr_rect.height()),
                     opacity: entry.opacity,
                     role: Role::Translation,
                     tint: self.voices[*i].tint,
@@ -658,5 +674,44 @@ mod tests {
             scene.surfaces[0].content.as_ref().unwrap().text.as_ref(),
             "world"
         );
+    }
+
+    #[test]
+    fn surfaces_receive_proportional_radii_by_role() {
+        let lyrics = Arc::new(
+            crate::parse(
+                r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>
+                    <p begin="0s" end="4s">Lead line<span ttm:role="x-translation" xml:lang="zh-CN">翻译</span><span ttm:role="x-bg" begin="0s" end="4s">backing</span></p>
+                </body></tt>"#,
+            )
+            .unwrap(),
+        );
+        let mut plan = Plan::build(lyrics, 400.0, false, None);
+        let placement = Placement {
+            anchor: Point::new(40.0, 200.0),
+            direction: Direction {
+                right: false,
+                bottom: true,
+            },
+        };
+        let scene = plan.update(&FixedText, 500, Instant::now(), placement, true);
+        let lead = scene
+            .surfaces
+            .iter()
+            .find(|s| s.role == Role::Lead)
+            .unwrap();
+        let backing = scene
+            .surfaces
+            .iter()
+            .find(|s| s.role == Role::Backing)
+            .unwrap();
+        let trans = scene
+            .surfaces
+            .iter()
+            .find(|s| s.role == Role::Translation)
+            .unwrap();
+        assert_eq!(lead.radius, 14.0);
+        assert_eq!(backing.radius, 9.0);
+        assert_eq!(trans.radius, 8.0);
     }
 }

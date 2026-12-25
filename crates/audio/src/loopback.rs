@@ -202,9 +202,9 @@ impl Drop for Capture {
     }
 }
 
-/// Verified Apple executables only; choose independent roots to avoid capturing a
+/// Verified matching executables only; choose independent roots to avoid capturing a
 /// child twice when both the UI and agent have audio sessions.
-pub(super) fn roots() -> windows::core::Result<Vec<u32>> {
+pub(super) fn roots(matcher: &dyn super::ProcessMatcher) -> windows::core::Result<Vec<u32>> {
     let mut processes = Vec::new();
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
@@ -223,8 +223,7 @@ pub(super) fn roots() -> windows::core::Result<Vec<u32>> {
             processes.push((
                 entry.th32ProcessID,
                 entry.th32ParentProcessID,
-                name.eq_ignore_ascii_case("AppleMusic.exe")
-                    || name.eq_ignore_ascii_case("AMPLibraryAgent.exe"),
+                matcher.matches_exe_name(&name),
             ));
             next = Process32NextW(snapshot, &mut entry);
         }
@@ -232,7 +231,7 @@ pub(super) fn roots() -> windows::core::Result<Vec<u32>> {
     }
     let verified: Vec<u32> = processes
         .iter()
-        .filter_map(|(pid, _, named)| (*named && super::is_apple_music(*pid)).then_some(*pid))
+        .filter_map(|(pid, _, named)| (*named && super::matches_pid(*pid, matcher)).then_some(*pid))
         .collect();
     let parents: Vec<_> = processes
         .iter()

@@ -3,7 +3,10 @@ mod render;
 mod state;
 mod window;
 
-use crate::{audio::Meter, config, playback};
+use crate::{
+    audio::{AppleMusicMatcher, Meter},
+    config, playback,
+};
 use amlyric_core::geom::Point;
 use raw_window_handle::HasWindowHandle;
 use render::Renderer;
@@ -50,9 +53,14 @@ impl Host {
         let cfg = config::load();
         let shared = playback::shared();
         let wake_pb = proxy.clone();
-        let worker = playback::spawn_notifying(shared.clone(), move || {
-            let _ = wake_pb.send_event(AppEvent::Wake);
-        });
+        let worker = playback::spawn_with(
+            shared.clone(),
+            playback::default_players(),
+            playback::default_lyrics_providers(),
+            move || {
+                let _ = wake_pb.send_event(AppEvent::Wake);
+            },
+        );
         let wake_fn: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = proxy.send_event(AppEvent::Wake);
         });
@@ -60,7 +68,7 @@ impl Host {
         Self {
             shared,
             _worker: worker,
-            meter: Meter::new(),
+            meter: Meter::with_matcher(Arc::new(AppleMusicMatcher)),
             state: AppState::new(cfg, Some(wake_fn)),
             window: None,
             hwnd: None,

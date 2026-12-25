@@ -131,8 +131,8 @@ final class BubbleView: NSView {
             if let coverGlowImage {
                 MeshRenderer.drawUpright(coverGlowImage, in: bounds, context: context)
             }
-            let path = CGPath(roundedRect: coverRect, cornerWidth: Layout.RADIUS,
-                              cornerHeight: Layout.RADIUS, transform: nil)
+            let path = CGPath(roundedRect: coverRect, cornerWidth: surface.radius,
+                              cornerHeight: surface.radius, transform: nil)
             context.saveGState()
             context.addPath(path)
             context.clip()
@@ -149,12 +149,13 @@ final class BubbleView: NSView {
                 circle.lineWidth = 1
                 circle.stroke()
             }
-            paintRim(into: context, bounds: coverRect, topAlpha: 0.10, bottomAlpha: 0.03)
+            paintRim(into: context, bounds: coverRect, radius: surface.radius,
+                     topAlpha: 0.10, bottomAlpha: 0.03)
             context.restoreGState()
             return
         }
-        let path = CGPath(roundedRect: bounds, cornerWidth: Layout.RADIUS,
-                          cornerHeight: Layout.RADIUS, transform: nil)
+        let path = CGPath(roundedRect: bounds, cornerWidth: surface.radius,
+                          cornerHeight: surface.radius, transform: nil)
         context.addPath(path)
         context.clip()
         MeshRenderer.paint(fieldImage: fieldImage, rect: surface.rect, mesh: surface.mesh,
@@ -164,16 +165,18 @@ final class BubbleView: NSView {
             TextRenderer.draw(content, tint: surface.tint, in: bounds)
             textOrigin = TextRenderer.textOrigin(content, in: bounds)
         }
-        paintRim(into: context, bounds: bounds, topAlpha: 0.13, bottomAlpha: 0.03)
+        paintRim(into: context, bounds: bounds, radius: surface.radius,
+                 topAlpha: 0.13, bottomAlpha: 0.03)
     }
 
-    private func paintRim(into context: CGContext, bounds: CGRect,
+    private func paintRim(into context: CGContext, bounds: CGRect, radius: CGFloat,
                           topAlpha: CGFloat, bottomAlpha: CGFloat) {
         let rimBounds = bounds.insetBy(dx: 0.5, dy: 0.5)
         guard rimBounds.width > 2, rimBounds.height > 2 else { return }
+        let rimRadius = Layout.innerStrokeRadius(outer: radius, inset: 0.5)
         let rimPath = CGPath(roundedRect: rimBounds,
-                             cornerWidth: max(Layout.RADIUS - 0.5, 1),
-                             cornerHeight: max(Layout.RADIUS - 0.5, 1),
+                             cornerWidth: rimRadius,
+                             cornerHeight: rimRadius,
                              transform: nil)
         let colours = [
             NSColor(calibratedWhite: 1, alpha: topAlpha).cgColor,
@@ -257,7 +260,8 @@ final class BubbleView: NSView {
             if strip.contains(local) { return super.hitTest(point) }
         }
         guard target.contains(local) else { return nil }
-        let radius = min(Layout.RADIUS, target.width / 2, target.height / 2)
+        let baseRadius = surface?.radius ?? Layout.surfaceRadius(size: target.size)
+        let radius = min(baseRadius, target.width / 2, target.height / 2)
         let centre = CGPoint(
             x: min(max(local.x, target.minX + radius), target.maxX - radius),
             y: min(max(local.y, target.minY + radius), target.maxY - radius))

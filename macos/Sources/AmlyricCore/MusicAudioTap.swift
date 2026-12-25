@@ -47,12 +47,14 @@ public final class MusicAudioTap {
     private var frames = 0
     private var callbacks = 0
 
-    /// `pid` is for diagnostics only (`amlyric audio --pid`); production always
-    /// taps 「音乐」.
+    /// `pid` is for diagnostics only (`amlyric audio --pid`); production taps
+    /// the first running app matching `bundleIdentifiers`.
     private let targetPid: pid_t?
+    private let bundleIdentifiers: [String]
 
-    public init(pid: pid_t? = nil) {
+    public init(pid: pid_t? = nil, bundleIdentifiers: [String] = ["com.apple.Music"]) {
         targetPid = pid
+        self.bundleIdentifiers = bundleIdentifiers
     }
 
     deinit { stop() }
@@ -80,7 +82,7 @@ public final class MusicAudioTap {
             lock.lock()
             nextTargetCheck = now.addingTimeInterval(2)
             lock.unlock()
-            if MusicAudioTap.musicPid() != tapped {
+            if matchedPid() != tapped {
                 stop()
                 create()
                 return
@@ -92,9 +94,10 @@ public final class MusicAudioTap {
         create()
     }
 
-    private static func musicPid() -> pid_t? {
-        NSWorkspace.shared.runningApplications
-            .first { $0.bundleIdentifier == "com.apple.Music" }?
+    private func matchedPid() -> pid_t? {
+        let targets = Set(bundleIdentifiers)
+        return NSWorkspace.shared.runningApplications
+            .first { $0.bundleIdentifier.map(targets.contains) ?? false }?
             .processIdentifier
     }
 
@@ -191,8 +194,8 @@ public final class MusicAudioTap {
         let pid: pid_t
         if let targetPid {
             pid = targetPid
-        } else if let music = MusicAudioTap.musicPid() {
-            pid = music
+        } else if let matched = matchedPid() {
+            pid = matched
         } else {
             fail("waiting_for_music")
             return

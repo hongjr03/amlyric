@@ -26,7 +26,8 @@ final class WindowPool {
                uiScale: CGFloat = 1, dockEdge: DockEdge? = nil, isTucked: Bool = false) {
         let field = MeshRenderer.fieldRect(cover: scene.cover)
         var specs: [(String, Surface, Bool)] = [
-            ("cover", Surface(id: "cover", rect: scene.cover, opacity: 1, role: .status,
+            ("cover", Surface(id: "cover", rect: scene.cover, radius: scene.coverRadius,
+                              opacity: 1, role: .status,
                               tint: .white, mesh: 1, content: nil), true),
         ]
         for surface in surfaces {

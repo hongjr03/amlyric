@@ -60,10 +60,12 @@ enum CoreFFICheck {
         let scene = plan.update(ms: 500, now: 1000, placement: placement,
                                 reduced: true, measurer: measurer)
         try equal(scene.cover, CGRect(x: 40, y: 100, width: 64, height: 64), "cover rect")
+        try equal(scene.coverRadius, 14, "cover radius")
         try equal(scene.surfaces.count, 1, "one lead")
         let lead = scene.surfaces[0]
         try equal(lead.role, .lead, "role")
         try equal(lead.voice, 0, "voice")
+        try equal(lead.radius, 14, "lead radius")
         try equal(lead.content?.text, "abc def", "text")
         try equal(lead.content?.size, 29, "size")
         try equal(lead.rect.minY, scene.cover.minY, "baseline")

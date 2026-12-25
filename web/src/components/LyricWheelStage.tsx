@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { motion, useMotionValue, useMotionValueEvent, useSpring } from 'motion/react';
 import type { CoverAssets, LyricLineItem } from '../providers/types';
+import { artworkRadius, DESIGN_TOKENS, surfaceRadius } from '../render/design';
 import type { CardMetadata, CoverSide } from '../render/types';
 
 export type VerticalDirection = 'top' | 'bottom';
@@ -33,12 +34,21 @@ interface LyricWheelStageProps {
   previewExportOnly: boolean;
 }
 
-const COVER_SIZE = 64;
-const GLOW_PAD = 26;
-const SPINE_GAP = 14;
-const RELATED_GAP = 4;
-const LINE_GAP = 10;
-const BUBBLE_RADIUS = 14;
+const COVER_SIZE = DESIGN_TOKENS.coverSize;
+const GLOW_PAD = DESIGN_TOKENS.coverGlowPad;
+const SPINE_GAP = DESIGN_TOKENS.padX;
+const RELATED_GAP = DESIGN_TOKENS.relatedGap;
+const LINE_GAP = DESIGN_TOKENS.groupGap;
+const COVER_RADIUS = artworkRadius(COVER_SIZE);
+const LEAD_RADIUS = surfaceRadius(300, COVER_SIZE);
+const TRANS_RADIUS = surfaceRadius(
+  200,
+  Math.ceil(DESIGN_TOKENS.typeTranslation * DESIGN_TOKENS.lineHeightRatio + DESIGN_TOKENS.padY * 2),
+);
+const META_RADIUS = surfaceRadius(
+  180,
+  Math.ceil(DESIGN_TOKENS.typeMetaTitle * DESIGN_TOKENS.lineHeightRatio + DESIGN_TOKENS.padY * 2),
+);
 const AURORA_W = 1200;
 const AURORA_H = 1000;
 
@@ -677,7 +687,7 @@ export function LyricWheelStage({
               className="aurora-bubble wheel-empty-bubble"
               style={
                 {
-                  borderRadius: `${BUBBLE_RADIUS}px`,
+                  borderRadius: `${LEAD_RADIUS}px`,
                   backgroundImage: auroraUrl ? `url("${auroraUrl}")` : undefined,
                   backgroundSize: `${AURORA_W}px ${AURORA_H}px`,
                   backgroundPosition: `${auroraOriginX - lyricColLeft}px ${auroraOriginY - coverY}px`,
@@ -718,7 +728,7 @@ export function LyricWheelStage({
                     }`}
                     style={
                       {
-                        borderRadius: `${BUBBLE_RADIUS}px`,
+                        borderRadius: `${LEAD_RADIUS}px`,
                         backgroundImage: auroraUrl ? `url("${auroraUrl}")` : undefined,
                         backgroundSize: `${AURORA_W}px ${AURORA_H}px`,
                         backgroundPosition: `${auroraOriginX - lyricColLeft}px calc(${auroraOriginY - leadTopPx}px - var(--wheel-y, ${coverY}px))`,
@@ -744,7 +754,7 @@ export function LyricWheelStage({
                       {
                         marginTop: translationAbove ? 0 : `${RELATED_GAP}px`,
                         marginBottom: translationAbove ? `${RELATED_GAP}px` : 0,
-                        borderRadius: `${BUBBLE_RADIUS}px`,
+                        borderRadius: `${TRANS_RADIUS}px`,
                         backgroundImage: auroraUrl ? `url("${auroraUrl}")` : undefined,
                         backgroundSize: `${AURORA_W}px ${AURORA_H}px`,
                         backgroundPosition: `${auroraOriginX - lyricColLeft}px calc(${auroraOriginY - transTopPx}px - var(--wheel-y, ${coverY}px))`,
@@ -846,7 +856,7 @@ export function LyricWheelStage({
                     left: `${coverSide === 'left' ? coverX + COVER_SIZE : coverX}px`,
                     transform: coverSide === 'left' ? 'translateX(-100%)' : 'none',
                     maxWidth: '180px',
-                    borderRadius: `${BUBBLE_RADIUS}px`,
+                    borderRadius: `${META_RADIUS}px`,
                     fontSize: `${entry.fontSize}px`,
                     color: entry.color,
                     backgroundImage: auroraUrl ? `url("${auroraUrl}")` : undefined,
@@ -891,7 +901,7 @@ export function LyricWheelStage({
           style={{
             width: COVER_SIZE,
             height: COVER_SIZE,
-            borderRadius: BUBBLE_RADIUS,
+            borderRadius: COVER_RADIUS,
           }}
           onPointerDown={handleCoverPointerDown}
           onDragStart={(e) => e.preventDefault()}

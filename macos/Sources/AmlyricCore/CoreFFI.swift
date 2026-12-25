@@ -35,6 +35,7 @@ public enum CoreFFI {
     public struct Surface: Equatable, Sendable {
         public let id: String
         public let rect: CGRect
+        public let radius: CGFloat
         public let opacity: CGFloat
         public let role: Role
         public let tint: [Float]
@@ -42,10 +43,11 @@ public enum CoreFFI {
         public let voice: UInt32
         public let content: Content?
 
-        public init(id: String, rect: CGRect, opacity: CGFloat, role: Role,
+        public init(id: String, rect: CGRect, radius: CGFloat? = nil, opacity: CGFloat, role: Role,
                     tint: [Float], mesh: CGFloat, voice: UInt32, content: Content?) {
             self.id = id
             self.rect = rect
+            self.radius = radius ?? Layout.surfaceRadius(size: rect.size)
             self.opacity = opacity
             self.role = role
             self.tint = tint
@@ -57,10 +59,12 @@ public enum CoreFFI {
 
     public struct Scene: Equatable, Sendable {
         public var cover: CGRect
+        public var coverRadius: CGFloat
         public var surfaces: [Surface]
 
-        public init(cover: CGRect, surfaces: [Surface]) {
+        public init(cover: CGRect, coverRadius: CGFloat? = nil, surfaces: [Surface]) {
             self.cover = cover
+            self.coverRadius = coverRadius ?? Layout.artworkRadius(side: cover.width)
             self.surfaces = surfaces
         }
     }
@@ -187,7 +191,7 @@ public enum CoreFFI {
             let converted = surfaces.prefix(written).enumerated().map { index, surface in
                 Self.surface(surface, fallbackID: "app:\(index)")
             }
-            return Scene(cover: cover, surfaces: converted)
+            return Scene(cover: cover, coverRadius: CGFloat(scene.cover_radius), surfaces: converted)
         }
 
         private static func surface(_ raw: AmlyricSurface, fallbackID: String) -> Surface {
@@ -211,6 +215,7 @@ public enum CoreFFI {
                 id: id,
                 rect: CGRect(x: CGFloat(raw.x), y: CGFloat(raw.y),
                              width: CGFloat(raw.width), height: CGFloat(raw.height)),
+                radius: CGFloat(raw.radius),
                 opacity: CGFloat(raw.opacity),
                 role: role,
                 tint: [raw.tint.0, raw.tint.1, raw.tint.2],

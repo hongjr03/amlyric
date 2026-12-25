@@ -27,14 +27,41 @@ public struct RGB: Equatable, Sendable {
     public var floats: [Float] { [Float(r), Float(g), Float(b)] }
 }
 
-/// Layout constants shared with the Rust core; the extra padding pair only
-/// matters to the platform renderer.
+/// Layout constants and proportional radius rules shared with the Rust core;
+/// the extra glow padding only matters to the platform renderer.
 public enum Layout {
     public static let COVER: CGFloat = 64
     public static let COVER_GLOW_PAD: CGFloat = 26
     public static let RADIUS: CGFloat = 14
     public static let HORIZONTAL: CGFloat = 14
     public static let VERTICAL: CGFloat = 8
+    public static let CORNER_RATIO: CGFloat = 0.22
+    public static let RADIUS_MIN: CGFloat = 6
+    public static let BUBBLE_RADIUS_MAX: CGFloat = 16
+    public static let ARTWORK_RADIUS_MAX: CGFloat = 28
+
+    public static func surfaceRadius(width: CGFloat, height: CGFloat) -> CGFloat {
+        let minSide = max(min(width, height), 0)
+        return min(max((minSide * CORNER_RATIO).rounded(), RADIUS_MIN), min(BUBBLE_RADIUS_MAX, minSide * 0.5))
+    }
+
+    public static func surfaceRadius(size: CGSize) -> CGFloat {
+        surfaceRadius(width: size.width, height: size.height)
+    }
+
+    public static func artworkRadius(side: CGFloat) -> CGFloat {
+        let clamped = max(side, 0)
+        let raw = min(clamped * CORNER_RATIO, RADIUS + max(clamped - COVER, 0) * 0.065)
+        return min(max(raw.rounded(), RADIUS_MIN), min(ARTWORK_RADIUS_MAX, clamped * 0.5))
+    }
+
+    public static func concentricRadius(outer: CGFloat, inset: CGFloat) -> CGFloat {
+        max(outer - inset, RADIUS_MIN)
+    }
+
+    public static func innerStrokeRadius(outer: CGFloat, inset: CGFloat) -> CGFloat {
+        max(outer - inset, 1)
+    }
 }
 
 /// Monotonic seconds; the same clock Apple Events and the FFI handles use.

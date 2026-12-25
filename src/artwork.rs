@@ -1,15 +1,18 @@
-//! Current native artwork acquisition and blur preparation off the UI thread.
+//! Current artwork acquisition and blur preparation off the UI thread.
 mod cache;
-use crate::playback::NativeArtwork;
+use crate::playback::ArtworkRef;
 use amlyric_core::{aurora, cover::Cover as CoverData};
 use std::{
-    io::Cursor,
+    fs,
+    io::{Cursor, Read},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
 };
+
+const MAX_ARTWORK_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Cover {
@@ -21,10 +24,43 @@ pub struct Cover {
     pub source: CoverData,
 }
 
+/// Loads raw image bytes for a generic [`ArtworkRef`].
+pub trait ArtworkProvider: Send + Sync + 'static {
+    fn load(&self, reference: &ArtworkRef) -> Option<Vec<u8>>;
+}
+
+/// Default artwork provider supporting inline bytes, local file paths, and
+/// Apple Music Windows native cache entries.
+pub struct DefaultArtworkProvider;
+
+impl ArtworkProvider for DefaultArtworkProvider {
+    fn load(&self, reference: &ArtworkRef) -> Option<Vec<u8>> {
+        match reference {
+            ArtworkRef::InlineBytes { bytes, .. } => {
+                (bytes.len() as u64 <= MAX_ARTWORK_BYTES).then(|| bytes.to_vec())
+            }
+            ArtworkRef::FilePath(path) => {
+                let file = fs::File::open(path).ok()?;
+                let meta = file.metadata().ok()?;
+                if !meta.is_file() || meta.len() > MAX_ARTWORK_BYTES {
+                    return None;
+                }
+                let mut buf = Vec::with_capacity(meta.len() as usize);
+                file.take(MAX_ARTWORK_BYTES + 1)
+                    .read_to_end(&mut buf)
+                    .ok()?;
+                (buf.len() as u64 <= MAX_ARTWORK_BYTES).then_some(buf)
+            }
+            ArtworkRef::AppleMusicNative(native) => cache::load(native),
+        }
+    }
+}
+
 static JOBS: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Artwork {
-    key: Option<(String, NativeArtwork)>,
+    provider: Arc<dyn ArtworkProvider>,
+    key: Option<(String, ArtworkRef)>,
     pending: Option<mpsc::Receiver<Option<Cover>>>,
     pub cover: Option<Cover>,
     retry_at: std::time::Instant,
@@ -33,7 +69,15 @@ pub struct Artwork {
 
 impl Artwork {
     pub fn new(on_loaded: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        Self::with_provider(Arc::new(DefaultArtworkProvider), on_loaded)
+    }
+
+    pub fn with_provider(
+        provider: Arc<dyn ArtworkProvider>,
+        on_loaded: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
         Self {
+            provider,
             key: None,
             pending: None,
             cover: None,
@@ -42,7 +86,7 @@ impl Artwork {
         }
     }
 
-    pub fn update(&mut self, track: &str, resource: Option<&NativeArtwork>) -> bool {
+    pub fn update(&mut self, track: &str, resource: Option<&ArtworkRef>) -> bool {
         let key = resource.map(|key| (track.to_owned(), key.clone()));
         let mut changed = key != self.key;
         if changed {
@@ -78,6 +122,7 @@ impl Artwork {
         {
             let (tx, rx) = mpsc::channel();
             let wake = self.on_loaded.clone();
+            let provider = Arc::clone(&self.provider);
             self.pending = Some(rx);
             std::thread::spawn(move || {
                 struct Slot;
@@ -87,7 +132,7 @@ impl Artwork {
                     }
                 }
                 let _slot = Slot;
-                let _ = tx.send(load(&resource));
+                let _ = tx.send(provider.load(&resource).and_then(|bytes| decode(&bytes)));
                 if let Some(wake) = wake {
                     wake();
                 }
@@ -97,12 +142,8 @@ impl Artwork {
     }
 }
 
-fn load(resource: &NativeArtwork) -> Option<Cover> {
-    decode(&cache::load(resource)?)
-}
-
 fn decode(bytes: &[u8]) -> Option<Cover> {
-    if bytes.len() > 4 * 1024 * 1024 {
+    if bytes.len() as u64 > MAX_ARTWORK_BYTES {
         return None;
     }
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
@@ -129,13 +170,14 @@ fn decode(bytes: &[u8]) -> Option<Cover> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::playback::NativeArtwork;
 
     #[test]
     fn obsolete_artwork_job_cannot_restore_a_cover_after_identity_loss() {
-        let resource = NativeArtwork {
+        let resource = ArtworkRef::AppleMusicNative(NativeArtwork {
             library_id: 42,
             artwork_id: "874F2145-5D3F-47ED-81AC-797D092DC321".into(),
-        };
+        });
         let mut artwork = Artwork::new(None);
         let (tx, rx) = mpsc::channel();
         artwork.key = Some(("native:123:1".into(), resource));
@@ -157,5 +199,22 @@ mod tests {
         );
         assert!(!artwork.update("", None));
         assert!(artwork.cover.is_none());
+    }
+
+    #[test]
+    fn default_provider_loads_inline_bytes_and_enforces_size_limit() {
+        let provider = DefaultArtworkProvider;
+        let payload: Arc<[u8]> = Arc::from(vec![42u8; 16]);
+        let inline = ArtworkRef::InlineBytes {
+            sha256: [7; 32],
+            bytes: payload,
+        };
+        assert_eq!(provider.load(&inline).unwrap().len(), 16);
+
+        let oversized = ArtworkRef::InlineBytes {
+            sha256: [9; 32],
+            bytes: Arc::from(vec![0u8; (MAX_ARTWORK_BYTES + 1) as usize]),
+        };
+        assert!(provider.load(&oversized).is_none());
     }
 }

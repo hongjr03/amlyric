@@ -1,15 +1,35 @@
-//! Platform-neutral core: lyric model, TTML, playback clock, bubble geometry,
-//! cover pixels, voice tones, spectrum analysis and fluid artwork background.
+//! Platform-neutral core: lyric model, TTML/LRC, playback clock, design tokens,
+//! bubble geometry, cover pixels, voice tones, spectrum analysis and fluid artwork background.
 pub mod aurora;
 pub mod clock;
 pub mod cover;
+pub mod design;
 pub mod geom;
 pub mod layout;
+mod lrc;
 pub mod spectrum;
 pub mod tones;
 mod ttml;
+pub use lrc::parse as parse_lrc;
 use serde::{Deserialize, Serialize};
 pub use ttml::parse;
+pub use ttml::parse as parse_ttml;
+
+/// Supported lyric document formats parsed into the shared [`Lyrics`] model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsFormat {
+    Ttml,
+    Lrc,
+}
+
+/// Parses a lyric document in the specified format into [`Lyrics`].
+pub fn parse_format(format: LyricsFormat, input: &str) -> Option<Lyrics> {
+    match format {
+        LyricsFormat::Ttml => ttml::parse(input),
+        LyricsFormat::Lrc => lrc::parse(input),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Syllable {
@@ -28,7 +48,7 @@ pub struct Line {
     pub text: String,
     pub translation: Option<String>,
     pub key: String,
-    /// TTML agent IDs, inherited from the containing paragraph/div.
+    /// Voice/singer identifiers (e.g. TTML `ttm:agent` IDs), inherited from parent div/p.
     #[serde(default)]
     pub agents: Vec<String>,
     pub syllables: Vec<Syllable>,

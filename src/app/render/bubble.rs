@@ -4,8 +4,9 @@ use super::{
 };
 use amlyric_core::{
     aurora::{AuroraUniforms, BLUR_SIDE, neutral_blur},
+    design,
     geom::{Point, Rect, Vec2},
-    layout::{RADIUS, Role, Scene},
+    layout::{Role, Scene},
 };
 use windows::{
     Win32::Graphics::{
@@ -189,7 +190,7 @@ impl BubblePass {
         upload_dynamic(context, &self.uniforms, &uniform_bytes);
 
         let field = Rect::from_center_size(scene.cover.min, Vec2::new(1200.0, 1000.0));
-        let radius_px = RADIUS * scale;
+        let cover_radius_px = design::artwork_radius(scene.cover.width()) * scale;
         self.staging.clear();
         let mut count = 0usize;
 
@@ -203,7 +204,12 @@ impl BubblePass {
             ],
             uv_rect: [0.0, 0.0, 1.0, 1.0],
             tint_opacity: [1.0, 1.0, 1.0, 1.0],
-            flags: [radius_px, 1.0, 0.0, if self.has_cover { 1.0 } else { 0.0 }],
+            flags: [
+                cover_radius_px,
+                1.0,
+                0.0,
+                if self.has_cover { 1.0 } else { 0.0 },
+            ],
         };
         cover_inst.write_bytes(&mut self.staging);
         count += 1;
@@ -247,7 +253,7 @@ impl BubblePass {
                     surface.opacity,
                 ],
                 flags: [
-                    radius_px,
+                    surface.radius * scale,
                     0.0,
                     if surface.role != Role::Lead { 1.0 } else { 0.0 },
                     cover_side,

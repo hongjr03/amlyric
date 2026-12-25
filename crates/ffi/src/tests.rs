@@ -81,7 +81,20 @@ fn abi_round_trips_plan_aurora_spectrum_and_clock() {
             surfaces.len(),
         );
         assert_eq!(written, 2);
+        assert_eq!(scene.cover_radius, 14.0);
+        assert_eq!(surfaces[0].radius, 14.0);
+        assert_eq!(surfaces[1].radius, 9.0);
+        assert_eq!(amlyric_design_surface_radius(200.0, 36.0), 8.0);
+        assert_eq!(amlyric_design_artwork_radius(176.0), 21.0);
         assert!((amlyric_plan_sung_units(plan, 0, 1000.0) - 1.0).abs() < 0.001);
+
+        let lrc = "[00:01.00]Hello\n[00:03.00]World";
+        let lrc_lyrics = amlyric_lyrics_parse_format(AMLYRIC_FORMAT_LRC, lrc.as_ptr(), lrc.len());
+        assert!(!lrc_lyrics.is_null());
+        assert_eq!(amlyric_lyrics_line_count(lrc_lyrics), 2);
+        assert_eq!(amlyric_lyrics_quality(lrc_lyrics), 0);
+        amlyric_lyrics_free(lrc_lyrics);
+        assert!(amlyric_lyrics_parse_format(99, lrc.as_ptr(), lrc.len()).is_null());
 
         let spectrum = amlyric_spectrum_new();
         for i in 0..4096 {

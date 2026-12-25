@@ -263,3 +263,18 @@ public final class ClientCache {
         return nil
     }
 }
+
+extension ClientCache: LyricProvider {
+    public var id: String { "client_cache" }
+
+    public func prepareForTrackChange() {
+        _ = index(force: true)
+    }
+
+    public func resolve(for descriptor: TrackDescriptor, force: Bool) -> LyricResolution? {
+        guard let (asset, kind) = asset(for: descriptor, force: force),
+              let parsed = Lyrics(ttml: asset.ttml)
+        else { return nil }
+        return LyricResolution(lyrics: parsed, match: kind, source: id, catalogID: asset.catalogID)
+    }
+}

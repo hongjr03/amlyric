@@ -79,7 +79,8 @@ fn status(seconds: u64) {
             "{}",
             serde_json::json!({
                 "phase": phase,
-                "source": snap.map(|_| "native"),
+                "source": snap.map(|s| s.player_id.as_str()),
+                "player": snap.map(|s| s.player_name.as_str()),
                 "song_id": snap.and_then(|s| s.song_id.as_deref()),
                 "queue_id": snap.and_then(|s| s.queue_id.as_deref()),
                 "playing": snap.map(|s| s.playing),
@@ -87,8 +88,9 @@ fn status(seconds: u64) {
                 "quality": quality,
                 "lines": lines,
                 "timed_units": units,
-                "native_artwork": snap.is_some_and(|s| s.native_artwork.is_some()),
-                "lyric_source": snap.and_then(|s| s.lyric_source),
+                "native_artwork": snap.is_some_and(|s| s.artwork.is_some()),
+                "lyric_source": snap.and_then(|s| s.lyric_source.as_ref()),
+                "lyric_provider": snap.and_then(|s| s.lyric_provider.as_deref()),
             })
         );
     }

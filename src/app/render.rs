@@ -157,7 +157,7 @@ pub(super) fn create_rgba_texture(
 pub fn compute_scene_bounds(scene: &Scene, scale: f32, desktop: [u32; 2]) -> (i32, i32, u32, u32) {
     let dw = desktop[0].max(1) as i32;
     let dh = desktop[1].max(1) as i32;
-    let cover_pad = 28.0 * scale;
+    let cover_pad = (amlyric_core::design::COVER_GLOW_PAD + 2.0) * scale;
     let surf_pad = 4.0 * scale;
 
     let mut min_x = scene.cover.left() * scale - cover_pad;
@@ -243,11 +243,8 @@ impl Renderer {
             .cast::<IDXGIFactory6>()
             .ok()
             .and_then(|f6| unsafe {
-                f6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
-                    0,
-                    DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-                )
-                .ok()
+                f6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)
+                    .ok()
             })
             .and_then(|a| a.cast::<IDXGIAdapter>().ok());
 
@@ -331,9 +328,7 @@ impl Renderer {
             MIN_SWAP_DIM.min(desktop_size[1]),
         ];
 
-        let dxgi_device: IDXGIDevice = device
-            .cast()
-            .map_err(|e| format!("dxgi device: {e}"))?;
+        let dxgi_device: IDXGIDevice = device.cast().map_err(|e| format!("dxgi device: {e}"))?;
         let dcomp: IDCompositionDevice = unsafe {
             DCompositionCreateDevice(&dxgi_device).map_err(|e| format!("dcomp device: {e}"))?
         };
@@ -514,7 +509,8 @@ impl Renderer {
                 .OMSetBlendState(&self.blend_state, None, 0xffff_ffff);
             self.context
                 .IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            self.context.ClearRenderTargetView(rtv, &[0.0, 0.0, 0.0, 0.0]);
+            self.context
+                .ClearRenderTargetView(rtv, &[0.0, 0.0, 0.0, 0.0]);
         }
         self.bubbles.draw(&self.context);
         self.text.draw(&self.context);
@@ -541,6 +537,7 @@ mod tests {
     fn test_surface(min: [f32; 2], size: [f32; 2], opacity: f32) -> Surface {
         Surface {
             rect: Rect::from_min_size(Point::new(min[0], min[1]), Vec2::new(size[0], size[1])),
+            radius: amlyric_core::design::surface_radius(size[0], size[1]),
             opacity,
             role: Role::Lead,
             tint: [1.0; 3],

@@ -9,6 +9,7 @@ use crate::{
 use amlyric_core::{
     aurora::{Aurora, AuroraUniforms},
     cover::Cover as CoverData,
+    design,
     geom::{Point, Rect, Vec2},
     layout::{self, Direction, Placement, Plan, Role, Scene, Surface, TextContent, TextEngine},
     spectrum::Audio,
@@ -19,14 +20,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EDGE_MARGIN: f32 = 14.0;
+const EDGE_MARGIN: f32 = design::EDGE_MARGIN;
 const DOCK_SNAP: f32 = 10.0;
 const PEEK_MARGIN: f32 = 8.0;
 // Strictly narrower than the 13pt gap between screen edge and tucked lyric bubble.
 const PEEK_TRIGGER_W: f32 = 12.0;
 const PEEK_KEEP_W: f32 = PEEK_MARGIN + layout::COVER + 10.0;
 const PEEK_LEAVE_GRACE: Duration = Duration::from_millis(220);
-const COVER_META_MAX_W: f32 = 180.0;
+const COVER_META_MAX_W: f32 = design::META_MAX_WIDTH;
 const COVER_HOVER_LEAVE_GRACE: Duration = Duration::from_millis(200);
 
 fn rounded_hit_cover(cover: Rect, p: Point) -> bool {
@@ -549,10 +550,10 @@ impl AppState {
             .unwrap_or(0);
         let playing = snap.is_some_and(|s| s.playing);
 
-        if self.artwork.update(
-            &view_state.track_key,
-            snap.and_then(|s| s.native_artwork.as_ref()),
-        ) {
+        if self
+            .artwork
+            .update(&view_state.track_key, snap.and_then(|s| s.artwork.as_ref()))
+        {
             self.aurora
                 .set_cover(self.artwork.cover.as_ref().map(|c| Arc::clone(&c.blur_128)));
             self.pending_upload = true;
@@ -621,14 +622,18 @@ impl AppState {
         };
 
         let status_msg = match view_state.phase {
-            Phase::NoPlayer => Some("等待 Apple Music"),
+            Phase::NoPlayer => Some(if view_state.waiting_label.is_empty() {
+                "等待播放器"
+            } else {
+                view_state.waiting_label.as_str()
+            }),
             Phase::SourceUnavailable => Some("无法读取播放信息"),
             Phase::NoLyrics | Phase::Ready(_) => None,
         };
         if let Some(message) = status_msg {
             let content = Arc::new(TextContent {
                 text: Arc::from(message),
-                size: 16.0,
+                size: design::TYPE_STATUS,
                 max_width: width - layout::HORIZONTAL * 2.0,
                 bold: false,
                 hant: false,
@@ -646,6 +651,7 @@ impl AppState {
             };
             scene.surfaces.push(Surface {
                 rect: Rect::from_min_size(Point::new(x, scene.cover.top()), size),
+                radius: design::surface_radius(size.x, size.y),
                 opacity: 1.0,
                 role: Role::Lead,
                 tint: [1.0; 3],
@@ -664,9 +670,9 @@ impl AppState {
             let slide_y = (1.0 - ease) * if below { -6.0 } else { 6.0 };
             let max_text_w = (COVER_META_MAX_W - layout::HORIZONTAL * 2.0).max(40.0);
             let items: [(&str, f32, bool); 3] = [
-                (&snap.title, 14.0, false),
-                (&snap.artist, 13.0, false),
-                (&snap.album, 12.5, false),
+                (&snap.title, design::TYPE_META_TITLE, false),
+                (&snap.artist, design::TYPE_META_ARTIST, false),
+                (&snap.album, design::TYPE_META_ALBUM, false),
             ];
             let text_right = match self.dock {
                 Some(DockEdge::Left) => false,
@@ -698,7 +704,9 @@ impl AppState {
                 let bw = (metrics.width + layout::HORIZONTAL * 2.0)
                     .ceil()
                     .min(COVER_META_MAX_W);
-                let bh = (metrics.lines.max(1) as f32 * size * 1.4 + layout::VERTICAL * 2.0).ceil();
+                let bh = (metrics.lines.max(1) as f32 * size * design::LINE_HEIGHT_RATIO
+                    + layout::VERTICAL * 2.0)
+                    .ceil();
                 let bx = if text_right {
                     scene.cover.right() - bw
                 } else {
@@ -718,6 +726,7 @@ impl AppState {
                 }
                 meta_surfaces.push(Surface {
                     rect: Rect::from_min_size(Point::new(bx, by + slide_y), Vec2::new(bw, bh)),
+                    radius: design::surface_radius(bw, bh),
                     opacity: ease,
                     role: Role::Translation,
                     tint: [1.0; 3],
@@ -856,6 +865,7 @@ mod tests {
             snap: None,
             phase: Phase::NoPlayer,
             track_key: String::new(),
+            waiting_label: "等待播放器".into(),
         };
         let out = state
             .step(Instant::now(), 1.0, &view, Levels::default(), &DummyText)
@@ -885,6 +895,8 @@ mod tests {
         let now = Instant::now();
         let view = ViewState {
             snap: Some(Snapshot {
+                player_id: "apple_music".into(),
+                player_name: "Apple Music".into(),
                 duration_ms: 10_000,
                 raw_ms: 1_000,
                 sampled_at: now,
@@ -894,12 +906,14 @@ mod tests {
                 title: "夜海".into(),
                 artist: "星野".into(),
                 album: "夏".into(),
-                native_lyrics: Some(lyrics.clone()),
+                lyrics: Some(lyrics.clone()),
                 lyric_source: None,
-                native_artwork: None,
+                lyric_provider: None,
+                artwork: None,
             }),
             phase: Phase::Ready(lyrics),
             track_key: "t1".into(),
+            waiting_label: "等待 Apple Music".into(),
         };
 
         // 1. Undocked (left-top area -> cover left, translation above): 3 metadata bubbles align flush to cover.right() growing outward.
@@ -993,6 +1007,8 @@ mod tests {
         let now = Instant::now();
         let view = ViewState {
             snap: Some(Snapshot {
+                player_id: "apple_music".into(),
+                player_name: "Apple Music".into(),
                 duration_ms: 10_000,
                 raw_ms: 1_000,
                 sampled_at: now,
@@ -1002,12 +1018,14 @@ mod tests {
                 title: "夜海".into(),
                 artist: "星野".into(),
                 album: "夏".into(),
-                native_lyrics: Some(lyrics.clone()),
+                lyrics: Some(lyrics.clone()),
                 lyric_source: None,
-                native_artwork: None,
+                lyric_provider: None,
+                artwork: None,
             }),
             phase: Phase::Ready(lyrics),
             track_key: "t1".into(),
+            waiting_label: "等待 Apple Music".into(),
         };
 
         // Cover sitting right on bottom safe line -> 0 metadata bubbles fit below it.

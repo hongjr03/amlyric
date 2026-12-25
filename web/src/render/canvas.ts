@@ -1,3 +1,4 @@
+import { innerStrokeRadius } from './design';
 import type { CardScene, LyricBlockScene, RenderAssets } from './types';
 
 function roundedRectPath(
@@ -74,7 +75,14 @@ function drawCoverWithGlow(
   coverRim.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
   ctx.strokeStyle = coverRim;
   ctx.lineWidth = 1;
-  roundedRectPath(ctx, cover.x + 0.5, cover.y + 0.5, cover.size - 1, cover.size - 1, cover.r);
+  roundedRectPath(
+    ctx,
+    cover.x + 0.5,
+    cover.y + 0.5,
+    cover.size - 1,
+    cover.size - 1,
+    innerStrokeRadius(cover.r, 0.5),
+  );
   ctx.stroke();
 }
 
@@ -131,7 +139,14 @@ function drawFloatingBubble(
   bubbleRim.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
   ctx.strokeStyle = bubbleRim;
   ctx.lineWidth = 1;
-  roundedRectPath(ctx, block.x + 0.5, block.y + 0.5, block.w - 1, block.h - 1, block.r);
+  roundedRectPath(
+    ctx,
+    block.x + 0.5,
+    block.y + 0.5,
+    block.w - 1,
+    block.h - 1,
+    innerStrokeRadius(block.r, 0.5),
+  );
   ctx.stroke();
 }
 
@@ -255,7 +270,14 @@ export function renderSceneToCanvas(
   cardRim.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
   ctx.strokeStyle = cardRim;
   ctx.lineWidth = 1;
-  roundedRectPath(ctx, card.x + 0.5, card.y + 0.5, card.w - 1, card.h - 1, card.r);
+  roundedRectPath(
+    ctx,
+    card.x + 0.5,
+    card.y + 0.5,
+    card.w - 1,
+    card.h - 1,
+    innerStrokeRadius(card.r, 0.5),
+  );
   ctx.stroke();
 
   ctx.restore();

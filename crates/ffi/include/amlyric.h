@@ -12,6 +12,10 @@
 
 #define AMLYRIC_ROLE_TRANSLATION 2
 
+#define AMLYRIC_FORMAT_TTML 0
+
+#define AMLYRIC_FORMAT_LRC 1
+
 typedef struct AmlyricBackground AmlyricBackground;
 
 typedef struct AmlyricClock AmlyricClock;
@@ -79,6 +83,7 @@ typedef struct AmlyricScene {
   float cover_y;
   float cover_w;
   float cover_h;
+  float cover_radius;
   /*
    Total number of surfaces in the scene (even if `capacity` was smaller).
    */
@@ -94,6 +99,7 @@ typedef struct AmlyricSurface {
   float y;
   float width;
   float height;
+  float radius;
   float opacity;
   uint32_t role;
   float tint[3];
@@ -123,9 +129,24 @@ extern "C" {
 #endif // __cplusplus
 
 /*
+ Proportional corner radius for a bubble surface (`width × height` in logical points).
+ */
+float amlyric_design_surface_radius(float width, float height);
+
+/*
+ Sublinear corner radius for square album artwork (`side` in logical points).
+ */
+float amlyric_design_artwork_radius(float side);
+
+/*
  Parses the client's TTML document. Returns NULL when invalid.
  */
 struct AmlyricLyrics *amlyric_lyrics_parse(const uint8_t *ttml, size_t len);
+
+/*
+ Parses a lyric document in the specified `AMLYRIC_FORMAT_*`. Returns NULL when invalid.
+ */
+struct AmlyricLyrics *amlyric_lyrics_parse_format(uint32_t format, const uint8_t *data, size_t len);
 
 void amlyric_lyrics_free(struct AmlyricLyrics *lyrics);
 

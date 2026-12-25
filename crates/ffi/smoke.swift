@@ -88,9 +88,11 @@ func update(plan: OpaquePointer?, ms: Double, now: Double) -> (AmlyricScene, [Am
 var (scene, surfaces) = update(plan: plan, ms: 500, now: 1000)
 precondition(scene.count == 1, "one lead")
 precondition(scene.cover_w == 64 && scene.cover_h == 64, "cover rect")
+precondition(scene.cover_radius == 14, "cover radius")
 let lead = surfaces[0]
 precondition(lead.role == AMLYRIC_ROLE_LEAD, "role")
 precondition(lead.voice == 0, "voice")
+precondition(lead.radius == 14, "lead radius")
 precondition(string(lead.text, lead.text_len) == "abc def", "text")
 precondition(lead.text_size == 29, "size")
 precondition(lead.y == scene.cover_y, "baseline")
@@ -98,6 +100,7 @@ precondition(abs(amlyric_plan_sung_units(plan, 0, 500) - 7) < 0.001, "sung units
 
 surfaces = update(plan: plan, ms: 2500, now: 1001).1
 precondition(surfaces.count == 2, "lead + backing")
+precondition(surfaces[1].radius < surfaces[0].radius, "backing radius smaller than lead")
 
 let background = amlyric_background_new()
 var rgba128 = [UInt8](repeating: 255, count: 128 * 128 * 4)

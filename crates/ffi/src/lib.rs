@@ -7,10 +7,11 @@
 #![allow(clippy::missing_safety_doc)]
 
 use amlyric_core::{
-    Lyrics,
+    Lyrics, LyricsFormat,
     aurora::{Aurora, AuroraUniforms, blur_cover},
     clock::PlaybackClock,
     cover::Cover,
+    design,
     geom::Point,
     layout::{Direction, Placement, Plan, Role, TextContent, TextEngine, TextMetrics, Tones},
     spectrum::{AUDIO_FLOATS, Analysis, Analyzer, Audio, SAMPLE_RATE},
@@ -44,6 +45,9 @@ pub struct AmlyricSpectrum {
 pub const AMLYRIC_ROLE_LEAD: u32 = 0;
 pub const AMLYRIC_ROLE_BACKING: u32 = 1;
 pub const AMLYRIC_ROLE_TRANSLATION: u32 = 2;
+
+pub const AMLYRIC_FORMAT_TTML: u32 = 0;
+pub const AMLYRIC_FORMAT_LRC: u32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -92,6 +96,7 @@ pub struct AmlyricScene {
     pub cover_y: f32,
     pub cover_w: f32,
     pub cover_h: f32,
+    pub cover_radius: f32,
     /// Total number of surfaces in the scene (even if `capacity` was smaller).
     pub count: usize,
 }
@@ -105,6 +110,7 @@ pub struct AmlyricSurface {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    pub radius: f32,
     pub opacity: f32,
     pub role: u32,
     pub tint: [f32; 3],
@@ -126,6 +132,7 @@ impl Default for AmlyricSurface {
             y: 0.0,
             width: 0.0,
             height: 0.0,
+            radius: design::COVER_RADIUS,
             opacity: 0.0,
             role: AMLYRIC_ROLE_LEAD,
             tint: [0.0; 3],
@@ -207,18 +214,47 @@ fn at(origin: Instant, seconds: f64) -> Instant {
         .unwrap_or(origin)
 }
 
+// MARK: - Design
+
+/// Proportional corner radius for a bubble surface (`width × height` in logical points).
+#[unsafe(no_mangle)]
+pub extern "C" fn amlyric_design_surface_radius(width: f32, height: f32) -> f32 {
+    design::surface_radius(width, height)
+}
+
+/// Sublinear corner radius for square album artwork (`side` in logical points).
+#[unsafe(no_mangle)]
+pub extern "C" fn amlyric_design_artwork_radius(side: f32) -> f32 {
+    design::artwork_radius(side)
+}
+
 // MARK: - Lyrics
 
 /// Parses the client's TTML document. Returns NULL when invalid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn amlyric_lyrics_parse(ttml: *const u8, len: usize) -> *mut AmlyricLyrics {
-    if ttml.is_null() {
+    unsafe { amlyric_lyrics_parse_format(AMLYRIC_FORMAT_TTML, ttml, len) }
+}
+
+/// Parses a lyric document in the specified `AMLYRIC_FORMAT_*`. Returns NULL when invalid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amlyric_lyrics_parse_format(
+    format: u32,
+    data: *const u8,
+    len: usize,
+) -> *mut AmlyricLyrics {
+    if data.is_null() {
         return std::ptr::null_mut();
     }
-    let Ok(text) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(ttml, len) }) else {
+    let fmt = match format {
+        AMLYRIC_FORMAT_TTML => LyricsFormat::Ttml,
+        AMLYRIC_FORMAT_LRC => LyricsFormat::Lrc,
+        _ => return std::ptr::null_mut(),
+    };
+    let Ok(text) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(data, len) }) else {
         return std::ptr::null_mut();
     };
-    match amlyric_core::parse(text) {
+    match amlyric_core::parse_format(fmt, text) {
         Some(lyrics) => Box::into_raw(Box::new(AmlyricLyrics(Arc::new(lyrics)))),
         None => std::ptr::null_mut(),
     }
@@ -399,6 +435,7 @@ pub unsafe extern "C" fn amlyric_plan_update(
         cover_y: cover.min.y,
         cover_w: cover.width(),
         cover_h: cover.height(),
+        cover_radius: design::artwork_radius(cover.width()),
         count: frame.surfaces.len(),
     };
     if surfaces.is_null() {
@@ -413,6 +450,7 @@ pub unsafe extern "C" fn amlyric_plan_update(
                 y: surface.rect.min.y,
                 width: surface.rect.width(),
                 height: surface.rect.height(),
+                radius: surface.radius,
                 opacity: surface.opacity,
                 role: match surface.role {
                     Role::Lead => AMLYRIC_ROLE_LEAD,

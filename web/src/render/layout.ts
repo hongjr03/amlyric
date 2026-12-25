@@ -1,4 +1,5 @@
 import type { LyricLineItem } from '../providers/types';
+import { artworkRadius, DESIGN_TOKENS, surfaceRadius } from './design';
 import type {
   CardScene,
   LayoutInput,
@@ -140,21 +141,24 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
   const { meta, lines, palette, voiceToneMap, style } = input;
   const fs = style.fontScale;
 
-  // Exact constants from `crates/core/src/layout.rs`
-  const COVER = 64 * fs;
-  const HORIZONTAL = 14 * fs;
-  const VERTICAL = 8 * fs;
-  const RELATED_GAP = 4 * fs;
-  const GROUP_GAP = 10 * fs;
-  const GLOW_PAD = Math.ceil(COVER * (26 / 64));
-  const radius = style.radius;
+  // Shared tokens mirrored from `crates/core/src/design.rs`
+  const COVER = DESIGN_TOKENS.coverSize * fs;
+  const HORIZONTAL = DESIGN_TOKENS.padX * fs;
+  const VERTICAL = DESIGN_TOKENS.padY * fs;
+  const RELATED_GAP = DESIGN_TOKENS.relatedGap * fs;
+  const GROUP_GAP = DESIGN_TOKENS.groupGap * fs;
+  const GLOW_PAD = Math.ceil(COVER * (DESIGN_TOKENS.coverGlowPad / DESIGN_TOKENS.coverSize));
+  const radiusRatio = style.radius / DESIGN_TOKENS.coverRadius;
+  const bubbleRadius = (w: number, h: number) =>
+    Math.min(surfaceRadius(w, h, fs) * radiusRatio, Math.min(w, h) * 0.5);
+  const coverR = Math.min(artworkRadius(COVER) * radiusRatio, COVER * 0.5);
   const maxWidth = style.bubbleMaxWidth * fs;
   const maxTextW = Math.max(120, maxWidth - HORIZONTAL * 2);
 
-  const leadSize = 29 * fs;
-  const leadLineH = leadSize * 1.4;
-  const transSize = 14 * fs;
-  const transLineH = transSize * 1.4;
+  const leadSize = DESIGN_TOKENS.typeLead * fs;
+  const leadLineH = leadSize * DESIGN_TOKENS.lineHeightRatio;
+  const transSize = DESIGN_TOKENS.typeTranslation * fs;
+  const transLineH = transSize * DESIGN_TOKENS.lineHeightRatio;
 
   const chosen = activeLinesOrPlaceholder(lines, style.showTranslation);
 
@@ -201,7 +205,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         lyricDrafts.push({
           w: trW,
           h: trH,
-          r: radius,
+          r: bubbleRadius(trW, trH),
           y: cursorY,
           subordinate: true,
           tint,
@@ -221,7 +225,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
         lyricDrafts.push({
           w: mainW,
           h: mainH,
-          r: radius,
+          r: bubbleRadius(mainW, mainH),
           y: cursorY,
           subordinate: false,
           tint,
@@ -265,7 +269,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
       lyricDrafts.push({
         w: combW,
         h: combH,
-        r: radius,
+        r: bubbleRadius(combW, combH),
         y: cursorY,
         subordinate: false,
         tint,
@@ -519,7 +523,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
       y: by,
       w: m.w,
       h: m.h,
-      r: radius,
+      r: bubbleRadius(m.w, m.h),
       uvRect: [
         (bx - auroraBounds.x) / auroraBounds.w,
         (by - auroraBounds.y) / auroraBounds.h,
@@ -561,7 +565,7 @@ function computeFloatingBubblesScene(input: LayoutInput): CardScene {
       x: coverX,
       y: coverY,
       size: COVER,
-      r: radius,
+      r: coverR,
       glowPad: GLOW_PAD,
     },
     metaLines: [],
@@ -746,8 +750,8 @@ function computePosterCardScene(input: LayoutInput): CardScene {
       x: coverX,
       y: coverY,
       size: coverSize,
-      r: Math.round(coverSize * 0.16),
-      glowPad: Math.round(coverSize * (26 / 64)),
+      r: artworkRadius(coverSize),
+      glowPad: Math.round(coverSize * (DESIGN_TOKENS.coverGlowPad / DESIGN_TOKENS.coverSize)),
     },
     dividerY,
     metaLines,

@@ -1,3 +1,4 @@
+import { innerStrokeRadius } from './design';
 import type { CardScene, RenderAssets } from './types';
 
 function escapeXml(value: string): string {
@@ -92,9 +93,10 @@ export function buildSceneSvg(scene: CardScene, assets: RenderAssets): string {
         ? `<rect x="${block.x}" y="${block.y}" width="${block.w}" height="${block.h}" fill="#000000" fill-opacity="0.14"/>`
         : '';
 
+      const rimR = innerStrokeRadius(block.r, 0.5);
       bubbleEls.push(
         `<g clip-path="url(#${clipId})">${fillBg}${waveEl}${tintEl}${subEl}</g>`,
-        `<rect x="${block.x + 0.5}" y="${block.y + 0.5}" width="${block.w - 1}" height="${block.h - 1}" rx="${block.r}" ry="${block.r}" fill="none" stroke="url(#bubbleRim)" stroke-width="1"/>`,
+        `<rect x="${block.x + 0.5}" y="${block.y + 0.5}" width="${block.w - 1}" height="${block.h - 1}" rx="${rimR}" ry="${rimR}" fill="none" stroke="url(#bubbleRim)" stroke-width="1"/>`,
       );
     }
 
@@ -113,10 +115,11 @@ export function buildSceneSvg(scene: CardScene, assets: RenderAssets): string {
         ? `<rect width="${width}" height="${height}" fill="url(#frameTint)"/>`
         : '';
 
+  const coverRimR = innerStrokeRadius(cover.r, 0.5);
   const coverBlock = [
     `<image href="${glowHref}" x="${cover.x - cover.glowPad}" y="${cover.y - cover.glowPad}" width="${cover.size + cover.glowPad * 2}" height="${cover.size + cover.glowPad * 2}" preserveAspectRatio="none"/>`,
     `<image href="${coverHref}" x="${cover.x}" y="${cover.y}" width="${cover.size}" height="${cover.size}" clip-path="url(#coverClip)" preserveAspectRatio="xMidYMid slice"/>`,
-    `<rect x="${cover.x + 0.5}" y="${cover.y + 0.5}" width="${cover.size - 1}" height="${cover.size - 1}" rx="${cover.r}" ry="${cover.r}" fill="none" stroke="url(#coverRim)" stroke-width="1"/>`,
+    `<rect x="${cover.x + 0.5}" y="${cover.y + 0.5}" width="${cover.size - 1}" height="${cover.size - 1}" rx="${coverRimR}" ry="${coverRimR}" fill="none" stroke="url(#coverRim)" stroke-width="1"/>`,
   ].join('');
 
   const footerEl = scene.footerLine
@@ -167,7 +170,7 @@ export function buildSceneSvg(scene: CardScene, assets: RenderAssets): string {
     bubbleEls.join(''),
     footerEl,
     `</g>`,
-    `<rect x="${card.x + 0.5}" y="${card.y + 0.5}" width="${card.w - 1}" height="${card.h - 1}" rx="${card.r}" ry="${card.r}" fill="none" stroke="url(#coverRim)" stroke-width="1"/>`,
+    `<rect x="${card.x + 0.5}" y="${card.y + 0.5}" width="${card.w - 1}" height="${card.h - 1}" rx="${innerStrokeRadius(card.r, 0.5)}" ry="${innerStrokeRadius(card.r, 0.5)}" fill="none" stroke="url(#coverRim)" stroke-width="1"/>`,
     `</svg>`,
   ]
     .filter(Boolean)
