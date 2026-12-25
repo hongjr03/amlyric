@@ -409,60 +409,178 @@ fn is_reading(node: &Node) -> bool {
     )
 }
 
+/// Re-time the original syllables onto the variant text. Simplified and
+/// Traditional lyrics align character-for-character, so each word keeps its
+/// timing while its byte offsets move.
+fn remap_syllables(original: &str, variant: &str, syllables: &[Syllable]) -> Option<Vec<Syllable>> {
+    if original.chars().count() != variant.chars().count() {
+        return None;
+    }
+    let mut orig_byte_to_char: HashMap<usize, usize> = original
+        .char_indices()
+        .enumerate()
+        .map(|(char_idx, (byte_idx, _))| (byte_idx, char_idx))
+        .collect();
+    let total_chars = orig_byte_to_char.len();
+    orig_byte_to_char.insert(original.len(), total_chars);
+
+    let mut variant_char_to_byte: Vec<usize> = variant.char_indices().map(|(b, _)| b).collect();
+    variant_char_to_byte.push(variant.len());
+
+    let mut remapped = Vec::with_capacity(syllables.len());
+    for syl in syllables {
+        let start_char = *orig_byte_to_char.get(&syl.start_byte)?;
+        let end_char = *orig_byte_to_char.get(&syl.end_byte)?;
+        let start_byte = *variant_char_to_byte.get(start_char)?;
+        let end_byte = *variant_char_to_byte.get(end_char)?;
+        if end_byte <= start_byte {
+            return None;
+        }
+        remapped.push(Syllable {
+            begin_ms: syl.begin_ms,
+            end_ms: syl.end_ms,
+            text: variant[start_byte..end_byte].into(),
+            start_byte,
+            end_byte,
+        });
+    }
+    Some(remapped)
+}
+
+/// Swap a line's display text with a parsed replacement variant while
+/// keeping the best faithful timing:
+/// 1. Variant word timing wins when present.
+/// 2. Otherwise remap original syllables character-for-character (retrying
+///    without outer brackets for backing vocals).
+/// 3. If alignment fails, clear syllables to degrade safely to line-timed.
+fn swap_text(line: &mut Line, variant: &Line) -> bool {
+    if variant.text.is_empty() && variant.background.is_empty() {
+        return false;
+    }
+    if !variant.text.is_empty() {
+        if !variant.syllables.is_empty() {
+            line.text = variant.text.clone();
+            line.syllables = variant.syllables.clone();
+        } else if !line.syllables.is_empty() {
+            let remapped =
+                remap_syllables(&line.text, &variant.text, &line.syllables).or_else(|| {
+                    if !line.is_background {
+                        return None;
+                    }
+                    let mut unbracketed = line.clone();
+                    strip_outer_brackets(&mut unbracketed);
+                    if unbracketed.text == line.text {
+                        return None;
+                    }
+                    remap_syllables(&unbracketed.text, &variant.text, &unbracketed.syllables)
+                });
+            line.text = variant.text.clone();
+            match remapped {
+                Some(syllables) => line.syllables = syllables,
+                None => line.syllables.clear(),
+            }
+        } else {
+            line.text = variant.text.clone();
+        }
+    }
+    for (bg, var_bg) in line.background.iter_mut().zip(&variant.background) {
+        swap_text(bg, var_bg);
+    }
+    true
+}
+
+/// Parse one `<translation type="replacement"><text>` node and apply it to `line`.
+/// Nested backing voices are swapped alongside. Returns `false` when the variant
+/// carries no usable text, leaving the original line untouched.
+fn apply_replacement(line: &mut Line, text_node: &Node) -> bool {
+    let Some(variant) = build_line(
+        text_node,
+        Some((line.begin_ms, line.end_ms)),
+        false,
+        &line.agents,
+    ) else {
+        return false;
+    };
+    swap_text(line, &variant)
+}
+
 pub fn parse(xml: &str) -> Option<Lyrics> {
     let root = document(xml)?;
     let mut translations = Vec::<(String, HashMap<String, HeadTranslation>)>::new();
-    fn visit_translations(node: &Node, out: &mut Vec<(String, HashMap<String, HeadTranslation>)>) {
+    let mut replacements = Vec::<(String, Vec<&Node>)>::new();
+    fn visit_translations<'a>(
+        node: &'a Node,
+        out_translations: &mut Vec<(String, HashMap<String, HeadTranslation>)>,
+        out_replacements: &mut Vec<(String, Vec<&'a Node>)>,
+    ) {
         if node.name == "translation" {
-            let mut map = HashMap::new();
-            fn texts(node: &Node, map: &mut HashMap<String, HeadTranslation>) {
-                if node.name == "text"
-                    && let Some(key) = node.attr("for")
-                {
-                    let mut entry = HeadTranslation::default();
-                    fn walk(node: &Node, entry: &mut HeadTranslation) {
-                        for child in &node.children {
-                            match child {
-                                Content::Text(text) => entry.text.push_str(text),
-                                // Apple puts the backing translation inside the
-                                // main line's text; it belongs to the backing
-                                // voice, which gets its own bubble.
-                                Content::Element(child)
-                                    if child.attr("ttm:role") == Some("x-bg") =>
-                                {
-                                    let text = child.text();
-                                    let text = text.trim();
-                                    if !text.is_empty() {
-                                        entry.backgrounds.push(text.to_string());
-                                    }
-                                }
-                                Content::Element(child) => walk(child, entry),
-                            }
+            let lang = node.attr("xml:lang").unwrap_or("").into();
+            if node.attr("type") == Some("replacement") {
+                let mut text_nodes = Vec::new();
+                fn collect_texts<'b>(node: &'b Node, out: &mut Vec<&'b Node>) {
+                    if node.name == "text" {
+                        out.push(node);
+                        return;
+                    }
+                    for child in &node.children {
+                        if let Content::Element(child) = child {
+                            collect_texts(child, out);
                         }
                     }
-                    walk(node, &mut entry);
-                    entry.text = entry.text.trim().to_string();
-                    if !entry.text.is_empty() || !entry.backgrounds.is_empty() {
-                        map.insert(key.into(), entry);
+                }
+                collect_texts(node, &mut text_nodes);
+                out_replacements.push((lang, text_nodes));
+            } else {
+                let mut map = HashMap::new();
+                fn texts(node: &Node, map: &mut HashMap<String, HeadTranslation>) {
+                    if node.name == "text"
+                        && let Some(key) = node.attr("for")
+                    {
+                        let mut entry = HeadTranslation::default();
+                        fn walk(node: &Node, entry: &mut HeadTranslation) {
+                            for child in &node.children {
+                                match child {
+                                    Content::Text(text) => entry.text.push_str(text),
+                                    // Apple puts the backing translation inside the
+                                    // main line's text; it belongs to the backing
+                                    // voice, which gets its own bubble.
+                                    Content::Element(child)
+                                        if child.attr("ttm:role") == Some("x-bg") =>
+                                    {
+                                        let text = child.text();
+                                        let text = text.trim();
+                                        if !text.is_empty() {
+                                            entry.backgrounds.push(text.to_string());
+                                        }
+                                    }
+                                    Content::Element(child) => walk(child, entry),
+                                }
+                            }
+                        }
+                        walk(node, &mut entry);
+                        entry.text = entry.text.trim().to_string();
+                        if !entry.text.is_empty() || !entry.backgrounds.is_empty() {
+                            map.insert(key.into(), entry);
+                        }
+                    }
+                    for child in &node.children {
+                        if let Content::Element(child) = child {
+                            texts(child, map);
+                        }
                     }
                 }
-                for child in &node.children {
-                    if let Content::Element(child) = child {
-                        texts(child, map);
-                    }
-                }
+                texts(node, &mut map);
+                out_translations.push((lang, map));
             }
-            texts(node, &mut map);
-            out.push((node.attr("xml:lang").unwrap_or("").into(), map));
         } else {
             for child in &node.children {
                 if let Content::Element(child) = child {
-                    visit_translations(child, out);
+                    visit_translations(child, out_translations, out_replacements);
                 }
             }
         }
     }
-    visit_translations(&root, &mut translations);
+    visit_translations(&root, &mut translations, &mut replacements);
     let chosen = translations
         .into_iter()
         .filter(|(_, m)| !m.is_empty())
@@ -475,7 +593,18 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
             )
         });
     let (tr_lang, tr_map) = chosen.unwrap_or_default();
-    let mut lines = vec![];
+    let chosen_replacement = replacements
+        .into_iter()
+        .filter(|(_, texts)| !texts.is_empty())
+        .max_by_key(|(l, texts)| {
+            (
+                l.starts_with("zh-Hans"),
+                l.starts_with("zh-Hant"),
+                l.starts_with("zh"),
+                texts.len(),
+            )
+        });
+    let mut indexed_lines = vec![];
     fn validate_times(node: &Node, inherited: Option<(i64, i64)>) -> Option<()> {
         let here = if ["begin", "end", "dur"]
             .iter()
@@ -497,7 +626,8 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
         in_body: bool,
         preserve: bool,
         agents: &[String],
-        out: &mut Vec<Line>,
+        seen_paragraphs: &mut usize,
+        out: &mut Vec<(usize, Line)>,
     ) -> Option<()> {
         let in_body = in_body || node.name == "body";
         let preserve = node
@@ -512,22 +642,81 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
             // Reject broken timing instead of silently turning a paragraph into t=0.
             bounds(node, None)?;
             validate_times(node, None)?;
+            let paragraph_index = *seen_paragraphs;
+            *seen_paragraphs += 1;
             if let Some(line) = build_line(node, None, preserve, &inherited_agents) {
-                out.push(line);
+                out.push((paragraph_index, line));
             }
         } else {
             for child in &node.children {
                 if let Content::Element(child) = child {
-                    paragraphs(child, in_body, preserve, &inherited_agents, out)?;
+                    paragraphs(
+                        child,
+                        in_body,
+                        preserve,
+                        &inherited_agents,
+                        seen_paragraphs,
+                        out,
+                    )?;
                 }
             }
         }
         Some(())
     }
-    paragraphs(&root, false, false, &[], &mut lines)?;
-    if lines.is_empty() {
+    let mut seen_paragraphs = 0usize;
+    paragraphs(
+        &root,
+        false,
+        false,
+        &[],
+        &mut seen_paragraphs,
+        &mut indexed_lines,
+    )?;
+    if indexed_lines.is_empty() {
         return None;
     }
+
+    // Apply `type="replacement"` before sorting lines and before stripping
+    // brackets, so line order matches the document and replaced backing vocals
+    // go through the same simplification pass.
+    let mut replaced_any = false;
+    let mut rep_lang = String::new();
+    if let Some((lang, rep_texts)) = chosen_replacement {
+        rep_lang = lang;
+        if rep_texts.len() == seen_paragraphs {
+            for (p_idx, line) in &mut indexed_lines {
+                if let Some(text_node) = rep_texts.get(*p_idx)
+                    && apply_replacement(line, text_node)
+                {
+                    replaced_any = true;
+                }
+            }
+        } else if rep_texts.len() == indexed_lines.len() {
+            for ((_, line), text_node) in indexed_lines.iter_mut().zip(&rep_texts) {
+                if apply_replacement(line, text_node) {
+                    replaced_any = true;
+                }
+            }
+        } else {
+            let mut by_key = HashMap::new();
+            for text_node in rep_texts {
+                if let Some(key) = text_node.attr("for")
+                    && !key.is_empty()
+                {
+                    by_key.insert(key, text_node);
+                }
+            }
+            for (_, line) in &mut indexed_lines {
+                if !line.key.is_empty()
+                    && let Some(text_node) = by_key.get(line.key.as_str())
+                    && apply_replacement(line, text_node)
+                {
+                    replaced_any = true;
+                }
+            }
+        }
+    }
+    let mut lines: Vec<Line> = indexed_lines.into_iter().map(|(_, line)| line).collect();
     fn translate(line: &mut Line, translations: &HashMap<String, HeadTranslation>) {
         // A head-level translation wins; an inline `x-translation` fills the gap.
         if let Some(entry) = translations.get(&line.key) {
@@ -548,7 +737,11 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
         translate(line, &tr_map);
     }
     lines.sort_by_key(|line| line.begin_ms);
-    let lang = root.attr("xml:lang").unwrap_or("");
+    let base_lang = if replaced_any && !rep_lang.is_empty() {
+        rep_lang.as_str()
+    } else {
+        root.attr("xml:lang").unwrap_or("")
+    };
     let mut agents = Vec::new();
     fn agent_order(node: &Node, agents: &mut Vec<String>) {
         if node.name == "agent"
@@ -591,9 +784,9 @@ pub fn parse(xml: &str) -> Option<Lyrics> {
     let lyrics = Lyrics {
         agents,
         lang: if tr_lang.is_empty() {
-            lang.into()
+            base_lang.into()
         } else {
-            format!("{lang}+{tr_lang}")
+            format!("{base_lang}+{tr_lang}")
         },
         lines,
     };
@@ -635,5 +828,156 @@ mod tests {
         assert!(parse(bad).is_none());
         let zero_span = r#"<tt><body><p begin="1s" end="3s"><span begin="2s" end="2s">hi</span></p></body></tt>"#;
         assert!(parse(zero_span).is_some());
+    }
+
+    #[test]
+    fn replacement_swaps_script_and_retimes_syllables() {
+        let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="L1">蓝天白云<span ttm:role="x-bg">微风</span></text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body><p begin="0s" end="6s" itunes:key="L1">
+                <span begin="0s" end="2s">藍天</span><span begin="2s" end="4s">白雲</span>
+                <span ttm:role="x-bg" begin="4s" end="6s">(<span begin="4s" end="5s">微</span><span begin="5s" end="6s">風</span>)</span>
+            </p></body></tt>"#;
+        let lyrics = parse(xml).expect("valid replacement ttml");
+        assert_eq!(lyrics.lang, "zh-Hans");
+        let line = &lyrics.lines[0];
+        assert_eq!(line.text, "蓝天白云");
+        assert_eq!(line.translation, None);
+        assert_eq!(line.syllables.len(), 2);
+        assert_eq!(line.syllables[0].text, "蓝天");
+        assert_eq!(line.syllables[0].begin_ms, 0);
+        assert_eq!(line.syllables[0].end_ms, 2_000);
+        assert_eq!(line.syllables[1].text, "白云");
+        assert_eq!(line.syllables[1].start_byte, "蓝天".len());
+        assert_eq!(line.background[0].text, "微风");
+        assert_eq!(line.background[0].syllables.len(), 2);
+        assert_eq!(line.background[0].syllables[0].text, "微");
+        assert_eq!(line.background[0].syllables[1].text, "风");
+    }
+
+    #[test]
+    fn replacement_with_word_timing_wins_over_remap() {
+        let xml = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="L1"><span begin="0s" end="1s">你</span><span begin="1s" end="4s">好世界</span></text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body><p begin="0s" end="4s" itunes:key="L1">
+                <span begin="0s" end="2s">妳好</span><span begin="2s" end="4s">世界</span>
+            </p></body></tt>"#;
+        let lyrics = parse(xml).expect("valid replacement with word timing");
+        let line = &lyrics.lines[0];
+        assert_eq!(line.text, "你好世界");
+        assert_eq!(line.syllables.len(), 2);
+        assert_eq!(line.syllables[0].text, "你");
+        assert_eq!(line.syllables[0].end_ms, 1_000);
+        assert_eq!(line.syllables[1].text, "好世界");
+        assert_eq!(line.syllables[1].begin_ms, 1_000);
+    }
+
+    #[test]
+    fn unalignable_replacement_renders_line_timed() {
+        let xml = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="L1">完全不同长度的替换歌词</text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body><p begin="0s" end="4s" itunes:key="L1">
+                <span begin="0s" end="2s">短</span><span begin="2s" end="4s">句</span>
+            </p></body></tt>"#;
+        let lyrics = parse(xml).expect("valid unalignable replacement");
+        let line = &lyrics.lines[0];
+        assert_eq!(line.text, "完全不同长度的替换歌词");
+        assert!(line.syllables.is_empty());
+        assert_eq!(line.translation, None);
+    }
+
+    #[test]
+    fn replacement_is_not_advertised_as_translation() {
+        let only_rep = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体歌词</text></translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body><p begin="0s" end="4s" itunes:key="L1">繁體歌詞</p></body></tt>"#;
+        let lyrics = parse(only_rep).expect("replacement only");
+        assert_eq!(lyrics.lang, "zh-Hans");
+        assert_eq!(lyrics.lines[0].text, "简体歌词");
+        assert_eq!(lyrics.lines[0].translation, None);
+
+        let rep_and_sub = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体歌词</text></translation>
+                <translation type="subtitle" xml:lang="en"><text for="L1">English subtitle</text></translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body><p begin="0s" end="4s" itunes:key="L1">繁體歌詞</p></body></tt>"#;
+        let lyrics = parse(rep_and_sub).expect("replacement and subtitle");
+        assert_eq!(lyrics.lang, "zh-Hans+en");
+        assert_eq!(lyrics.lines[0].text, "简体歌词");
+        assert_eq!(
+            lyrics.lines[0].translation.as_deref(),
+            Some("English subtitle")
+        );
+    }
+
+    #[test]
+    fn replacement_aligns_by_line_order_not_key() {
+        let xml = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="A">第一行简</text>
+                    <text for="B">第二行简</text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body>
+                <p begin="0s" end="2s" itunes:key="L1">第一行繁</p>
+                <p begin="2s" end="4s" itunes:key="L2">第二行繁</p>
+            </body></tt>"#;
+        let lyrics = parse(xml).expect("order alignment");
+        assert_eq!(lyrics.lines[0].text, "第一行简");
+        assert_eq!(lyrics.lines[1].text, "第二行简");
+    }
+
+    #[test]
+    fn replacement_order_survives_paragraphs_that_build_no_line() {
+        let with_placeholder = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="L0"></text>
+                    <text for="L1">第一行简</text>
+                    <text for="L2">第二行简</text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body>
+                <p begin="0s" end="1s" itunes:key="L0">   </p>
+                <p begin="1s" end="3s" itunes:key="L1">第一行繁</p>
+                <p begin="3s" end="5s" itunes:key="L2">第二行繁</p>
+            </body></tt>"#;
+        let lyrics = parse(with_placeholder).expect("placeholder empty paragraph");
+        assert_eq!(lyrics.lines.len(), 2);
+        assert_eq!(lyrics.lines[0].text, "第一行简");
+        assert_eq!(lyrics.lines[1].text, "第二行简");
+
+        let omitted_empty = r#"<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="zh-Hant">
+            <head><metadata><iTunesMetadata><translations>
+                <translation type="replacement" xml:lang="zh-Hans">
+                    <text for="L1">第一行简</text>
+                    <text for="L2">第二行简</text>
+                </translation>
+            </translations></iTunesMetadata></metadata></head>
+            <body>
+                <p begin="0s" end="1s" itunes:key="L0">   </p>
+                <p begin="1s" end="3s" itunes:key="L1">第一行繁</p>
+                <p begin="3s" end="5s" itunes:key="L2">第二行繁</p>
+            </body></tt>"#;
+        let lyrics = parse(omitted_empty).expect("omitted empty paragraph");
+        assert_eq!(lyrics.lines.len(), 2);
+        assert_eq!(lyrics.lines[0].text, "第一行简");
+        assert_eq!(lyrics.lines[1].text, "第二行简");
     }
 }
